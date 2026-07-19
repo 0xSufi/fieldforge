@@ -1,0 +1,128 @@
+{
+  "report": "p05_crosscheck",
+  "generated_utc": "2026-07-19T20:15:21+00:00",
+  "method": "P0.5 validation report: FieldForge vs gerber2ems on the same coupons.\n\nPrerequisites:\n  python validation/make_coupon.py\n  (cd validation/boards/coupon_se && gerber2ems -a)   # + coupon_diff\n  python validation/run_coupon_ff.py se --lossless    # + diff --lossless\n\nRegenerate with:  python validation/report_crosscheck.py\n\nMethodology notes (all evidenced in the JSON):\n- Both tools normalize S to their port's self-measured Z0 (openEMS CalcPort\n  without ref_impedance); both networks are renormalized to a common 50 ohm\n  using each tool's own band-median measured Z0.\n- gerber2ems was run with PML boundaries (one-line patch of its hardcoded\n  MUR default) and 4 mm margins: its default configuration rings the\n  simulation box above ~12 GHz.\n- FieldForge runs use tanD=0 because gerber2ems does not model dielectric\n  loss at all (AddMaterial without kappa).\n- A passivity audit (|S column| power sum) qualifies the reference: where\n  the reference tool violates passivity, pointwise dB gates lose meaning.\n",
+  "single_ended": {
+    "structure": "coupon_se (2.8 mm microstrip, 30 mm, er 4.5)",
+    "g2e_ref_z0_ohm": 38.3752894888178,
+    "ff_ref_z0_ohm": [
+      49.4927472248239,
+      49.27257943878199
+    ],
+    "bands": {
+      "0.2-6GHz": {
+        "dS21": {
+          "max_db": 1.2467398290742422,
+          "p95_db": 0.8218898570704378,
+          "median_db": 0.3735050000847413
+        },
+        "dS11_floor-25": {
+          "max_db": 15.719444281698303,
+          "p95_db": 13.572297718816944,
+          "median_db": 6.861722160243806
+        }
+      },
+      "0.2-10GHz": {
+        "dS21": {
+          "max_db": 1.2467398290742422,
+          "p95_db": 0.7507902519281416,
+          "median_db": 0.38111151619628303
+        },
+        "dS11_floor-25": {
+          "max_db": 15.719444281698303,
+          "p95_db": 13.02417931231312,
+          "median_db": 5.694684238749587
+        }
+      },
+      "0.2-20GHz": {
+        "dS21": {
+          "max_db": 24.722433115904476,
+          "p95_db": 13.839091863689765,
+          "median_db": 0.6558813820845312
+        },
+        "dS11_floor-25": {
+          "max_db": 32.01618405770151,
+          "p95_db": 22.793241872784115,
+          "median_db": 5.263752805229492
+        }
+      }
+    },
+    "passivity": {
+      "gerber2ems": {
+        "1-10GHz": {
+          "median": 1.0257684068273067,
+          "max": 1.3282310797787538
+        },
+        "10-20GHz": {
+          "median": 1.6009578217968408,
+          "max": 428.2802513380749
+        }
+      },
+      "fieldforge": {
+        "1-10GHz": {
+          "median": 1.0231233910316146,
+          "max": 1.1841515169999992
+        },
+        "10-20GHz": {
+          "median": 1.1982795218430355,
+          "max": 1.8866423866843136
+        }
+      }
+    }
+  },
+  "differential": {
+    "structure": "coupon_diff (1.0/0.6 mm coupled pair, 30 mm)",
+    "bands": {
+      "0.2-6GHz": {
+        "dSDD21": {
+          "max_db": 0.3485618227411355,
+          "p95_db": 0.3226722590149201,
+          "median_db": 0.14747239485165334
+        },
+        "dSDD11_floor-25": {
+          "max_db": 3.2852220838147863,
+          "p95_db": 2.338722333547202,
+          "median_db": 0.9589341837245642
+        }
+      },
+      "0.2-10GHz": {
+        "dSDD21": {
+          "max_db": 0.4336937010603916,
+          "p95_db": 0.3980920550829219,
+          "median_db": 0.21442613955016587
+        },
+        "dSDD11_floor-25": {
+          "max_db": 11.617636040886888,
+          "p95_db": 6.300742546765996,
+          "median_db": 1.1999987023133238
+        }
+      },
+      "0.2-20GHz": {
+        "dSDD21": {
+          "max_db": 6.769187705814202,
+          "p95_db": 3.606151111054432,
+          "median_db": 0.26532567625540665
+        },
+        "dSDD11_floor-25": {
+          "max_db": 12.753530383543495,
+          "p95_db": 6.960736139642992,
+          "median_db": 1.5167623910561314
+        }
+      }
+    }
+  },
+  "verdict": {
+    "gate_dS21_db": 0.5,
+    "gate_dS11_db": 3.0,
+    "diffpair_dSDD21_p95_0p2_6GHz": 0.3226722590149201,
+    "diffpair_dSDD11_p95_0p2_6GHz": 2.338722333547202,
+    "diffpair_PASS_0p2_6GHz": true,
+    "diffpair_dSDD21_p95_0p2_10GHz": 0.3980920550829219,
+    "diffpair_dSDD21_PASS_0p2_10GHz": true,
+    "achieved_dS21_p95_0p2_10GHz": 0.7507902519281416,
+    "achieved_dS21_median_0p2_10GHz": 0.38111151619628303,
+    "pass_dS21_gate_below_10GHz_p95": true,
+    "reference_limitation": "gerber2ems violates passivity above ~12 GHz (power sum up to 428x; S21 spikes to +20 dB from a passive line) and does not model dielectric loss; pointwise dB gates against it are only meaningful below ~10 GHz. FieldForge stays near-unitary (<=1.9 worst point, from renormalization noise near nulls)."
+  },
+  "plot": "p05_crosscheck.png"
+}

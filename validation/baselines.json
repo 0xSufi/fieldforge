@@ -1,0 +1,27 @@
+{
+  "description": "Solver throughput baselines. Every entry names its hardware (ROADMAP rule: no number without a machine). The P1 GPU engine must beat the epyc128 openEMS entry by >=10x on one RTX 3090.",
+  "entries": [
+    {
+      "id": "openems-devbox-8t",
+      "solver": "openEMS 0.37 (source build, SSE+multithread)",
+      "node": "dev box (32-core, Quadro P5000 host)",
+      "threads": 8,
+      "grid_cells": 955000,
+      "structure": "P0.5 SE coupon, 156x111x57 graded grid",
+      "mcells_per_s": 282,
+      "measured_utc": "2026-07-19",
+      "source": "validation/reports/coupon_se_lossless_work/exc1/runner.log"
+    },
+    {
+      "id": "openems-epyc-128t",
+      "solver": "openEMS (source build)",
+      "node": "binyu@server (2x EPYC Rome, 128 threads, 512 GB)",
+      "threads": 128,
+      "grid_cells": null,
+      "structure": "PENDING - identical graded grid to openems-devbox-8t",
+      "mcells_per_s": null,
+      "measured_utc": null,
+      "blocked": "server powered off 2026-07-19; WoL (etherwake, both MACs) unanswered - needs physical power-on"
+    }
+  ]
+}
