@@ -61,20 +61,22 @@ def _msl_port(p: BoardPort, geometry: BoardGeometry, excite: bool) -> MslPort:
 
 
 def ports_from_geometry(geometry: BoardGeometry, ref_layer: str,
+                        nets: list[str] | None = None,
                         length_mm: float = 0.5,
                         impedance_ohm: float = 50.0) -> list[BoardPort]:
     """BoardPort list from the extraction's PortSpec sites (schema v2 ports
-    carry direction and local width; sites missing either are skipped)."""
-    out = []
-    for i, p in enumerate(geometry.ports, start=1):
-        if p.direction is None or not p.width_nm:
-            continue
-        out.append(BoardPort(
-            number=i, x_mm=p.x_nm / NM, y_mm=p.y_nm / NM,
-            direction=p.direction, layer=p.layer_name, ref_layer=ref_layer,
-            width_mm=p.width_nm / NM, length_mm=length_mm,
-            impedance_ohm=impedance_ohm))
-    return out
+    carry direction and local width; sites missing either are skipped).
+    `nets` restricts port synthesis to signal nets - plane nets like GND have
+    scores of stub endpoints that must never become ports."""
+    usable = [p for p in geometry.ports
+              if p.direction is not None and p.width_nm
+              and (nets is None or p.net in nets)]
+    return [BoardPort(
+        number=i, x_mm=p.x_nm / NM, y_mm=p.y_nm / NM,
+        direction=p.direction, layer=p.layer_name, ref_layer=ref_layer,
+        width_mm=p.width_nm / NM, length_mm=length_mm,
+        impedance_ohm=impedance_ohm)
+        for i, p in enumerate(usable, start=1)]
 
 
 def build_board_simspec(

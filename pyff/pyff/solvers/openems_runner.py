@@ -63,7 +63,12 @@ def build_and_run(spec, out_dir: Path, threads: int = 0, verbose: int = 0) -> di
             n_diel += 1
             er = layer.epsilon_r or 1.0
             tand = layer.loss_tangent or 0.0
-            kappa = tand * 2 * np.pi * f0 * EPS0 * er
+            # conductivity representation of tanD is exact at one frequency
+            # only; reference the *band center* fmax/2, not the excitation
+            # center (kappa at f0=0.55 fmax made 1 GHz loss ~10x too high on
+            # a 20 GHz run - caught by the gerber2ems cross-check)
+            f_loss_ref = spec.fmax_hz / 2.0
+            kappa = tand * 2 * np.pi * f_loss_ref * EPS0 * er
             mat = csx.AddMaterial(f"diel_{n_diel}_{layer.name}".replace(" ", "_"),
                                   epsilon=er, kappa=kappa)
             mat.AddBox([x0, y0, z_top], [x1, y1, z_bot], priority=1)

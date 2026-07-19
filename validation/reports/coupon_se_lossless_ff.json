@@ -1,0 +1,29 @@
+{
+  "runs": [
+    {
+      "excite": 1,
+      "cells": 954800,
+      "timesteps": 20196,
+      "final_energy_db": -44.11
+    },
+    {
+      "excite": 2,
+      "cells": 954800,
+      "timesteps": 20400,
+      "final_energy_db": -41.62
+    }
+  ],
+  "generated_utc": "2026-07-19T19:56:51+00:00",
+  "board": "validation/boards/coupon_se/coupon_se.kicad_pcb",
+  "fmax_hz": 20000000000.0,
+  "touchstone": "coupon_se_lossless_ff.s2p",
+  "extraction": {
+    "stackup_source": "ipc",
+    "assumed": [],
+    "counts": {
+      "tracks": 1,
+      "zone_polygons": 1,
+      "pad_shapes": 0
+    }
+  }
+}

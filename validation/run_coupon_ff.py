@@ -49,6 +49,9 @@ def main() -> int:
     ap.add_argument("kind", choices=["se", "diff"])
     ap.add_argument("--fmax", type=float, default=20e9)
     ap.add_argument("--threads", type=int, default=8)
+    ap.add_argument("--lossless", action="store_true",
+                    help="zero all loss tangents (apples-to-apples vs "
+                         "gerber2ems, which ignores dielectric loss)")
     args = ap.parse_args()
 
     from pyff.board_sim import build_board_simspec
@@ -68,13 +71,24 @@ def main() -> int:
     with headless_board(board) as (kicad, kboard):
         geometry, report = extract_geometry(kboard, nets + ["GND"],
                                             board_path=str(board))
+    if args.lossless:
+        from dataclasses import replace
+
+        from pyff.model import Stackup
+
+        geometry = replace(geometry, stackup=Stackup(layers=tuple(
+            replace(l, loss_tangent=0.0) if l.loss_tangent else l
+            for l in geometry.stackup.layers)))
+        print("lossless mode: loss tangents zeroed (matching gerber2ems)")
+
     ports = coupon_ports(geometry, nets)
     print(f"{len(ports)} ports; stackup source={report.stackup_source}; "
           f"assumed={report.assumed_fields}")
 
+    tag = f"{args.kind}_lossless" if args.lossless else args.kind
     results = []
     meta = {"runs": []}
-    workroot = REPORTS / f"coupon_{args.kind}_work"
+    workroot = REPORTS / f"coupon_{tag}_work"
     for p in ports:
         spec = build_board_simspec(
             geometry, ports, excite_port=p.number, fmax_hz=args.fmax,
@@ -94,8 +108,8 @@ def main() -> int:
                              "final_energy_db": float(m[-1][1]) if m else None})
 
     REPORTS.mkdir(parents=True, exist_ok=True)
-    out = write_touchstone(results, REPORTS / f"coupon_{args.kind}_ff.s2p",
-                           name=f"coupon_{args.kind}_fieldforge")
+    out = write_touchstone(results, REPORTS / f"coupon_{tag}_ff.s2p",
+                           name=f"coupon_{tag}_fieldforge")
     meta.update({
         "generated_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "board": str(board.relative_to(REPO)),
@@ -105,7 +119,7 @@ def main() -> int:
                        "assumed": report.assumed_fields,
                        "counts": report.counts},
     })
-    (REPORTS / f"coupon_{args.kind}_ff.json").write_text(
+    (REPORTS / f"coupon_{tag}_ff.json").write_text(
         json.dumps(meta, indent=2) + "\n")
     print(f"wrote {out}")
     return 0

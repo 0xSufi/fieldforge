@@ -1,0 +1,41 @@
+{
+  "runs": [
+    {
+      "excite": 1,
+      "cells": 1314432,
+      "timesteps": 16646,
+      "final_energy_db": -42.73
+    },
+    {
+      "excite": 2,
+      "cells": 1314432,
+      "timesteps": 15908,
+      "final_energy_db": -41.56
+    },
+    {
+      "excite": 3,
+      "cells": 1314432,
+      "timesteps": 15990,
+      "final_energy_db": -41.97
+    },
+    {
+      "excite": 4,
+      "cells": 1314432,
+      "timesteps": 16400,
+      "final_energy_db": -42.3
+    }
+  ],
+  "generated_utc": "2026-07-19T20:02:01+00:00",
+  "board": "validation/boards/coupon_diff/coupon_diff.kicad_pcb",
+  "fmax_hz": 20000000000.0,
+  "touchstone": "coupon_diff_lossless_ff.s4p",
+  "extraction": {
+    "stackup_source": "ipc",
+    "assumed": [],
+    "counts": {
+      "tracks": 2,
+      "zone_polygons": 1,
+      "pad_shapes": 0
+    }
+  }
+}

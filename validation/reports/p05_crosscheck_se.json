@@ -1,12 +1,12 @@
 {
   "report": "p05_crosscheck_se",
-  "generated_utc": "2026-07-19T19:47:21+00:00",
+  "generated_utc": "2026-07-19T20:06:03+00:00",
   "band_ghz": [
     0.2,
     20.0
   ],
-  "max_dS21_db": 84.20366095057815,
-  "max_dS11_db": 32.80253320859987,
+  "max_dS21_db": 19.457854463300542,
+  "max_dS11_db": 38.322682190584466,
   "gate_dS21_db": 0.5,
   "gate_dS11_db": 3.0,
   "s11_noise_floor_db": -40.0,
@@ -16,6 +16,6 @@
   "plot": "p05_crosscheck_se.png",
   "inputs": {
     "gerber2ems": "/data4/ex-cc/kicad_RF_sim/fieldforge/validation/boards/coupon_se/ems/results",
-    "fieldforge": "coupon_se_ff.s2p"
+    "fieldforge": "coupon_se_lossless_ff.s2p"
   }
 }

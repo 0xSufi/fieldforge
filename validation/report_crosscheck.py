@@ -32,12 +32,17 @@ S11_FLOOR_DB = -40.0   # below this, both tools are in numeric noise
 
 
 def read_g2e_port_csv(path: Path):
-    """gerber2ems Port_<n>_data.csv -> (f_hz, {(i,j): complex S_ij})."""
+    """gerber2ems Port_<n>_data.csv -> (f_hz, {(i,j): S_ij}, z0 complex).
+
+    S values are normalized to the port's self-measured Z0 (gerber2ems calls
+    CalcPort without ref_impedance), which the CSV also carries.
+    """
     with open(path) as fh:
         rows = list(csv.reader(fh))
     header, data = rows[0], np.asarray([[float(v) for v in r] for r in rows[1:] if r])
     f_hz = data[:, 0] * 1e6
     out = {}
+    z0 = None
     for k, col in enumerate(header):
         col = col.strip()
         if col.startswith("|S"):
@@ -47,7 +52,51 @@ def read_g2e_port_csv(path: Path):
             arg_idx = next(n for n, c in enumerate(header)
                            if c.strip().startswith(f"Arg(S{i}-{j})"))
             out[(i + 1, j + 1)] = mag * np.exp(1j * data[:, arg_idx])
-    return f_hz, out
+        elif col.startswith("|Z0|"):
+            arg_idx = next(n for n, c in enumerate(header)
+                           if c.strip().startswith("Arg(Z0)"))
+            z0 = data[:, k] * np.exp(1j * data[:, arg_idx])
+    return f_hz, out, z0
+
+
+def load_ff_network_renormalized(kind: str, nports: int, f_target):
+    """FieldForge N-port renormalized to 50 ohm using each run's measured
+    port Z0 (CalcPort self-normalization, same convention as gerber2ems)."""
+    import json as _json
+
+    import skrf
+
+    work = REPORTS / f"coupon_{kind}_work"
+    s_cols = []
+    z0_cols = []
+    freq = None
+    for n in range(1, nports + 1):
+        data = _json.loads((work / f"exc{n}" / "result.json").read_text())
+        freq = np.asarray(data["freq_hz"])
+        exc = data["ports"][str(n)]
+
+        def c(arr):
+            a = np.asarray(arr, dtype=float)
+            return a[:, 0] + 1j * a[:, 1]
+
+        a_inc = c(exc["uf_inc"])
+        col = np.zeros((len(freq), nports), dtype=complex)
+        for i in range(1, nports + 1):
+            p = data["ports"][str(i)]
+            col[:, i - 1] = c(p["uf_ref"]) / a_inc   # b_i = outgoing wave
+        s_cols.append(col)
+        z0_cols.append(c(exc["z0"]))
+
+    s = np.stack(s_cols, axis=2)          # (f, i, j)
+    # constant real reference = the line's quasi-static Z0 as this tool's
+    # grid discretizes it (freq-dependent z0 is singular at resonances)
+    band = (freq >= 1e9) & (freq <= 10e9)
+    # |Re z0|: reversed-direction ports measure a sign-flipped current
+    z0_const = [float(np.median(np.abs(z.real[band]))) for z in z0_cols]
+    net = skrf.Network(frequency=skrf.Frequency.from_f(freq, unit="hz"),
+                       s=s, z0=z0_const)
+    net.renormalize(50.0)
+    return net
 
 
 def db(x):
@@ -64,12 +113,29 @@ def main() -> int:
     board_dir = REPO / "validation" / "boards" / f"coupon_{args.kind}"
     g2e_dir = board_dir / "ems" / "results"
 
-    # --- gerber2ems side: excitation of port 1 -> S11, S21 (0-indexed files)
-    f_g2e, s_g2e = read_g2e_port_csv(g2e_dir / "Port_0_data.csv")
+    # --- gerber2ems side: excitation of port 1 -> S11, S21 (0-indexed files),
+    # renormalized from their self-measured Z0 to 50 ohm (symmetric coupon:
+    # S22=S11, S12=S21)
+    f_g2e, s_raw, z0_g = read_g2e_port_csv(g2e_dir / "Port_0_data.csv")
+    finite = (np.isfinite(z0_g) & (np.abs(z0_g) > 1.0)
+              & np.isfinite(s_raw[(1, 1)]) & np.isfinite(s_raw[(2, 1)]))
+    f_g2e = f_g2e[finite]
+    s_raw = {k: v[finite] for k, v in s_raw.items()}
+    z0_g = z0_g[finite]
+    s_sym = np.zeros((len(f_g2e), 2, 2), dtype=complex)
+    s_sym[:, 0, 0] = s_sym[:, 1, 1] = s_raw[(1, 1)]
+    s_sym[:, 1, 0] = s_sym[:, 0, 1] = s_raw[(2, 1)]
+    band_g = (f_g2e >= 1e9) & (f_g2e <= 10e9)
+    z0_const_g = float(np.median(z0_g.real[band_g]))
+    g2e_net = skrf.Network(frequency=skrf.Frequency.from_f(f_g2e, unit="hz"),
+                           s=s_sym, z0=z0_const_g)
+    g2e_net.renormalize(50.0)
+    s_g2e = {(1, 1): g2e_net.s[:, 0, 0], (2, 1): g2e_net.s[:, 1, 0]}
 
-    # --- fieldforge side
-    ff_ts = REPORTS / f"coupon_{args.kind}_ff.s2p"
-    net = skrf.Network(str(ff_ts))
+    # --- fieldforge side (renormalized the same way)
+    tag = f"{args.kind}_lossless"
+    net = load_ff_network_renormalized(tag, nports=2, f_target=f_g2e)
+    ff_ts = REPORTS / f"coupon_{tag}_ff.s2p"
     f_ff = net.f
 
     # common band: intersect, drop the lowest g2e point (their start freq)

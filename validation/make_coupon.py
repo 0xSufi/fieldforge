@@ -215,6 +215,10 @@ def export_fab(pcb: Path, ports: list[dict], diff_pairs: list[dict]) -> None:
         "format_version": "1.2",
         "frequency": {"start": 200e6, "stop": FMAX_HZ},
         "max_steps": 300000,
+        # wider margins (um): the 1.5 mm default puts the absorber close
+        # enough to ring the box; PML is patched on in the runner venv (see
+        # report_crosscheck notes)
+        "grid": {"margin": {"xy": 4000.0, "z": 5000.0}},
         "ports": [
             {"number": p["number"], "width": p["width_um"],
              "length": PORT_LEN_UM, "impedance": 50,

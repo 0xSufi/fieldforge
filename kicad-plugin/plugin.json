@@ -1,0 +1,22 @@
+{
+  "$schema": "https://go.kicad.org/api/schemas/v1",
+  "identifier": "org.fieldforge.kicad-plugin",
+  "name": "FieldForge",
+  "description": "GPU-first EM simulation for KiCad: select a net or diff pair, get S-parameters.",
+  "runtime": {
+    "type": "python",
+    "min_version": "3.10"
+  },
+  "actions": [
+    {
+      "identifier": "fieldforge-panel",
+      "name": "FieldForge EM Simulation",
+      "description": "Open the FieldForge net picker / simulation panel",
+      "show-button": true,
+      "scopes": [
+        "pcb"
+      ],
+      "entrypoint": "plugin_entry.py"
+    }
+  ]
+}

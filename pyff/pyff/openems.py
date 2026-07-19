@@ -38,11 +38,14 @@ class SolveResult:
     excited_port: Optional[int]
 
     def s_column(self) -> dict[int, np.ndarray]:
-        """S_i,excited for every port i (single-excitation column)."""
-        exc = self.ports[self.excited_port]
-        a = exc.uf_inc
-        return {n: (p.uf_ref if n == self.excited_port else p.uf_tot) / a
-                for n, p in self.ports.items()}
+        """S_i,excited for every port i (single-excitation column).
+
+        b_i is the OUTGOING wave at port i = uf_ref for every port, passive
+        ones included (uf_tot = inc+ref over-counts and broke unitarity by
+        ~1 dB on the P0.5 coupon - verified against power conservation).
+        """
+        a = self.ports[self.excited_port].uf_inc
+        return {n: p.uf_ref / a for n, p in self.ports.items()}
 
 
 def _pairs2c(pairs) -> np.ndarray:
