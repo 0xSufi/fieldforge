@@ -1,0 +1,98 @@
+{
+  "report": "p03_extract",
+  "generated_utc": "2026-07-19T18:35:06+00:00",
+  "boards": {
+    "stickhub": {
+      "status": "ok",
+      "nets": [
+        "/U1D+",
+        "/U1D-",
+        "GND"
+      ],
+      "copper_layers_in_stackup": 2,
+      "board_thickness_nm": 1580000,
+      "copper_layer_sets": 6,
+      "polygons": 32,
+      "holes": 11,
+      "vias": 51,
+      "ports": 60,
+      "extraction_counts": {
+        "tracks": 279,
+        "zone_polygons": 8,
+        "pad_shapes": 186
+      },
+      "stackup_source": "ipc",
+      "assumed_fields": [],
+      "warnings": [],
+      "plot": "p03_extract_stickhub.png"
+    },
+    "jetson-orin": {
+      "status": "ok",
+      "nets": [
+        "CSI0_CLK_P",
+        "CSI0_CLK_N"
+      ],
+      "copper_layers_in_stackup": 8,
+      "board_thickness_nm": 1360000,
+      "copper_layer_sets": 16,
+      "polygons": 32,
+      "holes": 0,
+      "vias": 2,
+      "ports": 4,
+      "extraction_counts": {
+        "tracks": 60,
+        "zone_polygons": 0,
+        "pad_shapes": 32
+      },
+      "stackup_source": "ipc",
+      "assumed_fields": [],
+      "warnings": [],
+      "plot": "p03_extract_jetson-orin.png"
+    },
+    "hackrf-one": {
+      "status": "ok",
+      "nets": [
+        "/baseband/IA+",
+        "/baseband/IA-"
+      ],
+      "copper_layers_in_stackup": 4,
+      "board_thickness_nm": 1586200,
+      "copper_layer_sets": 8,
+      "polygons": 26,
+      "holes": 0,
+      "vias": 0,
+      "ports": 8,
+      "extraction_counts": {
+        "tracks": 18,
+        "zone_polygons": 0,
+        "pad_shapes": 32
+      },
+      "stackup_source": "ipc",
+      "assumed_fields": [],
+      "warnings": [],
+      "plot": "p03_extract_hackrf-one.png"
+    },
+    "castor-pollux": {
+      "status": "ok",
+      "nets": [
+        "GND"
+      ],
+      "copper_layers_in_stackup": 4,
+      "board_thickness_nm": 1580000,
+      "copper_layer_sets": 4,
+      "polygons": 108,
+      "holes": 569,
+      "vias": 185,
+      "ports": 133,
+      "extraction_counts": {
+        "tracks": 171,
+        "zone_polygons": 83,
+        "pad_shapes": 500
+      },
+      "stackup_source": "ipc",
+      "assumed_fields": [],
+      "warnings": [],
+      "plot": "p03_extract_castor-pollux.png"
+    }
+  }
+}
