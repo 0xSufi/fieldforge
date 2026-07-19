@@ -1,0 +1,18 @@
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+*.o
+*.so
+.venv/
+venv/
+# simulation scratch outputs (reports are committed, raw field dumps are not)
+validation/scratch/
+*.h5
+# KiCad backups/locks in test fixtures
+*.kicad_pcb-bak
+*-backups/
+~*.lck
+fp-info-cache
