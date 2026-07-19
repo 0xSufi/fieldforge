@@ -1,0 +1,52 @@
+cmd: /home/binyu/.pyenv/versions/3.10.4/bin/python3 -m pyff.solvers.openems_runner /data4/ex-cc/kicad_RF_sim/fieldforge/validation/reports/coupon_se_work/exc1/simspec.json /data4/ex-cc/kicad_RF_sim/fieldforge/validation/reports/coupon_se_work/exc1 --threads 8
+rc: 0
+--- stdout ---
+openEMS - fixed number of threads: 8
+ ---------------------------------------------------------------------- 
+ | openEMS 64bit -- version v0.37.0-rc1-2-g7b051bb
+ | (C) 2010-2026 Thorsten Liebig <thorsten.liebig@gmx.de>  GPL license
+ ---------------------------------------------------------------------- 
+	Used external libraries:
+		CSXCAD -- Version: v0.7.0-rc1-1-g5115701
+		hdf5   -- Version: 1.10.10
+		          compiled against: HDF5 library version: 1.10.10
+		tinyxml -- compiled against: 2.6.2
+		fparser
+		boost  -- compiled against: 1_83
+		vtk -- Version: 9.1.0
+		       compiled against: 9.1.0
+
+Create FDTD operator (compressed SSE + multi-threading)
+FDTD simulation size: 156x111x57 --> 987012 FDTD cells 
+FDTD timestep is: 1.21907e-13 s; Nyquist rate: 205 timesteps @2.00073e+10 Hz
+Excitation signal length is: 2612 timesteps (3.18421e-10s)
+Max. number of timesteps: 200000 ( --> 76.5697 * Excitation signal length)
+Create FDTD engine (compressed SSE + multi-threading)
+Running FDTD engine... this may take a while... grab a cup of coffee?!?
+[@        4s] Timestep:          867 || Speed:  206.3 MC/s (4.784e-03 s/TS) || Energy: ~5.73e-15 (- 0.00dB)
+[@        8s] Timestep:         1683 || Speed:  197.3 MC/s (5.001e-03 s/TS) || Energy: ~2.08e-13 (- 0.00dB)
+[@       12s] Timestep:         2550 || Speed:  212.9 MC/s (4.635e-03 s/TS) || Energy: ~1.97e-13 (- 0.22dB)
+[@       16s] Timestep:         3417 || Speed:  205.7 MC/s (4.799e-03 s/TS) || Energy: ~8.34e-14 (- 3.96dB)
+[@       20s] Timestep:         4233 || Speed:  195.6 MC/s (5.047e-03 s/TS) || Energy: ~3.64e-14 (- 7.57dB)
+[@       24s] Timestep:         4947 || Speed:  170.0 MC/s (5.804e-03 s/TS) || Energy: ~1.28e-14 (-12.11dB)
+[@       28s] Timestep:         5712 || Speed:  187.6 MC/s (5.261e-03 s/TS) || Energy: ~6.02e-15 (-15.38dB)
+[@       32s] Timestep:         6477 || Speed:  186.4 MC/s (5.296e-03 s/TS) || Energy: ~2.97e-15 (-18.45dB)
+[@       36s] Timestep:         7293 || Speed:  198.3 MC/s (4.977e-03 s/TS) || Energy: ~1.66e-15 (-20.97dB)
+[@       40s] Timestep:         8109 || Speed:  194.7 MC/s (5.069e-03 s/TS) || Energy: ~8.95e-16 (-23.66dB)
+[@       45s] Timestep:         8823 || Speed:  173.5 MC/s (5.687e-03 s/TS) || Energy: ~6.83e-16 (-24.83dB)
+[@       49s] Timestep:         9639 || Speed:  188.6 MC/s (5.233e-03 s/TS) || Energy: ~3.22e-16 (-28.09dB)
+[@       53s] Timestep:        10404 || Speed:  185.7 MC/s (5.314e-03 s/TS) || Energy: ~2.06e-16 (-30.03dB)
+[@       57s] Timestep:        11424 || Speed:  240.8 MC/s (4.099e-03 s/TS) || Energy: ~1.23e-16 (-32.28dB)
+[@     1m01s] Timestep:        12240 || Speed:  190.8 MC/s (5.173e-03 s/TS) || Energy: ~7.20e-17 (-34.60dB)
+[@     1m06s] Timestep:        13107 || Speed:  198.9 MC/s (4.962e-03 s/TS) || Energy: ~2.50e-17 (-39.19dB)
+[@     1m10s] Timestep:        13821 || Speed:  171.3 MC/s (5.760e-03 s/TS) || Energy: ~2.88e-17 (-38.57dB)
+[@     1m14s] Timestep:        14586 || Speed:  188.3 MC/s (5.242e-03 s/TS) || Energy: ~2.46e-17 (-39.27dB)
+[@     1m18s] Timestep:        15300 || Speed:  173.1 MC/s (5.701e-03 s/TS) || Energy: ~1.49e-17 (-41.44dB)
+Time for 15300 iterations with 987012.00 cells : 78.24 sec
+Speed: 193.01 MCells/s 
+
+--- stderr ---
+Warning: Unused primitive (type: Box) detected in property: copper!
+Warning: Unused primitive (type: Box) detected in property: copper!
+openems_runner: wrote /data4/ex-cc/kicad_RF_sim/fieldforge/validation/reports/coupon_se_work/exc1/result.json
+

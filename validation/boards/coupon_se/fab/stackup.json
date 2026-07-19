@@ -1,0 +1,55 @@
+{
+ "layers": [
+  {
+   "name": "F.Mask",
+   "type": "Top Solder Mask",
+   "color": null,
+   "thickness": 0.01,
+   "material": null,
+   "epsilon": null,
+   "lossTangent": null,
+   "user-name": "F_Mask"
+  },
+  {
+   "name": "F.Cu",
+   "type": "copper",
+   "color": null,
+   "thickness": 0.035,
+   "material": null,
+   "epsilon": null,
+   "lossTangent": null,
+   "user-name": "F_Cu"
+  },
+  {
+   "name": "dielectric 1",
+   "type": "core",
+   "color": null,
+   "thickness": 1.51,
+   "material": "FR4",
+   "epsilon": 4.5,
+   "lossTangent": 0.02,
+   "user-name": "dielectric 1"
+  },
+  {
+   "name": "B.Cu",
+   "type": "copper",
+   "color": null,
+   "thickness": 0.035,
+   "material": null,
+   "epsilon": null,
+   "lossTangent": null,
+   "user-name": "B_Cu"
+  },
+  {
+   "name": "B.Mask",
+   "type": "Bottom Solder Mask",
+   "color": null,
+   "thickness": 0.01,
+   "material": null,
+   "epsilon": null,
+   "lossTangent": null,
+   "user-name": "B_Mask"
+  }
+ ],
+ "format_version": "1.0"
+}

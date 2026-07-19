@@ -26,7 +26,11 @@ SIMSPEC_VERSION = 1
 
 @dataclass(frozen=True)
 class MslPort:
-    """openEMS-style microstrip line port (propagating, de-embeddable)."""
+    """openEMS-style microstrip line port (propagating, de-embeddable).
+
+    feed_r_ohm: when set, the port is fed through a lumped resistor
+    (gerber2ems-style in-line port); when None, FeedShift/MeasPlaneShift
+    launch-into-PML semantics apply (canonical Z0 studies)."""
 
     number: int
     box_min: tuple[float, float, float]   # mm; strip-level corner
@@ -36,6 +40,7 @@ class MslPort:
     excite: bool = False
     feed_shift_mm: float = 0.0
     meas_shift_mm: float = 0.0
+    feed_r_ohm: float | None = None
     kind: str = "msl"
 
 

@@ -18,7 +18,8 @@ from pyff.model import (
     Via,
 )
 
-GOLDEN = Path(__file__).parent.parent / "validation" / "golden" / "geometry_v1.json"
+GOLDEN_V1 = Path(__file__).parent.parent / "validation" / "golden" / "geometry_v1.json"
+GOLDEN_V2 = Path(__file__).parent.parent / "validation" / "golden" / "geometry_v2.json"
 
 
 def four_layer_stackup() -> Stackup:
@@ -114,13 +115,14 @@ class TestSerialization:
         with pytest.raises(ValueError, match="schema_version"):
             BoardGeometry.from_dict(d)
 
-    def test_golden_file_still_reads(self):
+    def test_golden_v1_still_reads_via_migration(self):
         """Schema v1 golden file: if this fails, you broke old files. Add a
-        migration, never regenerate the golden."""
-        g = BoardGeometry.from_json(GOLDEN)
+        migration, never regenerate the golden. (v1 lacks PortSpec.direction/
+        width_nm; the reader defaults them.)"""
+        g = BoardGeometry.from_json(GOLDEN_V1)
         assert g == sample_geometry()
 
-    def test_golden_file_matches_current_writer(self):
-        """Writer output for the sample must be byte-identical to the golden
-        (sorted keys make this deterministic)."""
-        assert sample_geometry().to_json() + "\n" == GOLDEN.read_text()
+    def test_golden_v2_matches_current_writer(self):
+        """Writer output for the sample must be byte-identical to the current
+        golden (sorted keys make this deterministic)."""
+        assert sample_geometry().to_json() + "\n" == GOLDEN_V2.read_text()

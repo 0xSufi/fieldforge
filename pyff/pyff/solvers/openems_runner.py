@@ -76,11 +76,8 @@ def build_and_run(spec, out_dir: Path, threads: int = 0, verbose: int = 0) -> di
         # holes override the PEC sheet with the local dielectric at higher prio
         puncher = csx.AddMaterial("hole_punch", epsilon=1.0)
 
-    copper_names = [l.name for l in g.stackup.copper_layers()]
     for c in g.copper:
-        z_top, z_bot = z_at[c.layer_name]
-        # sheet at inner interface: bottom of top-side foils, top of others
-        z_sheet = z_bot if c.layer_name == copper_names[0] else z_top
+        z_sheet = g.stackup.copper_sheet_z_nm(c.layer_name) / NM
         for p in c.polygons:
             xs = [v[0] / NM for v in p.outline]
             ys = [v[1] / NM for v in p.outline]
@@ -103,12 +100,17 @@ def build_and_run(spec, out_dir: Path, threads: int = 0, verbose: int = 0) -> di
     excited = None
     for p in spec.ports:
         if p.kind == "msl":
+            kw = {}
+            if getattr(p, "feed_r_ohm", None):
+                kw["Feed_R"] = p.feed_r_ohm
+            else:
+                kw["FeedShift"] = p.feed_shift_mm
+                kw["MeasPlaneShift"] = p.meas_shift_mm
             port = fdtd.AddMSLPort(
                 p.number, pec, list(p.box_min), list(p.box_max),
                 p.prop_dir, p.exc_dir,
                 excite=-1 if p.excite else 0,
-                FeedShift=p.feed_shift_mm, MeasPlaneShift=p.meas_shift_mm,
-                priority=10)
+                priority=10, **kw)
         elif p.kind == "lumped":
             port = fdtd.AddLumpedPort(
                 p.number, p.impedance_ohm, list(p.box_min), list(p.box_max),

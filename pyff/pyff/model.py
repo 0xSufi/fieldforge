@@ -23,7 +23,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Optional
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # v2: PortSpec.direction added (v1 files read fine)
 
 NM_PER_MM = 1_000_000
 
@@ -96,6 +96,15 @@ class Stackup:
                 z += l.thickness_nm
         raise KeyError(f"layer {name!r} not in stackup ({start_names})")
 
+    def copper_sheet_z_nm(self, name: str) -> int:
+        """z of the zero-thickness sheet a copper layer collapses to: the
+        copper-dielectric interface (bottom face for the top foil, top face
+        for every other copper layer). Emitters and port builders must both
+        use this so excitations land exactly on the modeled sheet."""
+        coppers = self.copper_layers()
+        z_top, z_bot = self.z_span_nm(name)
+        return z_bot if name == coppers[0].name else z_top
+
     def board_thickness_nm(self) -> int:
         return sum(
             l.thickness_nm for l in self.layers
@@ -145,7 +154,11 @@ class Via:
 
 @dataclass(frozen=True)
 class PortSpec:
-    """Excitation site: a trace endpoint (or pad) where a port is synthesized."""
+    """Excitation site: a trace endpoint (or pad) where a port is synthesized.
+
+    direction: which way the port extends INTO the conductor ("+x", "-x",
+    "+y", "-y"), or None when unknown (schema v1 files).
+    """
 
     name: str
     x_nm: int
@@ -154,6 +167,8 @@ class PortSpec:
     net: str
     reference: str = "nearest_plane"   # port reference strategy (v0: nearest plane)
     impedance_ohm: float = 50.0
+    direction: Optional[str] = None
+    width_nm: Optional[int] = None     # local conductor width at the port
 
 
 @dataclass(frozen=True)
@@ -184,9 +199,9 @@ class BoardGeometry:
     @staticmethod
     def from_dict(d: dict) -> "BoardGeometry":
         version = d.get("schema_version")
-        if version != SCHEMA_VERSION:
+        if version not in (1, SCHEMA_VERSION):
             raise ValueError(
-                f"unsupported schema_version {version!r} (reader supports {SCHEMA_VERSION})"
+                f"unsupported schema_version {version!r} (reader supports 1..{SCHEMA_VERSION})"
             )
 
         def _poly(p) -> Polygon:

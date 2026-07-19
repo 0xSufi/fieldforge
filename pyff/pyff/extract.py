@@ -377,31 +377,43 @@ def extract_vias(board, nets: Sequence[str], stackup: Stackup,
 
 def find_net_endpoints(board, net: str, stackup: Stackup,
                        tol_nm: int = 1000) -> list[PortSpec]:
-    """Endpoints touched by exactly one track = natural port locations."""
+    """Endpoints touched by exactly one track = natural port locations.
+
+    Each port records the direction INTO its track (axis-snapped) and the
+    local track width, so port synthesis downstream is fully automatic.
+    """
     by_id = _layer_names_by_id(stackup)
-    pts: list[tuple[int, int, int]] = []  # x, y, layer_id
+    # x, y, layer_id, (dx, dy) into the track, width
+    pts: list[tuple[int, int, int, tuple[float, float], int]] = []
     for t in board.get_tracks():
         if t.net.name != net:
             continue
-        for v in (t.start, t.end):
-            pts.append((v.x, v.y, t.layer))
+        s, e = t.start, t.end
+        pts.append((s.x, s.y, t.layer, (e.x - s.x, e.y - s.y), t.width))
+        pts.append((e.x, e.y, t.layer, (s.x - e.x, s.y - e.y), t.width))
 
     ports = []
     used = [False] * len(pts)
-    for i, (x, y, lid) in enumerate(pts):
+    for i, (x, y, lid, into, width) in enumerate(pts):
         if used[i]:
             continue
         degree = 0
-        for j, (x2, y2, _lid2) in enumerate(pts):
+        for j, (x2, y2, _l2, _d2, _w2) in enumerate(pts):
             if i != j and abs(x - x2) <= tol_nm and abs(y - y2) <= tol_nm:
                 degree += 1
                 used[j] = True
         if degree == 0:
             name = by_id.get(lid)
             if name is not None:
+                dx, dy = into
+                if abs(dx) >= abs(dy):
+                    direction = "+x" if dx >= 0 else "-x"
+                else:
+                    direction = "+y" if dy >= 0 else "-y"
                 ports.append(PortSpec(
                     name=f"P{len(ports) + 1}", x_nm=x, y_nm=y,
-                    layer_name=name, net=net))
+                    layer_name=name, net=net,
+                    direction=direction, width_nm=width))
     return ports
 
 
