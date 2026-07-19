@@ -55,11 +55,7 @@ def run(board_path: Path, nets: list[str], out_dir: Path, fmax_hz: float,
     for p in ports:
         spec = build_board_simspec(geometry, ports, excite_port=p.number,
                                    fmax_hz=fmax_hz, name=board_path.stem,
-                                   refine_nets=nets,
-                                   # tight air margin: clipped pour edges
-                                   # reach into the PML and get damped
-                                   # instead of ringing as floating islands
-                                   margin_xy_mm=1.5)
+                                   refine_nets=nets)
         spec = _replace(spec, end_criteria_db=end_criteria_db,
                         max_timesteps=max_timesteps)
         cells = ((len(spec.grid_x) - 1) * (len(spec.grid_y) - 1)
@@ -72,6 +68,43 @@ def run(board_path: Path, nets: list[str], out_dir: Path, fmax_hz: float,
 
     ts = write_touchstone(results, out_dir / f"{board_path.stem}.s2p",
                           name=board_path.stem)
+
+    # self-audit: passivity per excitation column + measured port impedances.
+    # Non-physical numbers here mean the auto-synthesized ports are not
+    # calibrated at these sites (e.g. endpoints on pads) - the report says
+    # so instead of silently shipping bad S-parameters.
+    import numpy as np
+
+    quality: dict = {"columns": {}, "port_z0_ohm": {}, "warnings": []}
+    fband = None
+    for res in results:
+        f = res.freq_hz
+        band = (f >= 0.2 * fmax_hz) & (f <= fmax_hz)
+        fband = [float(f[band][0]), float(f[band][-1])]
+        col = res.s_column()
+        psum = np.zeros(band.sum())
+        for i, s in col.items():
+            psum += np.abs(s[band]) ** 2
+        quality["columns"][res.excited_port] = {
+            "power_sum_median": float(np.median(psum)),
+            "power_sum_max": float(np.max(psum)),
+        }
+        z = res.ports[res.excited_port].z0
+        quality["port_z0_ohm"][res.excited_port] = float(
+            np.median(np.abs(z.real[band])))
+    quality["band_hz"] = fband
+    for n, c in quality["columns"].items():
+        if c["power_sum_median"] > 1.5:
+            quality["warnings"].append(
+                f"excitation {n}: power sum median {c['power_sum_median']:.2f} "
+                f"> 1.5 - port calibration at this site is unreliable")
+    for n, z in quality["port_z0_ohm"].items():
+        if not 5.0 < z < 400.0:
+            quality["warnings"].append(
+                f"port {n}: measured Z0 {z:.1f} ohm implausible "
+                f"(shorted by a crossed plane, or probe box off the trace)")
+    for w in quality["warnings"]:
+        progress(f"WARNING: {w}")
 
     # plot
     import matplotlib
@@ -114,6 +147,7 @@ def run(board_path: Path, nets: list[str], out_dir: Path, fmax_hz: float,
                        "smoothness<=1.5, net-region cutout, zero manual edits",
         "convergence": {"end_criteria_db": end_criteria_db,
                         "max_timesteps": max_timesteps},
+        "quality": quality,
     }
     (out_dir / "report.json").write_text(json.dumps(meta, indent=2) + "\n")
     progress(f"wrote {ts} + report.json + sparams.png")
