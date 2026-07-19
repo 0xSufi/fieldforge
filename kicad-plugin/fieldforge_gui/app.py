@@ -89,11 +89,17 @@ class SimWorker(QThread):
 
             results = []
             with tempfile.TemporaryDirectory(prefix="ffgui-") as td:
+                from dataclasses import replace as _replace
+
                 for p in ports:
                     spec = build_board_simspec(
                         geometry, ports, excite_port=p.number,
                         fmax_hz=self.fmax_hz, name="gui",
                         refine_nets=self.nets)
+                    # interactive quick mode: fast first look; batch runs
+                    # (pyff.run_board) keep the strict -40 dB criterion
+                    spec = _replace(spec, end_criteria_db=-30.0,
+                                    max_timesteps=60_000)
                     cells = ((len(spec.grid_x) - 1) * (len(spec.grid_y) - 1)
                              * (len(spec.grid_z) - 1))
                     self.progress.emit(

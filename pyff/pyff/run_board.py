@@ -23,6 +23,7 @@ from pathlib import Path
 
 def run(board_path: Path, nets: list[str], out_dir: Path, fmax_hz: float,
         ref_layer: str | None, threads: int, margin_mm: float = 3.0,
+        end_criteria_db: float = -40.0, max_timesteps: int = 200_000,
         progress=print) -> dict:
     from .board_sim import build_board_simspec, clip_geometry, ports_from_geometry
     from .extract import extract_geometry
@@ -48,12 +49,16 @@ def run(board_path: Path, nets: list[str], out_dir: Path, fmax_hz: float,
              f"{len(geometry.vias)} vias, {len(ports)} ports "
              f"(stackup: {report.stackup_source})")
 
+    from dataclasses import replace as _replace
+
     results = []
     runs_meta = []
     for p in ports:
         spec = build_board_simspec(geometry, ports, excite_port=p.number,
                                    fmax_hz=fmax_hz, name=board_path.stem,
                                    refine_nets=nets)
+        spec = _replace(spec, end_criteria_db=end_criteria_db,
+                        max_timesteps=max_timesteps)
         cells = ((len(spec.grid_x) - 1) * (len(spec.grid_y) - 1)
                  * (len(spec.grid_z) - 1))
         progress(f"solving excitation {p.number}/{len(ports)} "
@@ -104,6 +109,8 @@ def run(board_path: Path, nets: list[str], out_dir: Path, fmax_hz: float,
                        "counts": report.counts},
         "mesh_policy": "auto graded grid, 1/3-2/3 edge snap on signal nets, "
                        "smoothness<=1.5, net-region cutout, zero manual edits",
+        "convergence": {"end_criteria_db": end_criteria_db,
+                        "max_timesteps": max_timesteps},
     }
     (out_dir / "report.json").write_text(json.dumps(meta, indent=2) + "\n")
     progress(f"wrote {ts} + report.json + sparams.png")
@@ -119,10 +126,13 @@ def main(argv=None) -> int:
     ap.add_argument("--ref", default=None, help="reference plane layer")
     ap.add_argument("--threads", type=int, default=8)
     ap.add_argument("--margin", type=float, default=3.0)
+    ap.add_argument("--end-db", type=float, default=-40.0,
+                    help="energy end criteria (dB); -30 for quick looks")
+    ap.add_argument("--max-ts", type=int, default=200_000)
     ap.add_argument("-o", "--out", type=Path, default=Path("ff_out"))
     args = ap.parse_args(argv)
     run(args.board, args.nets, args.out, args.fmax, args.ref, args.threads,
-        args.margin)
+        args.margin, end_criteria_db=args.end_db, max_timesteps=args.max_ts)
     return 0
 
 
