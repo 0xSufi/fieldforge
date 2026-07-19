@@ -78,7 +78,8 @@ class SimWorker(QThread):
                 self.board, self.nets + [g for g in ("GND",) if g not in self.nets],
                 board_path=self.board_path)
             geometry = clip_geometry(geometry, self.nets, margin_mm=3.0)
-            ports = ports_from_geometry(geometry, ref_layer=self.ref_layer,
+            ref = None if self.ref_layer.startswith("auto") else self.ref_layer
+            ports = ports_from_geometry(geometry, ref_layer=ref,
                                         nets=self.nets)
             if not ports:
                 raise RuntimeError("no usable port sites found on the selected nets")
@@ -95,7 +96,7 @@ class SimWorker(QThread):
                     spec = build_board_simspec(
                         geometry, ports, excite_port=p.number,
                         fmax_hz=self.fmax_hz, name="gui",
-                        refine_nets=self.nets)
+                        refine_nets=self.nets, margin_xy_mm=1.5)
                     # interactive quick mode: fast first look; batch runs
                     # (pyff.run_board) keep the strict -40 dB criterion
                     spec = _replace(spec, end_criteria_db=-30.0,
@@ -187,9 +188,8 @@ class MainWindow(QMainWindow):
         rep = ExtractionReport()
         stackup = extract_stackup(self.board, rep, board_path=self.board_path)
         coppers = [c.name for c in stackup.copper_layers()]
-        self.ref_combo.addItems(coppers)
-        if len(coppers) > 1:
-            self.ref_combo.setCurrentIndex(len(coppers) - 1)  # bottom-most
+        self.ref_combo.addItems(["auto (nearest plane)"] + coppers)
+        self.ref_combo.setCurrentIndex(0)
         self.say(f"connected: {len(nets)} nets, {len(coppers)} copper layers")
 
         # preselect KiCad's current selection if it holds nets

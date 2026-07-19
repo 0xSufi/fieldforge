@@ -40,9 +40,8 @@ def run(board_path: Path, nets: list[str], out_dir: Path, fmax_hz: float,
                                             board_path=str(board_path))
     geometry = clip_geometry(geometry, nets, margin_mm=margin_mm)
 
-    coppers = [c.name for c in geometry.stackup.copper_layers()]
-    ref = ref_layer or coppers[-1]
-    ports = ports_from_geometry(geometry, ref_layer=ref, nets=nets)
+    ports = ports_from_geometry(geometry, ref_layer=ref_layer, nets=nets)
+    ref = ref_layer or "auto(nearest plane)"
     if not ports:
         raise RuntimeError("no usable port sites on the selected nets")
     progress(f"extracted: {sum(len(c.polygons) for c in geometry.copper)} polys, "
@@ -56,7 +55,11 @@ def run(board_path: Path, nets: list[str], out_dir: Path, fmax_hz: float,
     for p in ports:
         spec = build_board_simspec(geometry, ports, excite_port=p.number,
                                    fmax_hz=fmax_hz, name=board_path.stem,
-                                   refine_nets=nets)
+                                   refine_nets=nets,
+                                   # tight air margin: clipped pour edges
+                                   # reach into the PML and get damped
+                                   # instead of ringing as floating islands
+                                   margin_xy_mm=1.5)
         spec = _replace(spec, end_criteria_db=end_criteria_db,
                         max_timesteps=max_timesteps)
         cells = ((len(spec.grid_x) - 1) * (len(spec.grid_y) - 1)

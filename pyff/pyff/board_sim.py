@@ -60,26 +60,29 @@ def _msl_port(p: BoardPort, geometry: BoardGeometry, excite: bool) -> MslPort:
                    feed_r_ohm=p.impedance_ohm)
 
 
-def ports_from_geometry(geometry: BoardGeometry, ref_layer: str,
+def ports_from_geometry(geometry: BoardGeometry, ref_layer: str | None = None,
                         nets: list[str] | None = None,
                         length_mm: float = 0.5,
                         impedance_ohm: float = 50.0) -> list[BoardPort]:
     """BoardPort list from the extraction's PortSpec sites (schema v2 ports
     carry direction and local width; sites missing either are skipped).
     `nets` restricts port synthesis to signal nets - plane nets like GND have
-    scores of stub endpoints that must never become ports."""
+    scores of stub endpoints that must never become ports.
+
+    ref_layer=None (recommended) picks the nearest OTHER copper layer per
+    port. Forcing a far reference on a multilayer board makes the vertical
+    port column cross intervening planes and short out (found on the
+    8-layer Jetson Orin: F.Cu->B.Cu ports measured Z0 ~ 0.4 ohm)."""
     coppers = geometry.stackup.copper_layers()
 
     def ref_for(layer_name: str) -> str:
-        """The requested reference, unless the trace lives on it - then the
-        nearest other copper layer in z (a same-layer reference would give a
-        zero-height port box)."""
-        if layer_name != ref_layer:
-            return ref_layer
         z = geometry.stackup.copper_sheet_z_nm(layer_name)
         others = [c for c in coppers if c.name != layer_name]
-        return min(others,
-                   key=lambda c: abs(geometry.stackup.copper_sheet_z_nm(c.name) - z)).name
+        nearest = min(others,
+                      key=lambda c: abs(geometry.stackup.copper_sheet_z_nm(c.name) - z)).name
+        if ref_layer is None or ref_layer == layer_name:
+            return nearest
+        return ref_layer
 
     usable = [p for p in geometry.ports
               if p.direction is not None and p.width_nm
