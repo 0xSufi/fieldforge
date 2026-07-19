@@ -6,8 +6,31 @@ Select a net or differential pair in KiCad → exact geometry + stackup extracte
 IPC API → auto-meshed openEMS / Palace model → Touchstone S-parameters plotted back in
 the plugin. No Gerber round-trip, no manual meshing.
 
-**Status: P0 (extraction + baseline simulation plugin) — under active development.**
+**Status: P0 (extraction + baseline simulation plugin) — core pipeline working.**
 Roadmap: [`../ROADMAP.md`](../ROADMAP.md).
+
+Shipped so far (each with tests + a committed validation report):
+- Headless KiCad 9 IPC extraction (nets → layered polygons + vias + stackup),
+  verified on Antmicro Jetson Orin (8L), HackRF One, Castor & Pollux, StickHub —
+  three .kicad_pcb format generations through one code path.
+- Auto graded grid (1/3–2/3 edge snapping, smoothness ≤ 1.5) + openEMS backend:
+  **microstrip Z0 −1.74% / stripline +1.21% vs analytic** (2 % gates, zero manual
+  mesh edits) — `validation/reports/p04_z0_gates.*`.
+- gerber2ems head-to-head on identical coupons: **diff pair |ΔSDD21| p95 0.32 dB,
+  |ΔSDD11| 2.34 dB (0.2–6 GHz, gates 0.5/3 dB) — PASS**; reference-tool passivity
+  limits documented above 12 GHz — `validation/reports/p05_crosscheck.*`.
+- Palace/Gmsh emitter (prism extrusion, SIBC tags, lumped ports) — solve queued
+  for the lab server (`docs/server-runbook.md`).
+- PyQt6 plugin: net picker → extract → simulate → S-param panel, with automatic
+  net-region cutout meshing.
+- P1 seed: CUDA Yee kernels (sm_61 + sm_86) with exact-advection gates;
+  `docs/bandwidth-model.md`.
+
+Quick start (dev box):
+```
+./ci/run_ci.sh all                # unit + KiCad + solver + CUDA tiers
+python -m fieldforge_gui.app --board <your.kicad_pcb>   # from kicad-plugin/
+```
 
 ## Layout
 

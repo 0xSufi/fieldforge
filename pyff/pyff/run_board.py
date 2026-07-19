@@ -1,0 +1,130 @@
+# SPDX-License-Identifier: Apache-2.0
+"""One-command board simulation: the P0 definition-of-done entry point.
+
+    python -m pyff.run_board <board.kicad_pcb> NET [NET ...] \
+        [--fmax 10e9] [--ref B.Cu] [--threads 8] [-o outdir]
+
+Opens the board headless, extracts the nets (+GND), clips to the net
+region, auto-meshes (zero manual edits), runs one openEMS excitation per
+port, and writes:
+    outdir/<name>.sNp        Touchstone
+    outdir/report.json       run metadata + provenance + gate context
+    outdir/sparams.png       |S| plot
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+def run(board_path: Path, nets: list[str], out_dir: Path, fmax_hz: float,
+        ref_layer: str | None, threads: int, margin_mm: float = 3.0,
+        progress=print) -> dict:
+    from .board_sim import build_board_simspec, clip_geometry, ports_from_geometry
+    from .extract import extract_geometry
+    from .kicad_session import headless_board
+    from .openems import run_openems
+    from .touchstone import write_touchstone
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    progress(f"extracting {', '.join(nets)} from {board_path.name} ...")
+    extra = [n for n in ("GND",) if n not in nets]
+    with headless_board(board_path) as (kicad, board):
+        geometry, report = extract_geometry(board, nets + extra,
+                                            board_path=str(board_path))
+    geometry = clip_geometry(geometry, nets, margin_mm=margin_mm)
+
+    coppers = [c.name for c in geometry.stackup.copper_layers()]
+    ref = ref_layer or coppers[-1]
+    ports = ports_from_geometry(geometry, ref_layer=ref, nets=nets)
+    if not ports:
+        raise RuntimeError("no usable port sites on the selected nets")
+    progress(f"extracted: {sum(len(c.polygons) for c in geometry.copper)} polys, "
+             f"{len(geometry.vias)} vias, {len(ports)} ports "
+             f"(stackup: {report.stackup_source})")
+
+    results = []
+    runs_meta = []
+    for p in ports:
+        spec = build_board_simspec(geometry, ports, excite_port=p.number,
+                                   fmax_hz=fmax_hz, name=board_path.stem,
+                                   refine_nets=nets)
+        cells = ((len(spec.grid_x) - 1) * (len(spec.grid_y) - 1)
+                 * (len(spec.grid_z) - 1))
+        progress(f"solving excitation {p.number}/{len(ports)} "
+                 f"({cells / 1e3:.0f}k cells) ...")
+        res = run_openems(spec, out_dir / f"exc{p.number}", threads=threads)
+        results.append(res)
+        runs_meta.append({"excite": p.number, "cells": cells})
+
+    ts = write_touchstone(results, out_dir / f"{board_path.stem}.s2p",
+                          name=board_path.stem)
+
+    # plot
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import numpy as np
+    import skrf
+
+    net = skrf.Network(str(ts))
+    fig, ax = plt.subplots(figsize=(8, 5))
+    for j in range(net.nports):
+        for i in range(net.nports):
+            ax.plot(net.f / 1e9,
+                    20 * np.log10(np.abs(net.s[:, i, j]) + 1e-15),
+                    "-" if i == j else "--", lw=1.3,
+                    label=f"S{i + 1}{j + 1}")
+    ax.set_xlabel("f (GHz)")
+    ax.set_ylabel("dB")
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=7, ncols=4)
+    ax.set_title(f"{board_path.stem}: {', '.join(nets)}")
+    fig.tight_layout()
+    fig.savefig(out_dir / "sparams.png", dpi=130)
+
+    meta = {
+        "generated_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "board": str(board_path),
+        "nets": nets,
+        "fmax_hz": fmax_hz,
+        "reference_layer": ref,
+        "ports": len(ports),
+        "runs": runs_meta,
+        "touchstone": ts.name,
+        "extraction": {"stackup_source": report.stackup_source,
+                       "assumed_fields": report.assumed_fields,
+                       "warnings": report.warnings,
+                       "counts": report.counts},
+        "mesh_policy": "auto graded grid, 1/3-2/3 edge snap on signal nets, "
+                       "smoothness<=1.5, net-region cutout, zero manual edits",
+    }
+    (out_dir / "report.json").write_text(json.dumps(meta, indent=2) + "\n")
+    progress(f"wrote {ts} + report.json + sparams.png")
+    return meta
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("board", type=Path)
+    ap.add_argument("nets", nargs="+")
+    ap.add_argument("--fmax", type=float, default=10e9)
+    ap.add_argument("--ref", default=None, help="reference plane layer")
+    ap.add_argument("--threads", type=int, default=8)
+    ap.add_argument("--margin", type=float, default=3.0)
+    ap.add_argument("-o", "--out", type=Path, default=Path("ff_out"))
+    args = ap.parse_args(argv)
+    run(args.board, args.nets, args.out, args.fmax, args.ref, args.threads,
+        args.margin)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
