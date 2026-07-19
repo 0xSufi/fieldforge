@@ -1,0 +1,238 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Auto graded rectilinear grid v0 (ROADMAP P0 deliverable 2).
+
+Grid rules implemented here (all unit-tested in tests/test_mesh.py):
+- **Edge snapping with the 1/3–2/3 rule**: at a metal edge, one mesh line goes
+  res/3 *inside* the metal and the next 2*res/3 *outside*. This centers the
+  edge singularity in a cell and is the single most important trick for
+  getting Z0 right on a coarse FDTD grid (openEMS community practice).
+- **Smoothness**: adjacent cell size ratio <= `ratio` (default 1.5) enforced
+  globally by the gap filler.
+- **Max resolution** caps per axis; fixed lines are never moved, only added to.
+
+This module is deliberately solver-agnostic: the openEMS emitter feeds the
+lines to CSXCAD verbatim, and the P1 CUDA engine will consume the same grid.
+Lengths are floats in the caller's unit (emitters use mm).
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Iterable, Sequence
+
+import numpy as np
+
+DEFAULT_SMOOTH_RATIO = 1.5
+
+
+# ---------------------------------------------------------------------------
+# gap filling with ratio bound
+# ---------------------------------------------------------------------------
+
+def _fill_gap(left_cell: float, right_cell: float, gap: float,
+              max_res: float, ratio: float) -> list[float]:
+    """Interior offsets (0 < o < gap) splitting `gap` into cells that grow
+    geometrically from both ends, bounded by max_res, neighbor ratio <= ratio.
+
+    left_cell/right_cell are the cell sizes just outside the gap (0 = free).
+    """
+    if gap <= max_res and left_cell <= 0 and right_cell <= 0:
+        return []
+
+    # Starting sizes at each end: bounded by adjacent cell * ratio (continuity)
+    start_l = min(max_res, left_cell * ratio) if left_cell > 0 else max_res
+    start_r = min(max_res, right_cell * ratio) if right_cell > 0 else max_res
+
+    # Greedy two-sided fill: always extend the smaller side, each side growing
+    # geometrically by `ratio` up to max_res, until the gap is covered. Then
+    # uniformly rescale so the cells fill the gap exactly: scaling preserves
+    # every internal ratio, and the outer passes of smooth_mesh_lines catch
+    # any marginal boundary-ratio violation the rescale introduces.
+    lsizes: list[float] = []
+    rsizes: list[float] = []
+    cur_l, cur_r = start_l, start_r
+    while sum(lsizes) + sum(rsizes) < gap:
+        if cur_l <= cur_r:
+            lsizes.append(cur_l)
+            cur_l = min(max_res, cur_l * ratio)
+        else:
+            rsizes.append(cur_r)
+            cur_r = min(max_res, cur_r * ratio)
+
+    sizes = lsizes + rsizes[::-1]
+    if len(sizes) < 2:
+        return []  # single cell covers the gap; no interior line needed
+    scale = gap / sum(sizes)
+    sizes = [s * scale for s in sizes]
+
+    offsets = []
+    acc = 0.0
+    for s in sizes[:-1]:
+        acc += s
+        offsets.append(acc)
+    return offsets
+
+
+def smooth_mesh_lines(lines: Iterable[float], max_res: float,
+                      ratio: float = DEFAULT_SMOOTH_RATIO,
+                      min_res: float = 0.0) -> np.ndarray:
+    """openEMS-style SmoothMeshLines: keep every input line, insert lines so
+    all cells <= max_res and adjacent cell ratio <= ratio (best effort where
+    fixed lines force violations; those stay untouched).
+
+    min_res merges input lines closer than min_res (duplicate cleanup).
+    """
+    arr = np.unique(np.asarray(sorted(lines), dtype=float))
+    if min_res > 0 and len(arr) > 1:
+        merged = [arr[0]]
+        for x in arr[1:]:
+            if x - merged[-1] < min_res:
+                # keep the earlier line; fixed lines are approximated by their
+                # first representative (callers snap important lines first)
+                continue
+            merged.append(x)
+        arr = np.asarray(merged)
+    if len(arr) < 2:
+        return arr
+
+    for _pass in range(30):
+        cells = np.diff(arr)
+        new_lines: list[float] = []
+        for i, gap in enumerate(cells):
+            left = cells[i - 1] if i > 0 else 0.0
+            right = cells[i + 1] if i < len(cells) - 1 else 0.0
+            if gap > max_res * (1 + 1e-9) or \
+               (left > 0 and gap > left * ratio * (1 + 1e-9)) or \
+               (right > 0 and gap > right * ratio * (1 + 1e-9)):
+                offs = _fill_gap(left, right, gap, max_res, ratio)
+                new_lines.extend(arr[i] + o for o in offs)
+        if not new_lines:
+            break
+        arr = np.unique(np.concatenate([arr, np.asarray(new_lines)]))
+    return arr
+
+
+def check_smoothness(lines: Sequence[float]) -> float:
+    """Max adjacent cell ratio of a line set (diagnostics + tests)."""
+    cells = np.diff(np.asarray(lines, dtype=float))
+    if len(cells) < 2:
+        return 1.0
+    r = np.maximum(cells[1:] / cells[:-1], cells[:-1] / cells[1:])
+    return float(np.max(r))
+
+
+# ---------------------------------------------------------------------------
+# metal edge handling
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class MetalEdge:
+    """An axis-perpendicular metal boundary on one grid axis.
+
+    coord: position of the copper edge on this axis.
+    inside_sign: +1 if metal lies at coord+ (edge is a *lower* metal boundary),
+                 -1 if metal lies at coord- (edge is an *upper* boundary).
+    """
+
+    coord: float
+    inside_sign: int
+
+
+def one_third_two_third(edges: Iterable[MetalEdge], res: float) -> list[float]:
+    """Mesh lines for metal edges per the 1/3-2/3 rule at resolution `res`."""
+    out: list[float] = []
+    for e in edges:
+        out.append(e.coord + e.inside_sign * res / 3.0)
+        out.append(e.coord - e.inside_sign * 2.0 * res / 3.0)
+    return out
+
+
+def polygon_axis_edges(outline: Sequence[tuple[float, float]],
+                       axis: int) -> list[MetalEdge]:
+    """Extract axis-perpendicular edges of a polygon outline (CCW, y-down
+    KiCad convention) as MetalEdge entries for grid axis `axis` (0=x, 1=y).
+
+    Only exactly axis-aligned segments produce 1/3-2/3 edges; oblique
+    segments are handled by the bounding-line snap the caller adds.
+    """
+    n = len(outline)
+    edges: list[MetalEdge] = []
+    # Signed area to know orientation so the interior side is derivable
+    area2 = sum(outline[i][0] * outline[(i + 1) % n][1]
+                - outline[(i + 1) % n][0] * outline[i][1] for i in range(n))
+    ccw = area2 > 0
+    # Interior lies to the LEFT of travel for CCW outlines (shoelace-positive),
+    # to the right otherwise. Left of travel (dx,dy) is the (-dy,dx) side.
+    for i in range(n):
+        x0, y0 = outline[i]
+        x1, y1 = outline[(i + 1) % n]
+        if axis == 0 and x0 == x1 and y0 != y1:
+            going_up = y1 > y0
+            # up + CCW -> interior at -x; down + CCW -> interior at +x
+            inside_right = (going_up != ccw)
+            edges.append(MetalEdge(coord=x0, inside_sign=+1 if inside_right else -1))
+        elif axis == 1 and y0 == y1 and x0 != x1:
+            going_right = x1 > x0
+            # right + CCW -> interior at +y; left + CCW -> interior at -y
+            inside_above = (going_right == ccw)
+            edges.append(MetalEdge(coord=y0, inside_sign=+1 if inside_above else -1))
+    return edges
+
+
+# ---------------------------------------------------------------------------
+# grid assembly
+# ---------------------------------------------------------------------------
+
+@dataclass
+class GridSpec:
+    """Resolution policy for one simulation (units = caller's, typically mm)."""
+
+    metal_res: float          # target cell size at metal edges
+    max_res: float            # background cap
+    ratio: float = DEFAULT_SMOOTH_RATIO
+    min_res_factor: float = 0.25   # merge lines closer than metal_res * this
+
+
+@dataclass
+class GridBuilder:
+    """Accumulates fixed lines + metal edges per axis, then bakes the grid."""
+
+    spec: GridSpec
+    fixed: tuple[list[float], list[float], list[float]] = field(
+        default_factory=lambda: ([], [], []))
+    edges: tuple[list[MetalEdge], list[MetalEdge], list[MetalEdge]] = field(
+        default_factory=lambda: ([], [], []))
+
+    def add_fixed(self, axis: int, *coords: float) -> None:
+        self.fixed[axis].extend(coords)
+
+    def add_metal_edge(self, axis: int, coord: float, inside_sign: int) -> None:
+        self.edges[axis].append(MetalEdge(coord, inside_sign))
+
+    def add_polygon(self, outline: Sequence[tuple[float, float]]) -> None:
+        """Register a copper polygon: 1/3-2/3 on axis-aligned edges, plus
+        bounding snap lines for oblique geometry."""
+        xs = [p[0] for p in outline]
+        ys = [p[1] for p in outline]
+        self.add_fixed(0, min(xs), max(xs))
+        self.add_fixed(1, min(ys), max(ys))
+        for axis in (0, 1):
+            self.edges[axis].extend(polygon_axis_edges(outline, axis))
+
+    def bake_axis(self, axis: int) -> np.ndarray:
+        """Fixed lines are inviolable; derived 1/3-2/3 lines are merged away
+        when they fall within min_res of a fixed line or of each other."""
+        fixed = sorted(set(self.fixed[axis]))
+        derived = sorted(one_third_two_third(self.edges[axis], self.spec.metal_res))
+        if not fixed and not derived:
+            return np.asarray([])
+        min_res = self.spec.metal_res * self.spec.min_res_factor
+        kept = list(fixed)
+        for d in derived:
+            if all(abs(d - k) >= min_res for k in kept):
+                kept.append(d)
+        return smooth_mesh_lines(kept, self.spec.max_res, self.spec.ratio)
+
+    def bake(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        return self.bake_axis(0), self.bake_axis(1), self.bake_axis(2)

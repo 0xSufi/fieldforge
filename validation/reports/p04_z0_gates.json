@@ -1,0 +1,59 @@
+{
+  "report": "p04_z0_gates",
+  "generated_utc": "2026-07-19T19:06:11+00:00",
+  "solver": "openEMS (local build, see docs/headless-kicad.md env)",
+  "cases": [
+    {
+      "structure": "microstrip",
+      "params": {
+        "w_mm": 3.0,
+        "h_mm": 1.6,
+        "eps_r": 4.3,
+        "note": "h_mm is b (plane spacing) for stripline"
+      },
+      "grid": [
+        43,
+        75,
+        44
+      ],
+      "z0_sim_ohm": 50.25220418273983,
+      "z0_analytic_ohm": 51.14207733854824,
+      "delta_pct": -1.740001975120532,
+      "tolerance_pct": 2.0,
+      "pass": true,
+      "band_hz": [
+        1000000000.0,
+        3000000000.0
+      ],
+      "timesteps": 9045,
+      "final_energy_db": -51.56
+    },
+    {
+      "structure": "stripline",
+      "params": {
+        "w_mm": 1.0,
+        "h_mm": 1.2,
+        "eps_r": 4.3,
+        "note": "h_mm is b (plane spacing) for stripline"
+      },
+      "grid": [
+        43,
+        59,
+        17
+      ],
+      "z0_sim_ohm": 36.07248742596333,
+      "z0_analytic_ohm": 35.64170684833129,
+      "delta_pct": 1.2086418292624808,
+      "tolerance_pct": 2.0,
+      "pass": true,
+      "band_hz": [
+        1000000000.0,
+        3000000000.0
+      ],
+      "timesteps": 23092,
+      "final_energy_db": -56.59
+    }
+  ],
+  "all_pass": true,
+  "plot": "p04_z0_gates.png"
+}
