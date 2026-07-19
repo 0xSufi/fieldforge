@@ -10,6 +10,8 @@ dist/
 venv/
 # simulation scratch outputs (reports are committed, raw field dumps are not)
 validation/scratch/
+validation/reports/**/fdtd/
+validation/reports/*_work/
 *.h5
 # KiCad backups/locks in test fixtures
 *.kicad_pcb-bak

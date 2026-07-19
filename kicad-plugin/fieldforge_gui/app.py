@@ -168,6 +168,7 @@ class MainWindow(QMainWindow):
 
     def say(self, msg: str):
         self.log.appendPlainText(msg)
+        print(msg, flush=True)  # mirrored for headless demo/CI drivers
 
     def _load_board_data(self):
         nets = sorted(n.name for n in self.board.get_nets() if n.name)

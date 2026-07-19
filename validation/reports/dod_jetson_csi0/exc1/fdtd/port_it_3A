@@ -1,5 +1,0 @@
-% time-domain current integration by openEMS v0.37.0-rc1-2-g7b051bb @Sun Jul 19 16:34:38 2026
-% start-coordinates: (0.123753,0.0802826,0) m -> [69,43,13]
-% stop-coordinates: (0.123932,0.0802826,3.5e-05) m -> [77,43,14]
-% t/s	current
-6.51863477545e-15	0
