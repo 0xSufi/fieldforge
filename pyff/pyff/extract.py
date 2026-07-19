@@ -431,11 +431,12 @@ def extract_geometry(board, nets: Sequence[str],
     vias = extract_vias(board, nets, stackup, report)
     ports: list[PortSpec] = []
     if with_ports:
+        from dataclasses import replace as _replace
+
         for net in nets:
             ports.extend(find_net_endpoints(board, net, stackup))
-        # unique names across nets
-        ports = [PortSpec(name=f"P{i + 1}", x_nm=p.x_nm, y_nm=p.y_nm,
-                          layer_name=p.layer_name, net=p.net) for i, p in enumerate(ports)]
+        # unique names across nets, all other fields preserved
+        ports = [_replace(p, name=f"P{i + 1}") for i, p in enumerate(ports)]
 
     geometry = BoardGeometry(
         source=board_path or board.name,

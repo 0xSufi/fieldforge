@@ -75,6 +75,16 @@ class TestStickHubExtraction:
             ports = [p for p in geometry.ports if p.net == net]
             assert 1 <= len(ports) <= 4, f"{net}: unexpected port count {len(ports)}"
 
+    def test_ports_carry_direction_and_width(self, extraction):
+        """Regression: renumbering in extract_geometry must not drop the
+        v2 port fields (the GUI's automatic port synthesis needs them)."""
+        geometry, _ = extraction
+        sig_ports = [p for p in geometry.ports if p.net in DIFF_PAIR]
+        assert sig_ports
+        for p in sig_ports:
+            assert p.direction in ("+x", "-x", "+y", "-y")
+            assert p.width_nm and p.width_nm > 0
+
     def test_report_provenance(self, extraction):
         _, report = extraction
         assert report.counts["tracks"] > 0

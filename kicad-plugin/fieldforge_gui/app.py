@@ -71,10 +71,13 @@ class SimWorker(QThread):
             from pyff.openems import run_openems
             from pyff.touchstone import assemble_network
 
+            from pyff.board_sim import clip_geometry
+
             self.progress.emit(f"extracting nets {', '.join(self.nets)} ...")
             geometry, report = extract_geometry(
                 self.board, self.nets + [g for g in ("GND",) if g not in self.nets],
                 board_path=self.board_path)
+            geometry = clip_geometry(geometry, self.nets, margin_mm=3.0)
             ports = ports_from_geometry(geometry, ref_layer=self.ref_layer,
                                         nets=self.nets)
             if not ports:
@@ -89,7 +92,8 @@ class SimWorker(QThread):
                 for p in ports:
                     spec = build_board_simspec(
                         geometry, ports, excite_port=p.number,
-                        fmax_hz=self.fmax_hz, name="gui")
+                        fmax_hz=self.fmax_hz, name="gui",
+                        refine_nets=self.nets)
                     cells = ((len(spec.grid_x) - 1) * (len(spec.grid_y) - 1)
                              * (len(spec.grid_z) - 1))
                     self.progress.emit(

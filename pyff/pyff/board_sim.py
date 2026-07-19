@@ -68,15 +68,65 @@ def ports_from_geometry(geometry: BoardGeometry, ref_layer: str,
     carry direction and local width; sites missing either are skipped).
     `nets` restricts port synthesis to signal nets - plane nets like GND have
     scores of stub endpoints that must never become ports."""
+    coppers = geometry.stackup.copper_layers()
+
+    def ref_for(layer_name: str) -> str:
+        """The requested reference, unless the trace lives on it - then the
+        nearest other copper layer in z (a same-layer reference would give a
+        zero-height port box)."""
+        if layer_name != ref_layer:
+            return ref_layer
+        z = geometry.stackup.copper_sheet_z_nm(layer_name)
+        others = [c for c in coppers if c.name != layer_name]
+        return min(others,
+                   key=lambda c: abs(geometry.stackup.copper_sheet_z_nm(c.name) - z)).name
+
     usable = [p for p in geometry.ports
               if p.direction is not None and p.width_nm
               and (nets is None or p.net in nets)]
     return [BoardPort(
         number=i, x_mm=p.x_nm / NM, y_mm=p.y_nm / NM,
-        direction=p.direction, layer=p.layer_name, ref_layer=ref_layer,
+        direction=p.direction, layer=p.layer_name, ref_layer=ref_for(p.layer_name),
         width_mm=p.width_nm / NM, length_mm=length_mm,
         impedance_ohm=impedance_ohm)
         for i, p in enumerate(usable, start=1)]
+
+
+def clip_geometry(geometry: BoardGeometry, nets: list[str],
+                  margin_mm: float = 3.0) -> BoardGeometry:
+    """Isolated-net cutout (Antmicro-style): clip all copper (esp. plane
+    pours) to the signal nets' bounding box + margin. Keeps simulation
+    domains tractable - a whole-board GND pour otherwise forces tens of
+    Mcells for a centimeter-scale pair."""
+    from dataclasses import replace
+
+    from shapely.geometry import Polygon as ShpPolygon
+    from shapely.geometry import box
+
+    from .extract import _shapely_to_model
+
+    sig = [v for c in geometry.copper if c.net in nets
+           for p in c.polygons for v in p.outline]
+    sig += [(p.x_nm, p.y_nm) for p in geometry.ports if p.net in nets]
+    if not sig:
+        return geometry
+    m = margin_mm * NM
+    x0 = min(v[0] for v in sig) - m
+    x1 = max(v[0] for v in sig) + m
+    y0 = min(v[1] for v in sig) - m
+    y1 = max(v[1] for v in sig) + m
+    window = box(x0, y0, x1, y1)
+
+    clipped = []
+    for c in geometry.copper:
+        shp = [ShpPolygon(p.outline, p.holes) for p in c.polygons]
+        inter = [s.intersection(window) for s in shp]
+        polys = tuple(mp for g in inter for mp in _shapely_to_model(g))
+        if polys:
+            clipped.append(replace(c, polygons=polys))
+    vias = tuple(v for v in geometry.vias
+                 if x0 <= v.x_nm <= x1 and y0 <= v.y_nm <= y1)
+    return replace(geometry, copper=tuple(clipped), vias=vias)
 
 
 def build_board_simspec(
@@ -90,6 +140,7 @@ def build_board_simspec(
     metal_cells_per_w: float = 6.0,
     lambda_cells: float = 20.0,
     max_polygon_edges: int = 2000,
+    refine_nets: list[str] | None = None,
 ) -> SimSpec:
     """One single-excitation SimSpec. Call once per port for full S-params."""
     eps_max = max((l.epsilon_r or 1.0) for l in geometry.stackup.layers
@@ -100,16 +151,19 @@ def build_board_simspec(
                     max_res=lam_min / lambda_cells)
     gb = GridBuilder(spec)
 
-    # copper polygons drive the xy grid (1/3-2/3 at axis-aligned edges)
+    # copper polygons drive the xy grid; 1/3-2/3 edge refinement applies to
+    # the signal conductors (refine_nets), while pours/planes only pin their
+    # bounding lines - refining every jagged pour edge explodes the grid
     n_edges = 0
     xs_all: list[float] = []
     ys_all: list[float] = []
     for c in geometry.copper:
+        refine = refine_nets is None or c.net in refine_nets
         for poly in c.polygons:
             pts = [(v[0] / NM, v[1] / NM) for v in poly.outline]
             xs_all.extend(p[0] for p in pts)
             ys_all.extend(p[1] for p in pts)
-            if n_edges < max_polygon_edges:
+            if refine and n_edges < max_polygon_edges:
                 gb.add_polygon(pts)
                 n_edges += len(pts)
 
