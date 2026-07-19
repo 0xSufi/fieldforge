@@ -1,0 +1,93 @@
+{
+  "report": "p01_env",
+  "generated_utc": "2026-07-19T18:23:02+00:00",
+  "node": "workstation",
+  "platform": "Linux-6.8.0-134-generic-x86_64-with-glibc2.39",
+  "python": "3.10.4",
+  "tools": {
+    "kicad_cli": "9.0.9",
+    "xvfb": "present"
+  },
+  "packages": {
+    "kicad-python": "0.7.1",
+    "shapely": "2.1.2",
+    "numpy": "1.26.4",
+    "scipy": "1.10.0",
+    "matplotlib": "3.6.3"
+  },
+  "ipc_capabilities": {
+    "connect_ping": "ok",
+    "kicad_version": "9.0.9-9.0.9~ubuntu24.04.1",
+    "copper_layer_count": 2,
+    "nets": 1,
+    "tracks": 0,
+    "vias": 0,
+    "pads": 8,
+    "pad_polygons": 8,
+    "stackup_layers": [
+      {
+        "layer": "40",
+        "name": "F.Silkscreen",
+        "thickness_nm": 0,
+        "material": "",
+        "type": 3
+      },
+      {
+        "layer": "38",
+        "name": "F.Paste",
+        "thickness_nm": 0,
+        "material": "",
+        "type": 5
+      },
+      {
+        "layer": "42",
+        "name": "F.Mask",
+        "thickness_nm": 10000,
+        "material": "",
+        "type": 4
+      },
+      {
+        "layer": "3",
+        "name": "F.Cu",
+        "thickness_nm": 35000,
+        "material": "copper",
+        "type": 1
+      },
+      {
+        "layer": "1",
+        "name": "",
+        "thickness_nm": 1510000,
+        "material": "",
+        "type": 2
+      },
+      {
+        "layer": "34",
+        "name": "B.Cu",
+        "thickness_nm": 35000,
+        "material": "copper",
+        "type": 1
+      },
+      {
+        "layer": "41",
+        "name": "B.Mask",
+        "thickness_nm": 10000,
+        "material": "",
+        "type": 4
+      },
+      {
+        "layer": "37",
+        "name": "B.Paste",
+        "thickness_nm": 0,
+        "material": "",
+        "type": 5
+      },
+      {
+        "layer": "39",
+        "name": "B.Silkscreen",
+        "thickness_nm": 0,
+        "material": "",
+        "type": 3
+      }
+    ]
+  }
+}
