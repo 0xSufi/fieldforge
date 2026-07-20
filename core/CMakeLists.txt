@@ -12,7 +12,8 @@ add_library(ffdtd SHARED src/yee1d.cu src/yee3d.cu
     src/yee3d_march.cu
     src/yee3d_debye.cu
     src/yee3d_sibc.cu
-    src/yee3d_render.cu)
+    src/yee3d_render.cu
+    src/yee3d_halo.cu)
 set_target_properties(ffdtd PROPERTIES
     POSITION_INDEPENDENT_CODE ON
     CUDA_SEPARABLE_COMPILATION OFF)
