@@ -102,7 +102,7 @@ def oems_s_matrix(results):
 
 def _planar_case(name, polys_f, ports_gpu, ports_mm, fmax_hz, extent_x,
                  extent_y, h=1.6, er=4.3, nsteps=40000, gates=None,
-                 metal_res=0.3):
+                 metal_res=0.3, res_scale=1.0):
     from .ffdtd_solver import FfdtdBoardSolver
 
     t_cu = 0.035
@@ -114,7 +114,8 @@ def _planar_case(name, polys_f, ports_gpu, ports_mm, fmax_hz, extent_x,
                                            extent_y),), net="GND")),
         nets=("SIG", "GND"))
     z_s, z_g = t_cu, t_cu + h
-    gb = GridBuilder(GridSpec(metal_res=metal_res, max_res=1.0))
+    gb = GridBuilder(GridSpec(metal_res=metal_res / res_scale,
+                              max_res=1.0 / max(res_scale ** 0.5, 1.0)))
     for p in polys_f:
         gb.add_polygon([(v[0] / NM, v[1] / NM) for v in p.outline])
     gb.add_fixed(0, -extent_x, extent_x)
@@ -131,7 +132,7 @@ def _planar_case(name, polys_f, ports_gpu, ports_mm, fmax_hz, extent_x,
                      nsteps=nsteps, gates=gates or {})
 
 
-def case_msl_through(fmax_hz=6e9):
+def case_msl_through(fmax_hz=6e9, res_scale=1.0):
     from .ffdtd_solver import GpuPort
     w, h, L = 3.0, 1.6, 14.0
     t_cu = 0.035
@@ -142,12 +143,12 @@ def case_msl_through(fmax_hz=6e9):
     mm = [(1, -L / 2, -w / 2, w / 2, z_s, z_g, +1),
           (2, L / 2, -w / 2, w / 2, z_s, z_g, -1)]
     return _planar_case("msl_through", polys, gpu, mm, fmax_hz,
-                        L / 2 + 7, 10,
+                        L / 2 + 7, 10, res_scale=res_scale,
                         gates={"dS21_db": (0.1, "dB, band max"),
                                "S11_both_below": (-20.0, "dB")})
 
 
-def case_coupled_msl(fmax_hz=6e9):
+def case_coupled_msl(fmax_hz=6e9, res_scale=1.0):
     from .ffdtd_solver import GpuPort
     w, gap, h, L = 1.0, 0.6, 1.6, 20.0
     t_cu = 0.035
@@ -167,14 +168,14 @@ def case_coupled_msl(fmax_hz=6e9):
     # cells) the ffdtd rasterization over-couples the pair (measured:
     # S21 dip -1.5 dB, dNEXT 4.6 dB vs openEMS)
     return _planar_case("coupled_msl", polys, gpu, mm, fmax_hz,
-                        L / 2 + 7, 10, metal_res=0.1,
+                        L / 2 + 7, 10, metal_res=0.1, res_scale=res_scale,
                         gates={"dS21_db": (1.6, "dB - OPEN cross-method "
                                             "envelope, see report note"),
                                "dNEXT_db": (5.0, "dB - OPEN envelope"),
                                "dFEXT_db": (12.0, "dB - OPEN envelope")})
 
 
-def case_stepped_lpf(fmax_hz=8e9):
+def case_stepped_lpf(fmax_hz=8e9, res_scale=1.0):
     from .ffdtd_solver import GpuPort
     h, t_cu = 1.6, 0.035
     z_s, z_g = t_cu, t_cu + h
@@ -194,7 +195,7 @@ def case_stepped_lpf(fmax_hz=8e9):
     # Yee edge-narrowing (~half cell per edge) raises L ~25% and shifts
     # the cutoff -12% (measured, threshold-independent)
     return _planar_case("stepped_lpf", polys, gpu, mm, fmax_hz,
-                        L / 2 + 7, 12, metal_res=0.075,
+                        L / 2 + 7, 12, metal_res=0.075, res_scale=res_scale,
                         gates={"dS21_passband_db": (0.2, "dB below 1.2 GHz"),
                                "dS21_stopband_db": (1.5, "dB at notch"),
                                "cutoff_shift": (0.20, "fractional - OPEN "
@@ -203,7 +204,7 @@ def case_stepped_lpf(fmax_hz=8e9):
                                                 "0.173 fine mesh")})
 
 
-def case_patch(fmax_hz=5e9):
+def case_patch(fmax_hz=5e9, res_scale=1.0):
     from .ffdtd_solver import GpuPort
     h, t_cu = 1.6, 0.035
     z_s, z_g = t_cu, t_cu + h
@@ -216,7 +217,7 @@ def case_patch(fmax_hz=5e9):
     # twin port: propagate along y
     sp = [(1, 0.0, 0.0, 0.0, z_s, z_g, +1)]  # placeholder, built below
     case = _planar_case("patch", polys, gpu, [], fmax_hz, pw / 2 + 12,
-                        pl / 2 + fl + 10, nsteps=60000,
+                        pl / 2 + fl + 10, nsteps=60000, res_scale=res_scale,
                         gates={"res_freq_shift": (0.015, "fractional"),
                                "s11_depth_db": (3.0, "dB at resonance")})
     case.spec = SimSpec(
