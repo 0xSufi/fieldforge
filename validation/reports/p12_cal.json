@@ -1,0 +1,43 @@
+{
+ "id": "p12-cal",
+ "title": "P1.2 port calibration v1 on real boards (openEMS engine)",
+ "gate": "every excitation column power sum in [0.85, 1.05] (lossless) AND no measured port |Z0| outside 5-400 ohm",
+ "method": "walked port sites on straight runs (extract.walk_to_port_site + refine_port_sites), per-port nearest reference plane, in-line MSL ports with Feed_R, S = B A^-1 multi-excitation, 50-ohm renorm from band-median measured Z0",
+ "boards": {
+  "stickhub_u1d": {
+   "board": "../validation/boards/stickhub/StickHub.kicad_pcb",
+   "nets": [
+    "/U1D+",
+    "/U1D-"
+   ],
+   "ports": 4,
+   "cells_per_run": 1492260,
+   "power_sum_medians": {
+    "1": 0.9899834964927658,
+    "2": 0.9992044057279162,
+    "3": 2.424343621278734,
+    "4": 0.9945112938633172
+   },
+   "port_z0_ohm": {
+    "1": 0.899594930359679,
+    "2": 3.214630776058513,
+    "3": 2.167871419930183,
+    "4": 2.1668261266351356
+   },
+   "pass_power_sums": false,
+   "pass_z0_plausible": false,
+   "PASS": false,
+   "warnings": [
+    "excitation 3: power sum median 2.42 > 1.5 - port calibration at this site is unreliable",
+    "port 1: measured Z0 0.9 ohm implausible (shorted by a crossed plane, or probe box off the trace)",
+    "port 2: measured Z0 3.2 ohm implausible (shorted by a crossed plane, or probe box off the trace)",
+    "port 3: measured Z0 2.2 ohm implausible (shorted by a crossed plane, or probe box off the trace)",
+    "port 4: measured Z0 2.2 ohm implausible (shorted by a crossed plane, or probe box off the trace)"
+   ],
+   "receipts": "validation/reports/p12_cal_stickhub_u1d",
+   "source_generated_utc": "2026-07-20T03:35:08+00:00"
+  }
+ },
+ "known_limitation": "CPW-environment traces (pour-adjacent, e.g. StickHub /U1D) fundamentally mismeasure with in-line vertical-reference ports: the pour return current threads the current probe, so measured Z0 collapses to single-digit ohms. Honest FAIL is recorded; closing it needs CPW-aware port geometry (post-P1.2).",
+ "generated_utc": "2026-07-20T05:15:09+00:00"
+}

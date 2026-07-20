@@ -1,0 +1,121 @@
+{
+  "generated_utc": "2026-07-20T03:35:08+00:00",
+  "board": "../validation/boards/stickhub/StickHub.kicad_pcb",
+  "nets": [
+    "/U1D+",
+    "/U1D-"
+  ],
+  "fmax_hz": 6000000000.0,
+  "reference_layer": "auto(nearest plane)",
+  "ports": 4,
+  "runs": [
+    {
+      "excite": 1,
+      "cells": 1492260
+    },
+    {
+      "excite": 2,
+      "cells": 1492260
+    },
+    {
+      "excite": 3,
+      "cells": 1492260
+    },
+    {
+      "excite": 4,
+      "cells": 1492260
+    }
+  ],
+  "touchstone": "StickHub.s4p",
+  "extraction": {
+    "stackup_source": "ipc",
+    "assumed_fields": [],
+    "warnings": [
+      "/U1D+: no straight run near endpoint (153516555,101870109); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (150825000,88000000); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (150570000,103195000); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (151985000,103265000); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (145650000,108400000); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (149600000,89300000); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (149600000,84610000); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (151600000,88500000); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (149500000,103265000); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (149175000,107500000); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (150500000,106235000); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (153600000,90150000); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (148400000,107150000); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (151700000,88950000); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (150400000,85200000); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (146700000,89050000); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (151034229,103573736); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (154550000,104100000); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (155900000,102650000); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (154957284,103664392); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (153300000,105500000); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (148310482,105432159); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (151118270,107250000); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (149819271,107261475); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (146569231,97044105); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (156218198,101281802); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (151748788,103637876); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (153550000,104800000); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (151629053,100129053); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (156341168,94676598); port at raw endpoint - calibration unreliable",
+      "GND: no straight run near endpoint (154331365,98163517); port at raw endpoint - calibration unreliable",
+      "/U1D+ P1: pour relief punched on F.Cu over the port footprint (CPW-like environment; no clean site within 8w)",
+      "GND P13: no site with reference coverage within 8w slide - port calibration unreliable",
+      "GND P22: no site with reference coverage within 8w slide - port calibration unreliable",
+      "GND P27: no site with reference coverage within 8w slide - port calibration unreliable",
+      "GND P33: no site with reference coverage within 8w slide - port calibration unreliable",
+      "GND P45: no site with reference coverage within 8w slide - port calibration unreliable",
+      "GND P51: pour relief punched on B.Cu over the port footprint (CPW-like environment; no clean site within 8w)"
+    ],
+    "counts": {
+      "tracks": 279,
+      "zone_polygons": 8,
+      "pad_shapes": 186
+    }
+  },
+  "mesh_policy": "auto graded grid, 1/3-2/3 edge snap on signal nets, smoothness<=1.5, net-region cutout, zero manual edits",
+  "convergence": {
+    "end_criteria_db": -35.0,
+    "max_timesteps": 100000
+  },
+  "quality": {
+    "columns": {
+      "1": {
+        "power_sum_median": 0.9899834964927658,
+        "power_sum_max": 0.9984396779438812
+      },
+      "2": {
+        "power_sum_median": 0.9992044057279162,
+        "power_sum_max": 1.004032315608463
+      },
+      "3": {
+        "power_sum_median": 2.424343621278734,
+        "power_sum_max": 3.4490594775494734
+      },
+      "4": {
+        "power_sum_median": 0.9945112938633172,
+        "power_sum_max": 0.9994469350670268
+      }
+    },
+    "port_z0_ohm": {
+      "1": 0.899594930359679,
+      "2": 3.214630776058513,
+      "3": 2.167871419930183,
+      "4": 2.1668261266351356
+    },
+    "warnings": [
+      "excitation 3: power sum median 2.42 > 1.5 - port calibration at this site is unreliable",
+      "port 1: measured Z0 0.9 ohm implausible (shorted by a crossed plane, or probe box off the trace)",
+      "port 2: measured Z0 3.2 ohm implausible (shorted by a crossed plane, or probe box off the trace)",
+      "port 3: measured Z0 2.2 ohm implausible (shorted by a crossed plane, or probe box off the trace)",
+      "port 4: measured Z0 2.2 ohm implausible (shorted by a crossed plane, or probe box off the trace)"
+    ],
+    "band_hz": [
+      1211970074.8129675,
+      6000000000.0
+    ]
+  }
+}
