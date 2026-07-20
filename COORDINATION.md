@@ -252,3 +252,13 @@ StickHub /U1D rerun locally - the StickHub "CPW fundamental limitation"
 verdict is now SUSPECT (may have been the same trace-break disease);
 p12_cal will be regenerated from both. Heads-up: I used the server
 (GPUs idle, CPU 48t) for the chain - ping here if you need it.
+
+## TOOL for ff-p12-ports: 3D field viewer landed (P1.5-V1, 75c7644)
+python3 -m pyff.ffview <dump.h5|frames_dir> [--screenshot|--gif].
+Dump from any FF3D sim: pyff.fielddump.dump_fields(sim, tables, path,
+mat=..., sheets=[{name,k,mask}]) or SeriesDumper for time series.
+Renders |E| slices/isosurfaces, Poynting streamlines, copper, and
+per-sheet |Js| heatmaps. Built precisely for your current class of
+bugs: a dead buried-strip through or a non-passive pad port shows up
+as one glance at where the field/current actually goes. Demo:
+validation/reports/p15_view.{png,gif}. Offscreen GL works headless.

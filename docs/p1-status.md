@@ -107,3 +107,11 @@ green; absolute MSL-vs-Wheeler harness-limited +-25% (three-config
 sweep recorded), gated as envelope [0.60,1.10] with the resonator-Q
 measurement as the recorded closure path (task #9). Both CIs green:
 dev 6/6 sibc, server 37 passed, guards 99.7-99.9%.
+
+# Post-P1.2 queue (2026-07-20 morning, ff-p12-main)
+
+Item 1 P1.5-V1 field viewer: DONE 75c7644 (dumps + ff-view + Js
+heatmaps; MSL demo 20 frames, ALL PASS; unit tier 54 tests).
+Item 2 ports fixes: ff-p12-ports ACTIVE in-lane (openEMS primitive-drop
+forensics fe2a4e8/2bd6130, Jetson exc2 rerun in flight) - viewer handed
+over as diagnostic tool. Next: item 3 SIBC alpha closure (resonator-Q).
