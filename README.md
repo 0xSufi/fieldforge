@@ -56,3 +56,31 @@ tests/           pytest suite (V0 analytic gates run in CI)
 
 Apache-2.0 for `core/` and `pyff/`; GPL-3.0-or-later for `kicad-plugin/`;
 see `docs/licenses.md` for the full dependency audit.
+
+## Solver module ABIs (composition contract)
+
+The naive Yee engine (`ff_yee3d_*`) is the spine; physics modules
+compose around the public step call — no engine-internal coupling:
+
+```
+per step:  ff_debye_pre(dctx)                # E^n snapshot (trap ADE)
+           ff_yee3d_step(ctx, 1, ...)        # H, CPML, E, CPML, source
+           ff_debye_post(dctx)               # dispersion correction
+           ff_sibc2_apply(damp)              # per-face conductor damping
+           ff_sibc_apply(pin)                # thin-sheet E_t (v2 hybrid)
+           ff_ports_*(pctx)                  # V/I gather + on-device DFT
+```
+
+- Accessors for sibling modules: `ff_yee3d_get_fields / _get_meta /
+  _get_spacing_tables / _get_material_map` (additive-only ABI).
+- `ff_march3d_*`: fused z-march throughput engine (ping-pong buffers;
+  no CPML/ports yet — capacity/speed path, bit-compatible physics).
+- CPML profiles: `pyff.cpml` (physical-distance grading) is canonical;
+  `ffdtd_driver.cpml_tables` is deprecated on graded axes.
+- Field dumps/viewer: `pyff.fielddump` + `python -m pyff.ffview`.
+- Measurement instruments: two-probe gated transmission
+  (`pyff.msl_sibc`, ±25% window systematics — documented) and the
+  sealed-box resonator-Q (`pyff.resonator_q`, window-immune).
+
+Reports index: `validation/reports/p1*_*.json` — every number
+regenerable by the matching `validation/gen_*.py`.
