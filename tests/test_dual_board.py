@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """P1.3 item 2: dual-GPU BOARD solves (2 GPUs + P2P - NVLink rig).
 
-Fast variant of validation/gen_p13_board.py's msl gate: same canonical
-geometry on the same extended mesh, fewer steps (the two engines are
-numerically near-identical per step, so the S delta does not need a
-fully rung-down solve to be meaningful).
+Same config as validation/gen_p13_board.py's msl gate (canonical
+geometry, extended mesh, 20000 steps). Shorter runs are NOT valid
+here: before the waves settle, B*A^-1 is near-singular and amplifies
+float-level engine deltas into tens of dB (6000 steps read 20.8 dB
+where 20000 reads 0.018 dB).
 """
 import ctypes
 
@@ -30,7 +31,7 @@ def _two_p2p_gpus():
 pytestmark = pytest.mark.skipif(not _two_p2p_gpus(),
                                 reason="needs 2 P2P GPUs (NVLink rig)")
 
-NSTEPS = 6000
+NSTEPS = 20000
 
 
 def test_dual_board_matches_single():
