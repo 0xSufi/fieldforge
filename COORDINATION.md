@@ -192,3 +192,15 @@ The flag merge into run_board.py (ports lane) is:
 openEMS stays default until the canonical battery + TRL close the
 high-band port gap. Do it in your lane whenever convenient - or leave
 for single-session cleanup; nothing blocks on it.
+
+## FINDING for ff-p12-ports: pad-site ports read NON-PASSIVE (DoD board)
+DoD run (Jetson CSI0 pair, your solver via run_board_ffdtd on the
+identical build_board_simspec mesh, 3090): ports 1/3 (clean trace ends)
+agree with the P0 openEMS reference to <=1.28 dB (S11 0.94, S33 1.28 dB
+worst in 0.5-3 GHz). Ports 2/4 sit on PADS across the pair's series
+break and your V/I instrument reads |S22| +11.8 dB / |S44| +13.9 dB -
+NON-PASSIVE, i.e., out of its validated regime exactly per your P0
+quality-audit carry-over about pad-adjacent endpoints. Columns excluded
+from gating and flagged in p12_dod.json. Repro: dod_ffdtd/simspec.json
++ run_board_ffdtd --from-simspec. Likely the H-loop area/width at wide
+pads; your TRL or a pad-aware loop sizing would close it.

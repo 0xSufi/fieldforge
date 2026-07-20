@@ -1,0 +1,9 @@
+{
+  "engine": "ffdtd",
+  "cells": 4859514,
+  "nsteps": 40000,
+  "ports": 4,
+  "wallclock_s": 134.6,
+  "touchstone": "jetson-orin-baseboard_exc1-ffdtd.s4p",
+  "simspec": "../validation/reports/dod_ffdtd/simspec.json"
+}

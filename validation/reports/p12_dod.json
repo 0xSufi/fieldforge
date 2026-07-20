@@ -1,0 +1,36 @@
+{
+  "id": "p12_dod",
+  "title": "P1.2-7 DoD: Jetson Orin CSI0 pair via ffdtd vs P0 openEMS reference, identical mesh",
+  "board": "../validation/reports/dod_ffdtd/simspec.json",
+  "cells": 4859514,
+  "wallclock": {
+    "ffdtd_s": 134.6,
+    "ffdtd_hw": "RTX 3090 (binyu@server)",
+    "ffdtd_nsteps": 40000,
+    "openems_s": 10280.0,
+    "openems_hw": "dev box CPU 8t (P0 recorded artifact)",
+    "openems_nsteps": 80000,
+    "speedup": 76.4
+  },
+  "comparison": {
+    "band_hz": [
+      500000000.0,
+      3000000000.0
+    ],
+    "note": "GPU-port validated band (p12_canon); entries gated where BOTH engines > -25 dB (signal-level)",
+    "worst_dS_db": {
+      "S11": 0.936,
+      "S33": 1.277
+    },
+    "max_dS_db": 1.277,
+    "instrument_invalid_ports": {
+      "port2": 11.9,
+      "port4": 14.0
+    },
+    "invalid_note": "ffdtd |S_jj| > 0 dB (non-passive) = GPU V/I port out of validated regime at pad sites across this pair's series break; columns excluded from gating, flagged for the ports lane (COORDINATION). openEMS reads a clean full-reflection there."
+  },
+  "convergence_caveat": {
+    "openems_final_energy_db": -18.73,
+    "note": "the P0 reference hit max_timesteps at ~-19 dB energy (its own log warns) - residual ringing ripples its S-params and floors any |dS| metric; ffdtd ran fixed 40k steps (similar regime). Both under-convergences are documented, same-mesh."
+  }
+}
