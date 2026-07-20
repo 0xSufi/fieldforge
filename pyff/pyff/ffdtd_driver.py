@@ -65,6 +65,65 @@ def grid_tables_from_lines(lx, ly, lz, courant: float = 0.9) -> GridTables:
                       scale_mm=scale, dt_norm=float(dt))
 
 
+@dataclass
+class CpmlAxis:
+    be: np.ndarray
+    ce: np.ndarray
+    bh: np.ndarray
+    ch: np.ndarray
+
+
+def cpml_tables(n: int, d_lo: int, d_hi: int, dt: float,
+                spacing_e: np.ndarray | None = None,
+                spacing_h: np.ndarray | None = None,
+                m: float = 3.0, r0: float = 1e-6,
+                alpha: float = 0.05) -> CpmlAxis:
+    """Per-axis CPML b/c coefficient tables (kappa = 1, Roden-Gedney).
+
+    Kernel convention (core/src/yee3d.cu): psi = b*psi + c*raw_diff and the
+    field gets psi added directly, so c = (dt/dx_local) * sigma/(sigma+alpha)
+    * (b-1) with b = exp(-(sigma+alpha)*dt). sigma is polynomial-graded
+    (u^m) from the inner PML edge to sigma_max = (m+1)*ln(1/r0)/(2*d) in
+    normalized units (eta0 = c = 1, reference cell = 1).
+
+    E-side entries live on integer nodes, H-side on half-integer nodes;
+    spacing arrays (normalized cell sizes) default to 1.
+    """
+    se = np.ones(n) if spacing_e is None else np.asarray(spacing_e, float)
+    sh = np.ones(n) if spacing_h is None else np.asarray(spacing_h, float)
+
+    def depth(pos: float) -> float:
+        """Depth fraction u in [0,1]: 0 at inner PML edge, 1 at the wall."""
+        u = 0.0
+        if d_lo > 0 and pos < d_lo:
+            u = max(u, (d_lo - pos) / d_lo)
+        if d_hi > 0 and pos > (n - 1) - d_hi:
+            u = max(u, (pos - ((n - 1) - d_hi)) / d_hi)
+        return min(u, 1.0)
+
+    def coeffs(pos: float, dx_local: float):
+        d_here = d_lo if pos < n / 2 else d_hi
+        if d_here <= 0:
+            return 1.0, 0.0
+        sigma_max = (m + 1.0) * np.log(1.0 / r0) / (2.0 * d_here)
+        u = depth(pos)
+        if u <= 0.0:
+            return 1.0, 0.0
+        sigma = sigma_max * u ** m
+        b = float(np.exp(-(sigma + alpha) * dt))
+        c = (dt / dx_local) * sigma / (sigma + alpha) * (b - 1.0)
+        return b, float(c)
+
+    be = np.ones(n, np.float32)
+    ce = np.zeros(n, np.float32)
+    bh = np.ones(n, np.float32)
+    ch = np.zeros(n, np.float32)
+    for i in range(n):
+        be[i], ce[i] = coeffs(float(i), float(se[i]))
+        bh[i], ch[i] = coeffs(i + 0.5, float(sh[i]))
+    return CpmlAxis(be=be, ce=ce, bh=bh, ch=ch)
+
+
 def grid_tables_from_simspec(spec_or_path, courant: float = 0.9) -> GridTables:
     """SimSpec (object or JSON path) -> kernel tables, grids taken verbatim."""
     from .simspec import SimSpec

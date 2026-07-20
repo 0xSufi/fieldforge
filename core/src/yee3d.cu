@@ -36,6 +36,15 @@
 
 namespace {
 
+// One CPML face: psi recursion state over a slab of `d` nodes starting at
+// absolute axis index i0. Four psi arrays per face (two E-side curl terms,
+// two H-side), each sized d * (cross-section), layout matching the slab
+// kernels below. Null when the face is not absorbing.
+struct CpmlSlab {
+    int i0, d;
+    float *pe1, *pe2, *ph1, *ph2;
+};
+
 struct Grid3D {
     int nx, ny, nz;
     long long n;
@@ -47,6 +56,14 @@ struct Grid3D {
     unsigned char* mat;                   // per-cell material index (null = vacuum)
     float *ca_tab, *cb_tab;               // E-update coefficient tables
     int px, py, pz;                       // periodic flags
+    // CPML (Roden&Gedney, kappa folded into e_/h_ tables by the driver):
+    // per-axis b/c coefficient tables (full axis length, zero outside PML;
+    // c includes dt / local spacing) + per-face psi slabs.
+    float *be_x, *ce_x, *bh_x, *ch_x;
+    float *be_y, *ce_y, *bh_y, *ch_y;
+    float *be_z, *ce_z, *bh_z, *ch_z;
+    CpmlSlab cx_lo, cx_hi, cy_lo, cy_hi, cz_lo, cz_hi;
+    int has_cpml;
 };
 
 __device__ __forceinline__ long long idx3(int i, int j, int k, int nx, int ny) {
@@ -154,6 +171,207 @@ __global__ void add_source_3d(float* field, long long idx, float v) {
     if (threadIdx.x == 0 && blockIdx.x == 0) field[idx] += v;
 }
 
+// ---- CPML slab correction kernels ------------------------------------
+// Run after the matching main update; they recompute the one axis
+// derivative, advance the psi recursion, and add the stretched-coordinate
+// correction. Signs mirror the curl terms in update_h/update_e exactly.
+// Guards replicate the main-kernel update ranges so walls stay PEC.
+
+__global__ void cpml_x_h(Grid3D g, CpmlSlab s) {
+    long long tot = (long long)s.d * g.ny * g.nz;
+    long long t0 = (long long)blockIdx.x * blockDim.x + threadIdx.x;
+    long long stride = (long long)gridDim.x * blockDim.x;
+    for (long long t = t0; t < tot; t += stride) {
+        int a = (int)(t % s.d);
+        int j = (int)((t / s.d) % g.ny);
+        int k = (int)(t / ((long long)s.d * g.ny));
+        int i = s.i0 + a;
+        long long c = idx3(i, j, k, g.nx, g.ny);
+        int ip = i + 1;
+        bool ok_ip = ip < g.nx || g.px;
+        if (ip >= g.nx) ip = 0;
+        bool ok_jp = j + 1 < g.ny || g.py;
+        bool ok_kp = k + 1 < g.nz || g.pz;
+        float bh = g.bh_x[i], ch = g.ch_x[i];
+        if (ok_ip && ok_kp) {  // Hy: +dEz/dx
+            float p = bh * s.ph1[t] + ch * (g.ez[idx3(ip, j, k, g.nx, g.ny)] - g.ez[c]);
+            s.ph1[t] = p;
+            g.hy[c] += p;
+        }
+        if (ok_ip && ok_jp) {  // Hz: -dEy/dx
+            float p = bh * s.ph2[t] + ch * (g.ey[idx3(ip, j, k, g.nx, g.ny)] - g.ey[c]);
+            s.ph2[t] = p;
+            g.hz[c] -= p;
+        }
+    }
+}
+
+__global__ void cpml_x_e(Grid3D g, CpmlSlab s) {
+    long long tot = (long long)s.d * g.ny * g.nz;
+    long long t0 = (long long)blockIdx.x * blockDim.x + threadIdx.x;
+    long long stride = (long long)gridDim.x * blockDim.x;
+    for (long long t = t0; t < tot; t += stride) {
+        int a = (int)(t % s.d);
+        int j = (int)((t / s.d) % g.ny);
+        int k = (int)(t / ((long long)s.d * g.ny));
+        int i = s.i0 + a;
+        long long c = idx3(i, j, k, g.nx, g.ny);
+        int im = i - 1;
+        bool ok_im = im >= 0 || g.px;
+        if (im < 0) im = g.nx - 1;
+        bool ok_km = (k - 1 >= 0) || g.pz;
+        bool ok_jm = (j - 1 >= 0) || g.py;
+        bool top_x = (i == g.nx - 1) && !g.px;
+        bool top_y = (j == g.ny - 1) && !g.py;
+        bool top_z = (k == g.nz - 1) && !g.pz;
+        float be = g.be_x[i], ce = g.ce_x[i];
+        float cb = 1.f;
+        if (g.mat) cb = g.cb_tab[g.mat[c]];
+        if (ok_im && ok_km && !top_x && !top_z && !(j == g.ny - 1 && !g.py)) {
+            // Ey: -dHz/dx
+            float p = be * s.pe1[t] + ce * (g.hz[c] - g.hz[idx3(im, j, k, g.nx, g.ny)]);
+            s.pe1[t] = p;
+            g.ey[c] -= cb * p;
+        }
+        if (ok_im && ok_jm && !top_x && !top_y && !(k == g.nz - 1 && !g.pz)) {
+            // Ez: +dHy/dx
+            float p = be * s.pe2[t] + ce * (g.hy[c] - g.hy[idx3(im, j, k, g.nx, g.ny)]);
+            s.pe2[t] = p;
+            g.ez[c] += cb * p;
+        }
+    }
+}
+
+__global__ void cpml_y_h(Grid3D g, CpmlSlab s) {
+    long long tot = (long long)g.nx * s.d * g.nz;
+    long long t0 = (long long)blockIdx.x * blockDim.x + threadIdx.x;
+    long long stride = (long long)gridDim.x * blockDim.x;
+    for (long long t = t0; t < tot; t += stride) {
+        int i = (int)(t % g.nx);
+        int a = (int)((t / g.nx) % s.d);
+        int k = (int)(t / ((long long)g.nx * s.d));
+        int j = s.i0 + a;
+        long long c = idx3(i, j, k, g.nx, g.ny);
+        int jp = j + 1;
+        bool ok_jp = jp < g.ny || g.py;
+        if (jp >= g.ny) jp = 0;
+        bool ok_ip = i + 1 < g.nx || g.px;
+        bool ok_kp = k + 1 < g.nz || g.pz;
+        float bh = g.bh_y[j], ch = g.ch_y[j];
+        if (ok_jp && ok_kp) {  // Hx: -dEz/dy
+            float p = bh * s.ph1[t] + ch * (g.ez[idx3(i, jp, k, g.nx, g.ny)] - g.ez[c]);
+            s.ph1[t] = p;
+            g.hx[c] -= p;
+        }
+        if (ok_ip && ok_jp) {  // Hz: +dEx/dy
+            float p = bh * s.ph2[t] + ch * (g.ex[idx3(i, jp, k, g.nx, g.ny)] - g.ex[c]);
+            s.ph2[t] = p;
+            g.hz[c] += p;
+        }
+    }
+}
+
+__global__ void cpml_y_e(Grid3D g, CpmlSlab s) {
+    long long tot = (long long)g.nx * s.d * g.nz;
+    long long t0 = (long long)blockIdx.x * blockDim.x + threadIdx.x;
+    long long stride = (long long)gridDim.x * blockDim.x;
+    for (long long t = t0; t < tot; t += stride) {
+        int i = (int)(t % g.nx);
+        int a = (int)((t / g.nx) % s.d);
+        int k = (int)(t / ((long long)g.nx * s.d));
+        int j = s.i0 + a;
+        long long c = idx3(i, j, k, g.nx, g.ny);
+        int jm = j - 1;
+        bool ok_jm = jm >= 0 || g.py;
+        if (jm < 0) jm = g.ny - 1;
+        bool ok_im = (i - 1 >= 0) || g.px;
+        bool ok_km = (k - 1 >= 0) || g.pz;
+        bool top_x = (i == g.nx - 1) && !g.px;
+        bool top_y = (j == g.ny - 1) && !g.py;
+        bool top_z = (k == g.nz - 1) && !g.pz;
+        float be = g.be_y[j], ce = g.ce_y[j];
+        float cb = 1.f;
+        if (g.mat) cb = g.cb_tab[g.mat[c]];
+        if (ok_jm && ok_km && !top_y && !top_z && !(i == g.nx - 1 && !g.px)) {
+            // Ex: +dHz/dy
+            float p = be * s.pe1[t] + ce * (g.hz[c] - g.hz[idx3(i, jm, k, g.nx, g.ny)]);
+            s.pe1[t] = p;
+            g.ex[c] += cb * p;
+        }
+        if (ok_im && ok_jm && !top_x && !top_y && !(k == g.nz - 1 && !g.pz)) {
+            // Ez: -dHx/dy
+            float p = be * s.pe2[t] + ce * (g.hx[c] - g.hx[idx3(i, jm, k, g.nx, g.ny)]);
+            s.pe2[t] = p;
+            g.ez[c] -= cb * p;
+        }
+    }
+}
+
+__global__ void cpml_z_h(Grid3D g, CpmlSlab s) {
+    long long tot = (long long)g.nx * g.ny * s.d;
+    long long t0 = (long long)blockIdx.x * blockDim.x + threadIdx.x;
+    long long stride = (long long)gridDim.x * blockDim.x;
+    for (long long t = t0; t < tot; t += stride) {
+        int i = (int)(t % g.nx);
+        int j = (int)((t / g.nx) % g.ny);
+        int a = (int)(t / ((long long)g.nx * g.ny));
+        int k = s.i0 + a;
+        long long c = idx3(i, j, k, g.nx, g.ny);
+        int kp = k + 1;
+        bool ok_kp = kp < g.nz || g.pz;
+        if (kp >= g.nz) kp = 0;
+        bool ok_ip = i + 1 < g.nx || g.px;
+        bool ok_jp = j + 1 < g.ny || g.py;
+        float bh = g.bh_z[k], ch = g.ch_z[k];
+        if (ok_jp && ok_kp) {  // Hx: +dEy/dz
+            float p = bh * s.ph1[t] + ch * (g.ey[idx3(i, j, kp, g.nx, g.ny)] - g.ey[c]);
+            s.ph1[t] = p;
+            g.hx[c] += p;
+        }
+        if (ok_ip && ok_kp) {  // Hy: -dEx/dz
+            float p = bh * s.ph2[t] + ch * (g.ex[idx3(i, j, kp, g.nx, g.ny)] - g.ex[c]);
+            s.ph2[t] = p;
+            g.hy[c] -= p;
+        }
+    }
+}
+
+__global__ void cpml_z_e(Grid3D g, CpmlSlab s) {
+    long long tot = (long long)g.nx * g.ny * s.d;
+    long long t0 = (long long)blockIdx.x * blockDim.x + threadIdx.x;
+    long long stride = (long long)gridDim.x * blockDim.x;
+    for (long long t = t0; t < tot; t += stride) {
+        int i = (int)(t % g.nx);
+        int j = (int)((t / g.nx) % g.ny);
+        int a = (int)(t / ((long long)g.nx * g.ny));
+        int k = s.i0 + a;
+        long long c = idx3(i, j, k, g.nx, g.ny);
+        int km = k - 1;
+        bool ok_km = km >= 0 || g.pz;
+        if (km < 0) km = g.nz - 1;
+        bool ok_im = (i - 1 >= 0) || g.px;
+        bool ok_jm = (j - 1 >= 0) || g.py;
+        bool top_x = (i == g.nx - 1) && !g.px;
+        bool top_y = (j == g.ny - 1) && !g.py;
+        bool top_z = (k == g.nz - 1) && !g.pz;
+        float be = g.be_z[k], ce = g.ce_z[k];
+        float cb = 1.f;
+        if (g.mat) cb = g.cb_tab[g.mat[c]];
+        if (ok_jm && ok_km && !top_y && !top_z && !(i == g.nx - 1 && !g.px)) {
+            // Ex: -dHy/dz
+            float p = be * s.pe1[t] + ce * (g.hy[c] - g.hy[idx3(i, j, km, g.nx, g.ny)]);
+            s.pe1[t] = p;
+            g.ex[c] -= cb * p;
+        }
+        if (ok_im && ok_km && !top_x && !top_z && !(j == g.ny - 1 && !g.py)) {
+            // Ey: +dHx/dz
+            float p = be * s.pe2[t] + ce * (g.hx[c] - g.hx[idx3(i, j, km, g.nx, g.ny)]);
+            s.pe2[t] = p;
+            g.ey[c] += cb * p;
+        }
+    }
+}
+
 }  // namespace
 
 extern "C" {
@@ -217,6 +435,11 @@ int ff_yee3d_set_materials(ff3d_ctx* g, const unsigned char* mat,
     FF_CHECK(cudaMemcpy(g->mat, mat, (size_t)g->n, cudaMemcpyHostToDevice));
     float ca[256] = {0}, cb[256] = {0};
     for (int m = 0; m < n_mats; ++m) {
+        if (eps_r[m] < 0.f) {  // PEC marker: E pinned to zero inside
+            ca[m] = 0.f;
+            cb[m] = 0.f;
+            continue;
+        }
         float k = kappa_norm ? kappa_norm[m] : 0.f;
         ca[m] = (1.f - k) / (1.f + k);
         cb[m] = 1.f / (eps_r[m] * (1.f + k));
@@ -226,6 +449,69 @@ int ff_yee3d_set_materials(ff3d_ctx* g, const unsigned char* mat,
     FF_CHECK(cudaMemcpy(g->ca_tab, ca, sizeof(ca), cudaMemcpyHostToDevice));
     FF_CHECK(cudaMemcpy(g->cb_tab, cb, sizeof(cb), cudaMemcpyHostToDevice));
     return 0;
+}
+
+// Allocate + zero one CPML face's psi state. cross = product of the two
+// non-slab axis lengths.
+static int alloc_slab(CpmlSlab* s, int i0, int d, long long cross) {
+    s->i0 = i0;
+    s->d = d;
+    if (d <= 0) { s->pe1 = s->pe2 = s->ph1 = s->ph2 = nullptr; return 0; }
+    size_t bytes = (size_t)d * cross * sizeof(float);
+    float** ps[4] = {&s->pe1, &s->pe2, &s->ph1, &s->ph2};
+    for (auto p : ps) {
+        FF_CHECK(cudaMalloc(p, bytes));
+        FF_CHECK(cudaMemset(*p, 0, bytes));
+    }
+    return 0;
+}
+
+int ff_yee3d_set_cpml(ff3d_ctx* g, int dx_lo, int dx_hi, int dy_lo, int dy_hi,
+                      int dz_lo, int dz_hi,
+                      const float* be_x, const float* ce_x,
+                      const float* bh_x, const float* ch_x,
+                      const float* be_y, const float* ce_y,
+                      const float* bh_y, const float* ch_y,
+                      const float* be_z, const float* ce_z,
+                      const float* bh_z, const float* ch_z) {
+    if (!g) return -1;
+    if (dx_lo + dx_hi >= g->nx || dy_lo + dy_hi >= g->ny ||
+        dz_lo + dz_hi >= g->nz)
+        return -2;
+    if ((dx_lo || dx_hi) && g->px) return -3;  // periodic axis can't absorb
+    if ((dy_lo || dy_hi) && g->py) return -3;
+    if ((dz_lo || dz_hi) && g->pz) return -3;
+    struct { float** dst; const float* src; int n; } tabs[12] = {
+        {&g->be_x, be_x, g->nx}, {&g->ce_x, ce_x, g->nx},
+        {&g->bh_x, bh_x, g->nx}, {&g->ch_x, ch_x, g->nx},
+        {&g->be_y, be_y, g->ny}, {&g->ce_y, ce_y, g->ny},
+        {&g->bh_y, bh_y, g->ny}, {&g->ch_y, ch_y, g->ny},
+        {&g->be_z, be_z, g->nz}, {&g->ce_z, ce_z, g->nz},
+        {&g->bh_z, bh_z, g->nz}, {&g->ch_z, ch_z, g->nz}};
+    for (auto& t : tabs) {
+        if (!t.src) return -4;
+        if (*t.dst == nullptr)
+            FF_CHECK(cudaMalloc(t.dst, t.n * sizeof(float)));
+        FF_CHECK(cudaMemcpy(*t.dst, t.src, t.n * sizeof(float),
+                            cudaMemcpyHostToDevice));
+    }
+    long long cx = (long long)g->ny * g->nz;
+    long long cy = (long long)g->nx * g->nz;
+    long long cz = (long long)g->nx * g->ny;
+    int rc = 0;
+    if ((rc = alloc_slab(&g->cx_lo, 0, dx_lo, cx))) return rc;
+    if ((rc = alloc_slab(&g->cx_hi, g->nx - dx_hi, dx_hi, cx))) return rc;
+    if ((rc = alloc_slab(&g->cy_lo, 0, dy_lo, cy))) return rc;
+    if ((rc = alloc_slab(&g->cy_hi, g->ny - dy_hi, dy_hi, cy))) return rc;
+    if ((rc = alloc_slab(&g->cz_lo, 0, dz_lo, cz))) return rc;
+    if ((rc = alloc_slab(&g->cz_hi, g->nz - dz_hi, dz_hi, cz))) return rc;
+    g->has_cpml = 1;
+    return 0;
+}
+
+static inline int slab_grid(const CpmlSlab& s, long long cross, int block) {
+    long long want = ((long long)s.d * cross + block - 1) / block;
+    return want > 65535 ? 65535 : (int)want;
 }
 
 int ff_yee3d_step(ff3d_ctx* g, int nsteps, int src_comp, int src_i, int src_j,
@@ -241,9 +527,28 @@ int ff_yee3d_step(ff3d_ctx* g, int nsteps, int src_comp, int src_i, int src_j,
         sidx = (long long)src_i + (long long)g->nx *
                ((long long)src_j + (long long)g->ny * src_k);
     }
+    long long cx = (long long)g->ny * g->nz;
+    long long cy = (long long)g->nx * g->nz;
+    long long cz = (long long)g->nx * g->ny;
     for (int t = 0; t < nsteps; ++t) {
         update_h<<<grid, block>>>(*g);
+        if (g->has_cpml) {
+            if (g->cx_lo.d) cpml_x_h<<<slab_grid(g->cx_lo, cx, block), block>>>(*g, g->cx_lo);
+            if (g->cx_hi.d) cpml_x_h<<<slab_grid(g->cx_hi, cx, block), block>>>(*g, g->cx_hi);
+            if (g->cy_lo.d) cpml_y_h<<<slab_grid(g->cy_lo, cy, block), block>>>(*g, g->cy_lo);
+            if (g->cy_hi.d) cpml_y_h<<<slab_grid(g->cy_hi, cy, block), block>>>(*g, g->cy_hi);
+            if (g->cz_lo.d) cpml_z_h<<<slab_grid(g->cz_lo, cz, block), block>>>(*g, g->cz_lo);
+            if (g->cz_hi.d) cpml_z_h<<<slab_grid(g->cz_hi, cz, block), block>>>(*g, g->cz_hi);
+        }
         update_e<<<grid, block>>>(*g);
+        if (g->has_cpml) {
+            if (g->cx_lo.d) cpml_x_e<<<slab_grid(g->cx_lo, cx, block), block>>>(*g, g->cx_lo);
+            if (g->cx_hi.d) cpml_x_e<<<slab_grid(g->cx_hi, cx, block), block>>>(*g, g->cx_hi);
+            if (g->cy_lo.d) cpml_y_e<<<slab_grid(g->cy_lo, cy, block), block>>>(*g, g->cy_lo);
+            if (g->cy_hi.d) cpml_y_e<<<slab_grid(g->cy_hi, cy, block), block>>>(*g, g->cy_hi);
+            if (g->cz_lo.d) cpml_z_e<<<slab_grid(g->cz_lo, cz, block), block>>>(*g, g->cz_lo);
+            if (g->cz_hi.d) cpml_z_e<<<slab_grid(g->cz_hi, cz, block), block>>>(*g, g->cz_hi);
+        }
         if (sfield) add_source_3d<<<1, 1>>>(sfield, sidx, src_wave[t]);
     }
     FF_CHECK(cudaGetLastError());
@@ -280,9 +585,19 @@ void ff_yee3d_destroy(ff3d_ctx* g) {
     if (!g) return;
     float* ptrs[] = {g->ex, g->ey, g->ez, g->hx, g->hy, g->hz,
                      g->e_x, g->e_y, g->e_z, g->h_x, g->h_y, g->h_z,
-                     g->ca_tab, g->cb_tab};
+                     g->ca_tab, g->cb_tab,
+                     g->be_x, g->ce_x, g->bh_x, g->ch_x,
+                     g->be_y, g->ce_y, g->bh_y, g->ch_y,
+                     g->be_z, g->ce_z, g->bh_z, g->ch_z};
     for (float* p : ptrs)
         if (p) cudaFree(p);
+    CpmlSlab* slabs[] = {&g->cx_lo, &g->cx_hi, &g->cy_lo,
+                         &g->cy_hi, &g->cz_lo, &g->cz_hi};
+    for (CpmlSlab* s : slabs) {
+        float* sp[] = {s->pe1, s->pe2, s->ph1, s->ph2};
+        for (float* p : sp)
+            if (p) cudaFree(p);
+    }
     if (g->mat) cudaFree(g->mat);
     std::free(g);
 }

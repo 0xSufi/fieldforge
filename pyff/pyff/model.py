@@ -23,7 +23,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Optional
 
-SCHEMA_VERSION = 2  # v2: PortSpec.direction added (v1 files read fine)
+SCHEMA_VERSION = 3  # v3: PortSpec.ref_layer; v2: direction/width (v1+ read fine)
 
 NM_PER_MM = 1_000_000
 
@@ -169,6 +169,7 @@ class PortSpec:
     impedance_ohm: float = 50.0
     direction: Optional[str] = None
     width_nm: Optional[int] = None     # local conductor width at the port
+    ref_layer: Optional[str] = None    # validated reference copper layer
 
 
 @dataclass(frozen=True)
@@ -199,7 +200,7 @@ class BoardGeometry:
     @staticmethod
     def from_dict(d: dict) -> "BoardGeometry":
         version = d.get("schema_version")
-        if version not in (1, SCHEMA_VERSION):
+        if version not in (1, 2, SCHEMA_VERSION):
             raise ValueError(
                 f"unsupported schema_version {version!r} (reader supports 1..{SCHEMA_VERSION})"
             )

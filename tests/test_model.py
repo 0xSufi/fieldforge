@@ -20,6 +20,7 @@ from pyff.model import (
 
 GOLDEN_V1 = Path(__file__).parent.parent / "validation" / "golden" / "geometry_v1.json"
 GOLDEN_V2 = Path(__file__).parent.parent / "validation" / "golden" / "geometry_v2.json"
+GOLDEN_V3 = Path(__file__).parent.parent / "validation" / "golden" / "geometry_v3.json"
 
 
 def four_layer_stackup() -> Stackup:
@@ -122,7 +123,11 @@ class TestSerialization:
         g = BoardGeometry.from_json(GOLDEN_V1)
         assert g == sample_geometry()
 
-    def test_golden_v2_matches_current_writer(self):
+    def test_golden_v2_still_reads_via_migration(self):
+        g = BoardGeometry.from_json(GOLDEN_V2)
+        assert g == sample_geometry()
+
+    def test_golden_v3_matches_current_writer(self):
         """Writer output for the sample must be byte-identical to the current
         golden (sorted keys make this deterministic)."""
-        assert sample_geometry().to_json() + "\n" == GOLDEN_V2.read_text()
+        assert sample_geometry().to_json() + "\n" == GOLDEN_V3.read_text()

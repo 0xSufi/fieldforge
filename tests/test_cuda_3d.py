@@ -44,10 +44,36 @@ class FF3D:
         self.lib = lib
         self.nx, self.ny, self.nz = nx, ny, nz
         self.n = nx * ny * nz
+        self._dt = courant / np.sqrt(3)
         self.ctx = ctypes.c_void_p()
         rc = lib.ff_yee3d_create(ctypes.byref(self.ctx), nx, ny, nz,
                                  ctypes.c_float(courant), *map(int, periodic))
         assert rc == 0, f"create rc={rc}"
+
+    def set_cpml(self, depths=(12, 12, 12, 12, 12, 12), **kw):
+        """Enable CPML on all six faces (depths: xlo,xhi,ylo,yhi,zlo,zhi)."""
+        import sys
+
+        sys.path.insert(0, str(Path(__file__).parent.parent / "pyff"))
+        from pyff.ffdtd_driver import cpml_tables
+
+        dt = float(self._dt)
+        ax = cpml_tables(self.nx, depths[0], depths[1], dt, **kw)
+        ay = cpml_tables(self.ny, depths[2], depths[3], dt, **kw)
+        az = cpml_tables(self.nz, depths[4], depths[5], dt, **kw)
+
+        def p(a):
+            a = np.ascontiguousarray(a, dtype=np.float32)
+            self._keep.append(a)
+            return a.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+
+        self._keep = []
+        rc = self.lib.ff_yee3d_set_cpml(
+            self.ctx, *map(int, depths),
+            p(ax.be), p(ax.ce), p(ax.bh), p(ax.ch),
+            p(ay.be), p(ay.ce), p(ay.bh), p(ay.ch),
+            p(az.be), p(az.ce), p(az.bh), p(az.ch))
+        assert rc == 0, f"set_cpml rc={rc}"
 
     def set_materials(self, mat, eps_r, kappa=None):
         mat = np.ascontiguousarray(mat, dtype=np.uint8)
@@ -293,6 +319,65 @@ def _graded_sim(lib, lx, ly, lz, courant=0.9):
         arr(t.x.primal), arr(t.y.primal), arr(t.z.primal))
     assert rc == 0
     return sim, t
+
+
+@needs_cuda
+class TestCpml:
+    """P1.2 CPML gates: boundary reflection vs a 2x-domain reference, and
+    total absorption of a sealed pulse."""
+
+    def _probe_run(self, lib, n, depths, steps, src_off, prb_off):
+        sim = FF3D(lib, n, n, n, courant=0.9)
+        sim.set_cpml(depths)
+        c = n // 2
+        src = gaussian_derivative(steps, 90, 16)
+        out = sim.run_probe(steps, (FF3D.EZ, c + src_off, c, c, src),
+                            (FF3D.EZ, c + prb_off, c, c))
+        sim.close()
+        return np.asarray(out, float)
+
+    def test_reflection_below_minus_60db(self, lib):
+        """Probe trace in an 81^3 CPML box vs a 161^3 reference (identical
+        source/probe offsets): any difference is boundary reflection."""
+        steps = 700
+        d = 12
+        small = self._probe_run(lib, 81, (d,) * 6, steps, -6, 6)
+        big = self._probe_run(lib, 161, (d,) * 6, steps, -6, 6)
+        peak = float(np.max(np.abs(big)))
+        # direct pulse identical; differences appear once the wave reaches
+        # the small box's boundary and returns (~ (40-6)*2 cells / c)
+        delta = np.abs(small - big)
+        refl = float(np.max(delta)) / peak
+        assert refl < 1e-3, f"boundary reflection {20*np.log10(refl):.1f} dB"
+
+    def test_pulse_fully_absorbed(self, lib):
+        n, steps = 61, 2500
+        sim = FF3D(lib, n, n, n, courant=0.9)
+        sim.set_cpml((10,) * 6)
+        c = n // 2
+        src = gaussian_derivative(140, 70, 12)
+        # energy peaks while the pulse is still in flight, right after the
+        # source window (before the wavefront reaches the CPML)
+        sim.step(140, (FF3D.EZ, c, c, c, src))
+        e_peak = sim.energy()
+        sim.step(steps)
+        e_end = sim.energy()
+        sim.close()
+        assert e_end < e_peak * 1e-8, \
+            f"residual energy {10*np.log10(e_end/e_peak):.1f} dB"
+
+    def test_p11_gates_unaffected(self, lib):
+        """A sealed (no-CPML) cavity still conserves energy - the CPML wiring
+        must not perturb the plain path."""
+        n = 41
+        sim = FF3D(lib, n, n, n, courant=0.98)
+        src = gaussian_derivative(600, 200, 40)
+        sim.step(600, (FF3D.EZ, n // 2, n // 2, n // 2, src))
+        e1 = sim.energy()
+        sim.step(3000)
+        e2 = sim.energy()
+        sim.close()
+        assert e2 == pytest.approx(e1, rel=0.02)
 
 
 @needs_cuda

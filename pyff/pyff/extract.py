@@ -506,6 +506,141 @@ def find_net_endpoints(board, net: str, stackup: Stackup,
     return ports
 
 
+def refine_port_sites(ports: list, copper, stackup: Stackup,
+                      report: ExtractionReport,
+                      max_slide_widths: int = 8) -> list:
+    """Slide each port site along its direction until the port footprint
+    (a) clears same-layer foreign copper by >=1 width on each side and
+    (b) sits fully over copper on a reference layer (nearest first).
+
+    Root causes this kills (measured on StickHub, see P1.2 notes): a port
+    box within ~1w of a coplanar pour shorts through its own added metal
+    (Z0 ~ 2 ohm); a reference layer with no copper over the column reads
+    open (Z0 ~ 600 ohm). Failures keep the original site and warn - the
+    run_board audit then flags the port.
+    """
+    from dataclasses import replace as _replace
+
+    from shapely.geometry import Polygon as ShpPolygon
+    from shapely.geometry import box as shp_box
+
+    import collections
+
+    per_layer: dict[str, list[tuple[str, ShpPolygon]]] = {}
+    for c in copper:
+        for poly in c.polygons:
+            per_layer.setdefault(c.layer_name, []).append(
+                (c.net, ShpPolygon(poly.outline, poly.holes)))
+
+    coppers = stackup.copper_layers()
+    dirs = {"+x": (1, 0), "-x": (-1, 0), "+y": (0, 1), "-y": (0, -1)}
+    relief: dict = collections.defaultdict(list)
+
+    out = []
+    for p in ports:
+        if p.direction is None or not p.width_nm:
+            out.append(p)
+            continue
+        # noqa: the second-chance loop below reuses foot/clear construction
+        w = float(p.width_nm)
+        plen = min(500_000.0, max(3.0 * w, 250_000.0))
+        ux, uy = dirs[p.direction]
+        z_p = stackup.copper_sheet_z_nm(p.layer_name)
+        candidates = sorted((c.name for c in coppers if c.name != p.layer_name),
+                            key=lambda n: abs(stackup.copper_sheet_z_nm(n) - z_p))
+
+        chosen = None
+        for k in range(max_slide_widths + 1):
+            sx = p.x_nm + ux * k * w
+            sy = p.y_nm + uy * k * w
+            if ux:  # x-directed
+                foot = shp_box(min(sx, sx + ux * plen), sy - w / 2,
+                               max(sx, sx + ux * plen), sy + w / 2)
+                clear = shp_box(min(sx, sx + ux * plen), sy - 1.5 * w,
+                                max(sx, sx + ux * plen), sy + 1.5 * w)
+            else:
+                foot = shp_box(sx - w / 2, min(sy, sy + uy * plen),
+                               sx + w / 2, max(sy, sy + uy * plen))
+                clear = shp_box(sx - 1.5 * w, min(sy, sy + uy * plen),
+                                sx + 1.5 * w, max(sy, sy + uy * plen))
+            foreign = any(
+                poly.intersects(clear)
+                for net, poly in per_layer.get(p.layer_name, [])
+                if net != p.net)
+            if foreign:
+                continue
+            shrunk = foot.buffer(-min(1000.0, w / 10))
+            ref = next((name for name in candidates
+                        if any(poly.contains(shrunk)
+                               for _n, poly in per_layer.get(name, []))), None)
+            if ref is not None:
+                chosen = (int(round(sx)), int(round(sy)), ref)
+                break
+        if chosen is None:
+            # No clearance anywhere (CPW-like trace between pour): fall back
+            # to any slide position with verified REFERENCE coverage and
+            # punch a local relief window in the same-layer foreign copper
+            # over the port clear-box (standard port de-embedding move;
+            # recorded in the report).
+            for k in range(max_slide_widths + 1):
+                sx = p.x_nm + ux * k * w
+                sy = p.y_nm + uy * k * w
+                if ux:
+                    foot = shp_box(min(sx, sx + ux * plen), sy - w / 2,
+                                   max(sx, sx + ux * plen), sy + w / 2)
+                    clear = shp_box(min(sx, sx + ux * plen) - w, sy - 1.5 * w,
+                                    max(sx, sx + ux * plen) + w, sy + 1.5 * w)
+                else:
+                    foot = shp_box(sx - w / 2, min(sy, sy + uy * plen),
+                                   sx + w / 2, max(sy, sy + uy * plen))
+                    clear = shp_box(sx - 1.5 * w, min(sy, sy + uy * plen) - w,
+                                    sx + 1.5 * w, max(sy, sy + uy * plen) + w)
+                shrunk = foot.buffer(-min(1000.0, w / 10))
+                ref = next((name for name in candidates
+                            if any(poly.contains(shrunk)
+                                   for _n, poly in per_layer.get(name, []))),
+                           None)
+                if ref is None:
+                    continue
+                relief[(p.layer_name, p.net)].append(clear)
+                report.warnings.append(
+                    f"{p.net} {p.name}: pour relief punched on "
+                    f"{p.layer_name} over the port footprint (CPW-like "
+                    f"environment; no clean site within {max_slide_widths}w)")
+                chosen = (int(round(sx)), int(round(sy)), ref)
+                break
+        if chosen is None:
+            report.warnings.append(
+                f"{p.net} {p.name}: no site with reference coverage within "
+                f"{max_slide_widths}w slide - port calibration unreliable")
+            out.append(p)
+        else:
+            out.append(_replace(p, x_nm=chosen[0], y_nm=chosen[1],
+                                ref_layer=chosen[2]))
+
+    if any(relief.values()):
+        from shapely.ops import unary_union
+
+        from .model import CopperLayerGeometry
+
+        new_copper = []
+        for c in copper:
+            cuts = [b for (lname, net), boxes in relief.items()
+                    for b in boxes if lname == c.layer_name and net != c.net]
+            if not cuts:
+                new_copper.append(c)
+                continue
+            cutter = unary_union(cuts)
+            polys = []
+            for poly in c.polygons:
+                g = ShpPolygon(poly.outline, poly.holes).difference(cutter)
+                polys.extend(_shapely_to_model(g))
+            new_copper.append(CopperLayerGeometry(
+                layer_name=c.layer_name, polygons=tuple(polys), net=c.net))
+        copper = new_copper
+    return out, tuple(copper)
+
+
 # ---------------------------------------------------------------------------
 # top level
 # ---------------------------------------------------------------------------
@@ -527,6 +662,7 @@ def extract_geometry(board, nets: Sequence[str],
                                             warnings=report.warnings))
         # unique names across nets, all other fields preserved
         ports = [_replace(p, name=f"P{i + 1}") for i, p in enumerate(ports)]
+        ports, copper = refine_port_sites(ports, copper, stackup, report)
 
     geometry = BoardGeometry(
         source=board_path or board.name,
