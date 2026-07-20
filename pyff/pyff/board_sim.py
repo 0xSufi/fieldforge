@@ -191,8 +191,8 @@ def build_board_simspec(
                         n = max(2, int(max(dx, dy) / diag_pitch))
                         for t in range(1, n):
                             f = t / n
-                            gb.add_fixed(0, xa + f * (xb - xa))
-                            gb.add_fixed(1, ya + f * (yb - ya))
+                            gb.add_soft(0, xa + f * (xb - xa))
+                            gb.add_soft(1, ya + f * (yb - ya))
 
     # domain bbox + margins
     x0, x1 = min(xs_all) - margin_xy_mm, max(xs_all) + margin_xy_mm

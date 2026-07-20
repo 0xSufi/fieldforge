@@ -96,6 +96,20 @@ def smooth_mesh_lines(lines: Iterable[float], max_res: float,
     if len(arr) < 2:
         return arr
 
+    # inserted lines from ADJACENT gap fills can collide at near-identical
+    # coordinates; np.unique keeps both and the next ratio-repair pass then
+    # grades against the accidental ~1e-8 cell - a cascade that collapsed
+    # the CFL timestep to 1e-19 s on corridor-meshed boards. Merge inserted
+    # lines closer than insert_eps to anything, never dropping an INPUT
+    # line (sheet-polygon elevations must stay float-exact).
+    # gap fills only ever SUBDIVIDE large gaps growing outward from their
+    # smallest neighbor, so no legitimate inserted line lands closer to a
+    # neighbor than the smallest input cell - but with sparse inputs the
+    # min gap can exceed max_res, so bound by the target resolution too
+    protected = set(arr.tolist())
+    insert_eps = max(1e-9, min(0.4 * float(np.min(np.diff(arr))),
+                               0.05 * max_res))
+
     for _pass in range(30):
         cells = np.diff(arr)
         new_lines: list[float] = []
@@ -110,6 +124,14 @@ def smooth_mesh_lines(lines: Iterable[float], max_res: float,
         if not new_lines:
             break
         arr = np.unique(np.concatenate([arr, np.asarray(new_lines)]))
+        merged = [arr[0]]
+        for x in arr[1:]:
+            if x - merged[-1] < insert_eps:
+                if x in protected and merged[-1] not in protected:
+                    merged[-1] = x
+                continue
+            merged.append(x)
+        arr = np.asarray(merged)
     return arr
 
 
@@ -203,9 +225,18 @@ class GridBuilder:
         default_factory=lambda: ([], [], []))
     edges: tuple[list[MetalEdge], list[MetalEdge], list[MetalEdge]] = field(
         default_factory=lambda: ([], [], []))
+    soft: tuple[list[float], list[float], list[float]] = field(
+        default_factory=lambda: ([], [], []))
 
     def add_fixed(self, axis: int, *coords: float) -> None:
         self.fixed[axis].extend(coords)
+
+    def add_soft(self, axis: int, *coords: float) -> None:
+        """Density hints (e.g. diagonal-trace corridors): merged away like
+        derived lines when within min_res of anything - unlike add_fixed,
+        which is inviolable and lets float-noise near-duplicates create
+        sub-nm cells that collapse the CFL timestep."""
+        self.soft[axis].extend(coords)
 
     def add_metal_edge(self, axis: int, coord: float, inside_sign: int) -> None:
         self.edges[axis].append(MetalEdge(coord, inside_sign))
@@ -232,7 +263,18 @@ class GridBuilder:
         for d in derived:
             if all(abs(d - k) >= min_res for k in kept):
                 kept.append(d)
-        return smooth_mesh_lines(kept, self.spec.max_res, self.spec.ratio)
+        kept_sorted = np.sort(np.asarray(kept)) if kept else np.asarray([])
+        for s in sorted(self.soft[axis]):
+            i = np.searchsorted(kept_sorted, s)
+            near = []
+            if i > 0:
+                near.append(kept_sorted[i - 1])
+            if i < len(kept_sorted):
+                near.append(kept_sorted[i])
+            if all(abs(s - k) >= min_res for k in near):
+                kept_sorted = np.insert(kept_sorted, i, s)
+        return smooth_mesh_lines(list(kept_sorted), self.spec.max_res,
+                                 self.spec.ratio)
 
     def bake(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         return self.bake_axis(0), self.bake_axis(1), self.bake_axis(2)
