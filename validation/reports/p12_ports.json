@@ -38,7 +38,16 @@
      null
     ]
    },
-   "generated_utc": "2026-07-20T05:02:45+00:00"
+   "generated_utc": "2026-07-20T05:21:43+00:00",
+   "dielectric_loss": {
+    "tand": 0.1,
+    "alpha_meas_db_per_mm": 0.049290930425378854,
+    "alpha_ref_db_per_mm": 0.049927501328370975,
+    "ratio": 0.9851108795199568,
+    "eps_eff_trl_median": 3.6985533709782277,
+    "pass_15pct": true,
+    "note": "constant-sigma dielectric (kappa exact at f0=fmax/2); reference evaluated at measured eps_eff; two-length method, dL=25.996 mm"
+   }
   }
  }
 }
