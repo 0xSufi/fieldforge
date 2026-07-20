@@ -73,7 +73,13 @@ def run(board_path: Path, nets: list[str], out_dir: Path, fmax_hz: float,
                  f"({cells / 1e3:.0f}k cells) ...")
         res = run_openems(spec, out_dir / f"exc{p.number}", threads=threads)
         results.append(res)
-        runs_meta.append({"excite": p.number, "cells": cells})
+        # engine-side dropped primitives (sheet not exactly on a mesh line,
+        # inverted box, off-grid via): silently missing copper - count them
+        rlog = out_dir / f"exc{p.number}" / "runner.log"
+        n_unused = rlog.read_text().count("Unused primitive") \
+            if rlog.exists() else 0
+        runs_meta.append({"excite": p.number, "cells": cells,
+                          "unused_primitives": n_unused})
 
     ts = write_touchstone(results, out_dir / f"{board_path.stem}.s2p",
                           name=board_path.stem)
@@ -112,6 +118,12 @@ def run(board_path: Path, nets: list[str], out_dir: Path, fmax_hz: float,
             quality["warnings"].append(
                 f"port {n}: measured Z0 {z:.1f} ohm implausible "
                 f"(shorted by a crossed plane, or probe box off the trace)")
+    n_unused_total = sum(r.get("unused_primitives", 0) for r in runs_meta)
+    if n_unused_total:
+        quality["warnings"].append(
+            f"engine dropped {n_unused_total} primitives across runs "
+            f"('Unused primitive' in runner.log) - copper may be missing "
+            f"from the model")
     for w in quality["warnings"]:
         progress(f"WARNING: {w}")
 
