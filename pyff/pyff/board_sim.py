@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from .mesh import GridBuilder, GridSpec, smooth_mesh_lines
 from .model import BoardGeometry, LayerRole
-from .simspec import MslPort, SimSpec
+from .simspec import LumpedPort, MslPort, SimSpec
 
 NM = 1e6
 C0_MM = 299_792_458_000.0
@@ -200,6 +200,7 @@ def build_board_simspec(
     lambda_cells: float = 20.0,
     max_polygon_edges: int = 2000,
     refine_nets: list[str] | None = None,
+    terminate_only: set[int] | None = None,
 ) -> SimSpec:
     """One single-excitation SimSpec. Call once per port for full S-params."""
     eps_max = max((l.epsilon_r or 1.0) for l in geometry.stackup.layers
@@ -220,11 +221,40 @@ def build_board_simspec(
     # 45-degree 0.15 mm trace ribbon can cross whole cells without any edge
     # midpoint falling inside it -> the engine silently drops the segment
     # and the trace BREAKS (Jetson CSI0: port drove an isolated island via
-    # a ~0.3 pF series gap; PEC-dump connectivity audit, 2026-07-20)
-    # pitch = one trace width: guarantees edge midpoints inside the ribbon
-    # about once per w along the run (connectivity), without the 20x node
-    # blowup of w/2 corridor meshing (113M nodes on the Jetson CSI pair)
-    diag_pitch = min_w
+    # a ~0.3 pF series gap; PEC-dump connectivity audit, 2026-07-20).
+    # Pitch min_w/2: pitch=min_w restored connectivity but STAIRCASE
+    # BRIDGED tight-clearance pours (StickHub P1/P3 fused into GND -
+    # pec_preflight audit). Cells must resolve BOTH the ribbon and the
+    # trace-to-pour clearance; clearance >= ~w on these boards, so w/2
+    # covers both.
+    diag_pitch = min_w / 2.0
+
+    def corridor(pts):
+        for (xa, ya), (xb, yb) in zip(pts, pts[1:] + pts[:1]):
+            dx, dy = abs(xb - xa), abs(ya - yb)
+            if dx > 4 * spec.metal_res and dy > 4 * spec.metal_res:
+                n = max(2, int(max(dx, dy) / diag_pitch))
+                for t in range(1, n):
+                    f = t / n
+                    gb.add_soft(0, xa + f * (xb - xa))
+                    gb.add_soft(1, ya + f * (yb - ya))
+
+    sig_boxes = []      # inflated signal-polygon bboxes (proximity gate)
+    for c in geometry.copper:
+        if refine_nets is None or c.net in refine_nets:
+            for poly in c.polygons:
+                xs = [v[0] / NM for v in poly.outline]
+                ys = [v[1] / NM for v in poly.outline]
+                m = 3.0 * min_w
+                sig_boxes.append((min(xs) - m, min(ys) - m,
+                                  max(xs) + m, max(ys) + m))
+
+    def near_signal(xa, ya, xb, yb):
+        lo_x, hi_x = min(xa, xb), max(xa, xb)
+        lo_y, hi_y = min(ya, yb), max(ya, yb)
+        return any(hi_x >= b[0] and lo_x <= b[2]
+                   and hi_y >= b[1] and lo_y <= b[3] for b in sig_boxes)
+
     for c in geometry.copper:
         refine = refine_nets is None or c.net in refine_nets
         for poly in c.polygons:
@@ -234,8 +264,22 @@ def build_board_simspec(
             if refine and n_edges < max_polygon_edges:
                 gb.add_polygon(pts)
                 n_edges += len(pts)
+                corridor(pts)
+            elif not refine:
+                # pours only pin bounding lines, so their STAIRCASE can
+                # extend a whole coarse cell into the trace clearance and
+                # bridge to the signal (StickHub). Soft-refine any pour
+                # edge that passes near a signal polygon: axis-aligned
+                # edges pin their coordinate; diagonal edges get the
+                # corridor treatment.
                 for (xa, ya), (xb, yb) in zip(pts, pts[1:] + pts[:1]):
+                    if not near_signal(xa, ya, xb, yb):
+                        continue
                     dx, dy = abs(xb - xa), abs(ya - yb)
+                    if dx <= 4 * spec.metal_res:
+                        gb.add_soft(0, 0.5 * (xa + xb))
+                    if dy <= 4 * spec.metal_res:
+                        gb.add_soft(1, 0.5 * (ya + yb))
                     if dx > 4 * spec.metal_res and dy > 4 * spec.metal_res:
                         n = max(2, int(max(dx, dy) / diag_pitch))
                         for t in range(1, n):
@@ -279,14 +323,31 @@ def build_board_simspec(
     gz = list(smooth_mesh_lines(list(stack_lines) + [z_min, z_max],
                                 max_res=spec.max_res, ratio=spec.ratio))
 
-    msl_ports = [_msl_port(p, geometry, excite=(p.number == excite_port))
-                 for p in ports]
+    sim_ports = []
+    for p in ports:
+        if terminate_only and p.number in terminate_only:
+            # degraded site (raw endpoint / CPW relief pocket): the MSL
+            # port's own metal-plane rectangle bridges neighboring copper
+            # there (StickHub P1/P3 fused P+N+pour - pec_preflight).
+            # A plain lumped R across the gap adds NO metal and NO probes:
+            # it terminates the line and stays out of the S-matrix.
+            z_trace = geometry.stackup.copper_sheet_z_nm(p.layer) / NM
+            z_ref = geometry.stackup.copper_sheet_z_nm(p.ref_layer) / NM
+            w2 = p.width_mm / 2
+            sim_ports.append(LumpedPort(
+                number=p.number,
+                box_min=(p.x_mm - w2, p.y_mm - w2, z_trace),
+                box_max=(p.x_mm + w2, p.y_mm + w2, z_ref),
+                exc_dir="z", impedance_ohm=p.impedance_ohm, excite=False))
+        else:
+            sim_ports.append(_msl_port(p, geometry,
+                                       excite=(p.number == excite_port)))
 
     return SimSpec(
         name=f"{name}_exc{excite_port}",
         geometry=geometry,
         grid_x=gx, grid_y=gy, grid_z=gz,
-        ports=msl_ports,
+        ports=sim_ports,
         fmax_hz=fmax_hz,
         f0_hz=0.55 * fmax_hz,   # DC-free (see canonical.py)
         boundaries=("PML_8",) * 6,
