@@ -1,0 +1,23 @@
+{
+  "id": "p12_debye",
+  "title": "P1.2 Debye dispersion (12-pole FR-4, trapezoidal ADE)",
+  "hardware": "Quadro P5000",
+  "gates": {
+    "fit_tand_flatness": {
+      "value": 0.03758855342905626,
+      "limit": 0.05
+    },
+    "alpha_median": {
+      "value": 0.009785727616342393,
+      "limit": 0.03
+    },
+    "alpha_p95": {
+      "value": 0.044409368296614245,
+      "limit": 0.05
+    }
+  },
+  "poles": 12,
+  "scheme": "trapezoidal exponential ADE (1D study: post 4.9%, pre 7.8%, trap 1.6% max alpha err)",
+  "cost_note": "P storage/traffic = poles x 3 x 8 B per dispersive cell-step; 12 poles is the accuracy default, per_decade/margin are user knobs",
+  "all_pass": true
+}

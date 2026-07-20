@@ -653,4 +653,12 @@ int ff_yee3d_get_spacing_tables(ff3d_ctx* g,
     return 0;
 }
 
+// Device material-index map (null when no materials set). Additive
+// accessor for sibling modules (yee3d_debye.cu).
+int ff_yee3d_get_material_map(ff3d_ctx* g, unsigned char** mat) {
+    if (!g) return -1;
+    *mat = g->mat;
+    return 0;
+}
+
 }  // extern "C"
