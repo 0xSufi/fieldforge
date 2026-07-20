@@ -1,0 +1,39 @@
+{
+  "id": "p12_q",
+  "title": "Resonator-Q conductor loss (sealed box, control-subtracted, window-immune)",
+  "hardware": "Quadro P5000",
+  "rows": [
+    {
+      "L_cells": 250,
+      "f_res_ghz": 3.709,
+      "Q_lossy": 747,
+      "Q_control": 24525,
+      "alpha_db_m": 0.709,
+      "wheeler_db_m": 0.937,
+      "ratio": 0.756
+    },
+    {
+      "L_cells": 350,
+      "f_res_ghz": 2.679,
+      "Q_lossy": 653,
+      "Q_control": 270968,
+      "alpha_db_m": 0.596,
+      "wheeler_db_m": 0.797,
+      "ratio": 0.748
+    }
+  ],
+  "reconciliation": "resonator ratios agree with the transmission harness's 0.71-0.78 cluster; the 0.98 outlier was the short-window config. v2 hybrid genuinely reads ~0.75x Wheeler.",
+  "physics": "v2 damps only z-normal faces; the strip's EDGE faces carry the crowded edge current undamped -> ~25% missing dissipation. v1 (shared-E_t) overcounted at 1.32x; truth between. v3 = add edge-column damping (Hz/Hx at strip side faces), iterate with THIS instrument (minutes per shot).",
+  "gate": {
+    "envelope": [
+      0.65,
+      0.95
+    ],
+    "values": [
+      0.756,
+      0.748
+    ],
+    "pass": true
+  },
+  "all_pass": true
+}
