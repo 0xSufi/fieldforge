@@ -41,6 +41,42 @@ openEMS SSE+multithread on the 128-thread EPYC rig — expected 0.1–0.3
 Gcells/s on production grids. Single-3090 target >=10x that measurement.
 **Blocked: `binyu@server` is powered off (WoL attempted 2026-07-19,
 no response) — baseline lands when the host is back.**
+(Resolved 2026-07-19: measured best 670 MC/s @48t on a 53M-cell graded
+grid — `openems-epyc-53M-sweep` in baselines.json.)
+
+## FPGA aside: Alveo U50 (evaluated 2026-07-20, not pursued)
+
+Asked-and-answered with the same arithmetic; kept here so the question
+does not resurface without numbers.
+
+- **Bandwidth bound.** 8 GB HBM2 at ~316 GB/s. A streaming FPGA kernel
+  can genuinely hit the two-pass minimum of 48 B/cell-update (line
+  buffers hold the stencil window; no halo redundancy — better than the
+  63 B/cell our tuned march kernel measures). Ceiling 316/48 =
+  **6.6 Gc/s**, realistic ~**4.5–5 Gc/s** at 75% HBM efficiency.
+  The single 3090 measures 9.6–11.1 (and 10.0 with full physics on,
+  `p12_fullphys.json`).
+- **Temporal blocking doesn't rescue it at our plane sizes.** T chained
+  timestep engines divide traffic by T, but each stage needs ~3 XY
+  planes of all 6 components on-chip: 6–8 MB/plane on our board grids
+  against ~28 MB URAM+BRAM = T=1 for plane streaming; XY-tiled blocking
+  buys T~3–4 before on-chip capacity AND the DSP budget bind (~24
+  FMA/cell-update lands at the XCU50's 5952 DSPs near 100% packing).
+  Published FPGA FDTD with temporal blocking on comparable parts: 3–9
+  Gc/s FP32. Realistic for our feature set: **3–6 Gc/s** — and CPML's
+  12 psi shell arrays are genuinely painful inside a temporal pipeline.
+- **Capacity:** ~30 B/cell -> ~250 Mcell grids. Fine for boards.
+- **Where it would win:** power (75 W vs 350 W, ~2–3x Gc/s/W at the
+  optimistic end) and it still beats the 670 MC/s CPU baseline 5–9x.
+  An 18-bit fixed-point variant would ~2x all of the above but breaks
+  the FP32-referenced validation gates without a dedicated error-budget
+  study.
+
+**Verdict: sidegrade-to-downgrade vs the 3090 we own — ~2–3x slower at
+the realistic point for 6–12 months of HLS/RTL (CPML + graded mesh +
+ports reimplemented). Only interesting if the mission becomes
+watts-constrained edge deployment or many-card streaming; multi-GPU
+(P1.3 NVLink, parked) covers the scaling case with existing code.**
 
 ## Measured: fused z-march kernel (P1.2, yee3d_march.cu)
 
