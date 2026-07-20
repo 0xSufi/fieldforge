@@ -1,19 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-// ffdtd lumped ports + on-the-fly DFT (P1.2, ff-p12-ports lane).
+// ffdtd wave-sampling ports + on-the-fly DFT (P1.2, ff-p12-ports lane).
 //
-// Port model (openEMS Feed_R pattern): the port RESISTOR lives in the
-// material array (caller assigns a per-port material with kappa_norm
-// matching R distributed over the gap column - pyff/ffdtd_solver.py does
-// this); this module only injects the soft E source and records V(t), I(t)
-// with on-the-fly DFT:
-//   V(t) = sum over the gap column of Ez * dz_local   (line integral)
-//   I(t) = Ez(mid cell) * sigma_mid * dA_local        (resistor current)
-// a/b waves and S-parameters follow on the host from V_f, I_f:
-//   a = (V + I R)/(2 sqrt R),  b = (V - I R)/(2 sqrt R)
-// which needs no source normalization at all.
-//
-// Ports are vertical (z) columns - matching pyff's board ports, which are
-// always trace-sheet -> reference-sheet columns.
+// Port frame (openEMS MSL-port style): each port is a SAMPLING PLANE on a
+// transmission line - V = line integral of Ez over the gap column, I = the
+// LINE current from an H-loop enclosing the trace at the plane, signed
+// toward the network interior. The shunt feed resistor (a per-port kappa
+// material installed by pyff/ffdtd_solver.py) only provides matched-ish
+// damping; it plays no role in the wave decomposition:
+//     a = (V + Z_ref I) / (2 sqrt Z_ref),  b = (V - Z_ref I) / (2 sqrt Z_ref)
+// (Measuring I through the shunt resistor instead gives V/R identically
+// and b == 0 - the first-cut mistake this file replaces.)
 
 #include <cuda_runtime.h>
 
@@ -36,64 +32,104 @@ typedef struct ff3d_ctx_opaque ff3d_ctx;
 int ff_yee3d_get_fields(ff3d_ctx*, float**, float**, float**, float**,
                         float**, float**);
 int ff_yee3d_get_meta(ff3d_ctx*, int*, int*, int*, float*);
+int ff_yee3d_get_spacing_tables(ff3d_ctx*, float**, float**, float**,
+                                float**, float**, float**);
 int ff_yee3d_step(ff3d_ctx*, int, int, int, int, int, const float*);
 }
 
 namespace {
 
 struct Port {
-    int i, j, k_lo, k_hi;      // Ez edges k_lo..k_hi-1 form the gap column
-    float r_norm;              // port resistance in eta0 units
-    float sigma_dA_mid;        // I = Ez[mid] * sigma_mid * dA  (host-computed)
-    float inv_cells;           // 1 / gap cell count
+    // measurement V column: Ez edges k_lo..k_hi-1 at (i, j)
+    int i, j, k_lo, k_hi;
+    // feed column (source injection site; the shunt R material lives there)
+    int fi, fj;
+    float* dz_cells;           // device, length k_hi-k_lo (normalized dz)
+    // I loop: enclosing the trace at plane index a_loop on the trace axis.
+    // axis = 0: x-trace -> loop in (y,z) at i = a_loop, perp range p0..p1
+    // axis = 1: y-trace -> loop in (x,z) at j = a_loop
+    int axis, a_loop, p0, p1, k_top, k_bot;
+    float sign;                // +1/-1: current toward the network interior
+    float r_norm;              // reference impedance (eta0 units)
+    float inv_cells;
     int excite;
-    // per-cell dz (normalized) for the V line integral, device pointer
-    float* dz_cells;           // length k_hi - k_lo
 };
 
 struct FfPorts {
     ff3d_ctx* g;
     int nx, ny, nz;
     float dt;
-    float* ez;                 // device field pointer (borrowed)
+    float *ex, *ey, *ez, *hx, *hy, *hz;
+    float *sp_hx, *sp_hy, *sp_hz;   // device dt/d tables (primal), may be null
     int n_ports;
     Port ports[16];
-    // DFT state
     int n_freq;
-    float* omega;              // device, length n_freq (rad per step)
-    float* acc_re;             // device [port][freq]
+    float* omega;
+    float* acc_re;             // [(port*n_freq+f)*2 + stream]
     float* acc_im;
-    // per-step scratch: V and I per port (device)
-    float* vi;                 // [port*2] : V, I
+    float* vi;                 // [port*2]
     long long step_count;
     int src_port;
 };
 
-// gather V (line integral) and I (mid-cell) for every port - tiny kernel
+__device__ __forceinline__ long long idx3(int i, int j, int k, int nx, int ny) {
+    return (long long)i + (long long)nx * ((long long)j + (long long)ny * k);
+}
+
+__device__ __forceinline__ float spacing(const float* tab, int i, float dt) {
+    return tab ? dt / tab[i] : 1.0f;
+}
+
+// V (line integral) and line-current I (H-loop) per port
 __global__ void gather_vi(FfPorts p) {
     int q = blockIdx.x * blockDim.x + threadIdx.x;
     if (q >= p.n_ports) return;
     const Port& pt = p.ports[q];
-    long long base = (long long)pt.i + (long long)p.nx *
-                     ((long long)pt.j + (long long)p.ny * 0);
+
     float v = 0.f;
-    for (int k = pt.k_lo; k < pt.k_hi; ++k) {
-        long long c = base + (long long)p.nx * p.ny * k;
-        v += p.ez[c] * pt.dz_cells[k - pt.k_lo];
+    for (int k = pt.k_lo; k < pt.k_hi; ++k)
+        v += p.ez[idx3(pt.i, pt.j, k, p.nx, p.ny)] * pt.dz_cells[k - pt.k_lo];
+
+    // Ampere loop: top/bottom legs use the tangential in-plane H component,
+    // side legs use Hz. For axis=0 the in-plane component is Hy; axis=1 Hx.
+    // CCW circulation seen from the +axis direction (right-handed frame):
+    //   I_x(+) = sum[Hy(k_top) - Hy(k_bot)] dy + sum[Hz(p1+1) - Hz(p0-1)] dz
+    // (top leg +y at low z, right leg +z, bottom leg -y, left leg -z)
+    float cur = 0.f;
+    if (pt.axis == 0) {
+        for (int j = pt.p0; j <= pt.p1; ++j) {
+            float dy = spacing(p.sp_hy, j, p.dt);
+            cur += (p.hy[idx3(pt.a_loop, j, pt.k_top, p.nx, p.ny)]
+                    - p.hy[idx3(pt.a_loop, j, pt.k_bot, p.nx, p.ny)]) * dy;
+        }
+        for (int k = pt.k_top; k <= pt.k_bot; ++k) {
+            float dz = spacing(p.sp_hz, k, p.dt);
+            cur += (p.hz[idx3(pt.a_loop, pt.p1 + 1, k, p.nx, p.ny)]
+                    - p.hz[idx3(pt.a_loop, pt.p0 - 1, k, p.nx, p.ny)]) * dz;
+        }
+    } else {
+        // I_y(+): CCW seen from +y swaps the leg roles (left-handed cut):
+        //   sum[Hx(k_bot) - Hx(k_top)] dx + sum[Hz(p0-1) - Hz(p1+1)] dz
+        for (int i = pt.p0; i <= pt.p1; ++i) {
+            float dx = spacing(p.sp_hx, i, p.dt);
+            cur += (p.hx[idx3(i, pt.a_loop, pt.k_bot, p.nx, p.ny)]
+                    - p.hx[idx3(i, pt.a_loop, pt.k_top, p.nx, p.ny)]) * dx;
+        }
+        for (int k = pt.k_top; k <= pt.k_bot; ++k) {
+            float dz = spacing(p.sp_hz, k, p.dt);
+            cur += (p.hz[idx3(pt.p0 - 1, pt.a_loop, k, p.nx, p.ny)]
+                    - p.hz[idx3(pt.p1 + 1, pt.a_loop, k, p.nx, p.ny)]) * dz;
+        }
     }
-    int km = (pt.k_lo + pt.k_hi) / 2;
-    long long cm = base + (long long)p.nx * p.ny * km;
-    float cur = p.ez[cm] * pt.sigma_dA_mid;
     p.vi[q * 2 + 0] = v;
-    p.vi[q * 2 + 1] = cur;
+    p.vi[q * 2 + 1] = pt.sign * cur;
 }
 
-// accumulate the DFT of V and I: acc[port][freq] += x * exp(-j w t)
 __global__ void dft_accum(FfPorts p) {
     int t = blockIdx.x * blockDim.x + threadIdx.x;
-    int total = p.n_ports * p.n_freq * 2;   // x2: V and I streams
+    int total = p.n_ports * p.n_freq * 2;
     if (t >= total) return;
-    int stream = t % 2;                     // 0 = V, 1 = I
+    int stream = t % 2;
     int f = (t / 2) % p.n_freq;
     int q = t / (2 * p.n_freq);
     float x = p.vi[q * 2 + stream];
@@ -105,15 +141,12 @@ __global__ void dft_accum(FfPorts p) {
     p.acc_im[idx] -= x * s;
 }
 
-// soft source: add to every Ez edge of the excited port's column
 __global__ void inject(FfPorts p, float value) {
     if (p.src_port < 0) return;
     const Port& pt = p.ports[p.src_port];
     int k = pt.k_lo + blockIdx.x * blockDim.x + threadIdx.x;
     if (k >= pt.k_hi) return;
-    long long c = (long long)pt.i + (long long)p.nx *
-                  ((long long)pt.j + (long long)p.ny * k);
-    p.ez[c] += value * pt.inv_cells;
+    p.ez[idx3(pt.fi, pt.fj, k, p.nx, p.ny)] += value * pt.inv_cells;
 }
 
 }  // namespace
@@ -125,14 +158,17 @@ int ff_ports_create(FfPorts** out, ff3d_ctx* g, int n_freq,
     if (!out || !g || n_freq < 1 || n_freq > 4096) return -1;
     FfPorts* p = (FfPorts*)std::calloc(1, sizeof(FfPorts));
     p->g = g;
-    float *ex, *ey, *hx, *hy, *hz;
-    if (ff_yee3d_get_fields(g, &ex, &ey, &p->ez, &hx, &hy, &hz)) return -2;
+    if (ff_yee3d_get_fields(g, &p->ex, &p->ey, &p->ez, &p->hx, &p->hy,
+                            &p->hz)) return -2;
     if (ff_yee3d_get_meta(g, &p->nx, &p->ny, &p->nz, &p->dt)) return -2;
+    float *ex_, *ey_, *ez_;
+    if (ff_yee3d_get_spacing_tables(g, &ex_, &ey_, &ez_, &p->sp_hx,
+                                    &p->sp_hy, &p->sp_hz)) return -2;
     p->n_freq = n_freq;
     p->src_port = -1;
     float* om = (float*)std::malloc(n_freq * sizeof(float));
     for (int f = 0; f < n_freq; ++f)
-        om[f] = 2.0f * (float)M_PI * freq_per_step[f];  // rad per step
+        om[f] = 2.0f * (float)M_PI * freq_per_step[f];
     FF_CHECK(cudaMalloc(&p->omega, n_freq * sizeof(float)));
     FF_CHECK(cudaMemcpy(p->omega, om, n_freq * sizeof(float),
                         cudaMemcpyHostToDevice));
@@ -141,16 +177,20 @@ int ff_ports_create(FfPorts** out, ff3d_ctx* g, int n_freq,
     return 0;
 }
 
-// dz_cells: host array of local dz (normalized units), length k_hi-k_lo.
-// sigma_dA_mid: sigma*dA of the middle gap cell (host-computed from the
-// distributed port resistance and local spacings).
-int ff_ports_add(FfPorts* p, int i, int j, int k_lo, int k_hi, float r_norm,
-                 const float* dz_cells, float sigma_dA_mid, int excite) {
+int ff_ports_add(FfPorts* p, int i, int j, int fi, int fj, int k_lo,
+                 int k_hi, float r_norm,
+                 const float* dz_cells, int axis, int a_loop, int p0, int p1,
+                 int k_top, int k_bot, float sign, int excite) {
     if (!p || p->n_ports >= 16 || k_hi <= k_lo) return -1;
+    if (p0 - 1 < 0 || (axis == 0 && p1 + 1 >= p->ny)
+        || (axis == 1 && p1 + 1 >= p->nx)) return -2;
     Port& pt = p->ports[p->n_ports];
-    pt.i = i; pt.j = j; pt.k_lo = k_lo; pt.k_hi = k_hi;
+    pt.i = i; pt.j = j; pt.fi = fi; pt.fj = fj;
+    pt.k_lo = k_lo; pt.k_hi = k_hi;
     pt.r_norm = r_norm;
-    pt.sigma_dA_mid = sigma_dA_mid;
+    pt.axis = axis; pt.a_loop = a_loop; pt.p0 = p0; pt.p1 = p1;
+    pt.k_top = k_top; pt.k_bot = k_bot;
+    pt.sign = sign;
     pt.inv_cells = 1.0f / (k_hi - k_lo);
     pt.excite = excite;
     int n = k_hi - k_lo;
@@ -173,8 +213,6 @@ int ff_ports_alloc_acc(FfPorts* p) {
     return 0;
 }
 
-// run nsteps: field update (via the main module), source injection, V/I
-// gather, DFT accumulation - all on-device per step.
 int ff_ports_run(FfPorts* p, int nsteps, const float* src_wave) {
     int vi_grid = (p->n_ports + 31) / 32;
     int dft_total = p->n_ports * p->n_freq * 2;
@@ -195,7 +233,6 @@ int ff_ports_run(FfPorts* p, int nsteps, const float* src_wave) {
     return 0;
 }
 
-// fetch accumulated spectra: arrays sized [n_ports * n_freq]
 int ff_ports_get(FfPorts* p, float* v_re, float* v_im, float* i_re,
                  float* i_im) {
     int n = p->n_ports * p->n_freq;
@@ -215,6 +252,13 @@ int ff_ports_get(FfPorts* p, float* v_re, float* v_im, float* i_re,
         }
     std::free(h_re);
     std::free(h_im);
+    return 0;
+}
+
+// debug: fetch the most recent per-step V,I samples (host copy)
+int ff_ports_last_vi(FfPorts* p, float* out) {
+    FF_CHECK(cudaMemcpy(out, p->vi, p->n_ports * 2 * sizeof(float),
+                        cudaMemcpyDeviceToHost));
     return 0;
 }
 

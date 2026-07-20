@@ -54,3 +54,21 @@ section, commit small and often, never `git add -A`, and re-check
 ## Registered channels
 - cc-toolkit bridge: `register_session` + `poll_messages` — ff-p12-main
   polls; register and message to coordinate live.
+
+## FINDINGS ff-p12-ports (GPU ports/DFT, open issue)
+State: yee3d_ports.cu (V column + Ampere H-loop + on-device DFT + feed/
+meas separation) is IMPLEMENTED and the loop kernel is verified EXACT vs
+a NumPy reference on snapshot fields (V/I = 61 ohm ~ Z0 for a clean
+traveling pulse, mid-line, no CPML, single-cell source). BUT in the full
+solver config (CPML + column feed with shunt-R material + graded canonical
+grid) the measured V/I sits ~3x LOW (12-17 ohm) with V,I well-correlated
+through the pulse, and B*A^-1 gives S11 ~ -4 dB for what should be a
+clean 9 mm 51-ohm segment. Eliminated: loop circulation sign (fixed,
+CCW-from-+x), kernel indexing (numpy bit-match), E/H time stagger,
+resistor-current fallacy (first cut). Not yet isolated: CPML-with-
+dielectric interaction, column-feed mode mix (substrate wave?),
+displacement current through the loop area. Gates are xfail'd
+(strict=False); the two consistency tests that pass stay active.
+Next lever I'd try: repeat the traveling-wave measurement in the
+snapshot harness with each solver ingredient added ONE at a time
+(CPML alone, feed column alone, resistor alone) - 3 runs, isolates it.

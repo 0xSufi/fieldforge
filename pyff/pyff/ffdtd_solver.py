@@ -57,6 +57,8 @@ class GpuPort:
     y_mm: float
     z_lo_mm: float          # trace-side sheet z (may be above or below ref)
     z_hi_mm: float          # reference sheet z
+    direction: str = "+x"   # toward the network interior (loop side/sign)
+    width_mm: float = 3.0   # trace width (H-loop extent)
     r_ohm: float = 50.0
 
 
@@ -178,12 +180,33 @@ class FfdtdBoardSolver:
             dz_cells = np.diff(self.lz)[k_lo:k_hi] / scale
             dA = (np.diff(self.lx)[i] / scale) * (np.diff(self.ly)[j] / scale)
             sig_cells = dz_cells * gap / (r_norm * dA)
-            sig_mid = float(sig_cells[gap // 2])
             eps.append(1.0)
             kap.append(float(np.mean(sig_cells)) * t.dt_norm / 2.0)
             mat[i, j, k_lo:k_hi] = midx
-            port_cells.append((i, j, k_lo, k_hi, r_norm, dz_cells,
-                               sig_mid * dA))
+
+            # measurement plane: 2 cells toward the interior from the feed;
+            # H-loop encloses the TRACE sheet cell there. The feed shunt +
+            # source stay at (i, j) - behind the measurement plane, so they
+            # act as termination/source, not as part of the measured network.
+            k_trace = int(np.argmin(np.abs(self.lz - gp.z_lo_mm)))
+            k_top, k_bot = k_trace - 1, k_trace + 1
+            d = gp.direction
+            axis = 0 if d in ("+x", "-x") else 1
+            step2 = 2 if d in ("+x", "+y") else -2
+            if axis == 0:
+                mi, mj = i + step2, j
+                a_loop = mi
+                perp, pc = self.ly, gp.y_mm
+            else:
+                mi, mj = i, j + step2
+                a_loop = mj
+                perp, pc = self.lx, gp.x_mm
+            w2 = gp.width_mm / 2
+            pidx = np.where((perp >= pc - w2) & (perp <= pc + w2))[0]
+            p0, p1 = int(pidx[0]), int(pidx[-1])
+            sign = 1.0 if d in ("+x", "+y") else -1.0
+            port_cells.append((mi, mj, i, j, k_lo, k_hi, r_norm, dz_cells,
+                               axis, a_loop, p0, p1, k_top, k_bot, sign))
 
         mflat = np.ascontiguousarray(
             mat.transpose(2, 1, 0).ravel())        # x-fastest layout
@@ -215,14 +238,14 @@ class FfdtdBoardSolver:
         pctx = ctypes.c_void_p()
         assert lib.ff_ports_create(ctypes.byref(pctx), ctx, self.nrfreq,
                                    fps_p) == 0
-        for (i, j, k_lo, k_hi, r_norm, dz_cells, sdA), gp in zip(
-                port_cells, self.ports):
+        for (mi, mj, fi, fj, k_lo, k_hi, r_norm, dz_cells, axis, a_loop,
+             p0, p1, k_top, k_bot, sign), gp in zip(port_cells, self.ports):
             dz_arr, dz_p = _fp(dz_cells)
             keep.append(dz_arr)
-            assert lib.ff_ports_add(pctx, i, j, k_lo, k_hi,
-                                    ctypes.c_float(r_norm), dz_p,
-                                    ctypes.c_float(sdA),
-                                    1 if gp.number == excite else 0) == 0
+            assert lib.ff_ports_add(
+                pctx, mi, mj, fi, fj, k_lo, k_hi, ctypes.c_float(r_norm),
+                dz_p, axis, a_loop, p0, p1, k_top, k_bot,
+                ctypes.c_float(sign), 1 if gp.number == excite else 0) == 0
         assert lib.ff_ports_alloc_acc(pctx) == 0
 
         # DC-free excitation
@@ -267,12 +290,19 @@ class FfdtdBoardSolver:
 
 
 def s_matrix(results: list[dict]) -> tuple[np.ndarray, np.ndarray]:
-    """results[k] = solve with port k+1 excited -> (freq, S[f, i, j])."""
+    """results[k] = solve with port k+1 excited -> (freq, S[f, i, j]).
+
+    Rigorous multi-excitation extraction S = B A^-1: with N independent
+    excitations the incident-wave matrix A is invertible even when the
+    feed terminations are imperfect (a != 0 at passive ports is fine).
+    """
     nport = len(results)
     freq = results[0]["freq_hz"]
-    s = np.zeros((len(freq), nport, nport), dtype=complex)
+    A = np.zeros((len(freq), nport, nport), dtype=complex)
+    B = np.zeros((len(freq), nport, nport), dtype=complex)
     for k, res in enumerate(results):
-        a_exc = res["ports"][res["excited"]]["a"]
         for i in range(1, nport + 1):
-            s[:, i - 1, k] = res["ports"][i]["b"] / a_exc
+            A[:, i - 1, k] = res["ports"][i]["a"]
+            B[:, i - 1, k] = res["ports"][i]["b"]
+    s = np.einsum("fij,fjk->fik", B, np.linalg.inv(A))
     return freq, s
