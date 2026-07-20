@@ -1,0 +1,57 @@
+{
+  "id": "p12_cpml",
+  "title": "P1.2-1 CPML absorbing boundaries",
+  "hardware": [
+    "Quadro P5000"
+  ],
+  "gates": {
+    "normal_incidence_db": {
+      "value": -65.94267236876911,
+      "limit": -60.0
+    },
+    "oblique_worst_db": {
+      "value": -83.35071663718374,
+      "limit": -60.0
+    },
+    "graded_axis_db": {
+      "value": -75.9257221665875,
+      "limit": -60.0
+    },
+    "energy_final_over_peak": {
+      "value": 1.327158715769042e-10,
+      "limit": 1e-06
+    },
+    "energy_monotone": {
+      "value": true,
+      "limit": true
+    },
+    "stripline_termination_db": {
+      "value": -73.65039460010286,
+      "limit": -60.0
+    }
+  },
+  "oblique_sweep": {
+    "angles_deg": [
+      0.0,
+      36.52885536698517,
+      54.24611274556325,
+      62.78388844269253,
+      66.63565552394037
+    ],
+    "reflection_db": [
+      -88.82976560228141,
+      -88.29149655564429,
+      -87.98476779813143,
+      -88.05020442735638,
+      -83.35071663718374
+    ]
+  },
+  "params": {
+    "depth_cells": 12,
+    "m": 3.0,
+    "R0": 1e-06,
+    "alpha_max": 0.2,
+    "kappa": 1.0
+  },
+  "all_pass": true
+}
