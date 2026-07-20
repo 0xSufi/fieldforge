@@ -232,3 +232,23 @@ undefined behavior - the runner now sorts all port primitive boxes.
 Jetson exc2 rerun with the hardened runner is in flight; if its Z0 is
 still single-digit the cause is board-geometric (CPW pour at 2.1w on
 the B.Cu sites is the lead suspect, same class as StickHub).
+
+## ff-p12-ports ROOT CAUSE (item 2, Jetson): broken traces, not ports
+The Jetson CSI0 single-digit Z0 was neither the port machinery (mirror
+study exonerated it) nor CPW pour: the PEC-dump connectivity audit
+(union-find over the engine's metallized edges) shows port 2 drove an
+ISOLATED 938-point island - thin 45-degree trace segments crossing
+coarse (lambda/20) mesh regions catch no edge midpoints, the engine
+silently drops them ('Unused primitive (Polygon)'), and the trace
+BREAKS. The measured Zin = 2.4 - j/(w*0.34pF) is the break capacitance,
+textbook series-C signature (same class as the GPU feed-column contact
+gap I fixed earlier - discretization contact gaps are THE port
+calibration failure mode on both engines).
+Fix 2bd6130: corridor mesh lines at one-trace-width pitch along every
+diagonal edge of refine_nets polygons (Jetson CSI pair 4.9M -> 47.7M
+cells). run_board audit now also counts engine-dropped primitives.
+In flight: 4-excitation Jetson chain on the server (48t, ~jx3_out) +
+StickHub /U1D rerun locally - the StickHub "CPW fundamental limitation"
+verdict is now SUSPECT (may have been the same trace-break disease);
+p12_cal will be regenerated from both. Heads-up: I used the server
+(GPUs idle, CPU 48t) for the chain - ping here if you need it.
