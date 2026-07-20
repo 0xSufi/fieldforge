@@ -46,6 +46,28 @@
       },
       "speedup_vs_openems_epyc_best": 43.9,
       "note": "naive grid-stride kernel, ~97 B/cell effective traffic; z-march tiling headroom to ~26 Gc/s ceiling remains unexploited. Source: validation/reports/p11_bench.json"
+    },
+    {
+      "id": "openems-epyc-53M-sweep",
+      "solver": "openEMS 0.37 (source build)",
+      "node": "binyu@server (2x EPYC Rome, 128 threads)",
+      "structure": "SE coupon geometry, 688x361x216 graded = 53.2M cells, fmax 20 GHz, 800 steps",
+      "measured_utc": "2026-07-19",
+      "sweep_mcells_per_s": {
+        "8": 374,
+        "16": 563,
+        "32": 653,
+        "48": 670,
+        "64": 556,
+        "96": 382,
+        "128": 295
+      },
+      "best": {
+        "threads": 48,
+        "mcells_per_s": 670
+      },
+      "finding": "On production-scale grids openEMS scales to ~48 threads (670 MC/s peak) - 3x its small-grid collapse number. THE honest CPU baseline. GPU bare-kernel 9.6 Gc/s = 14.4x; the P1.2 full-physics >=10x gate therefore requires >=6.7 Gc/s with CPML+ports+DFT active.",
+      "supersedes": "openems-epyc-sweep (955k grid) as the P1 comparison number"
     }
   ]
 }
