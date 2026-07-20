@@ -165,11 +165,21 @@ class MainWindow(QMainWindow):
         self.log = QPlainTextEdit(readOnly=True, maximumBlockCount=500)
         lv.addWidget(self.log, stretch=1)
 
-        # ---- right: plot
+        # ---- right: tabs (S-parameters | 3D fields)
+        from PyQt6.QtWidgets import QTabWidget
         self.fig = Figure(figsize=(7, 5), tight_layout=True)
         self.canvas = FigureCanvasQTAgg(self.fig)
+        tabs = QTabWidget()
+        tabs.addTab(self.canvas, "S-parameters")
+        try:
+            from .view3d import View3D
+            self.view3d = View3D()
+            tabs.addTab(self.view3d, "3D fields")
+        except Exception as e:      # pyvistaqt missing etc - degrade
+            self.view3d = None
+            self.say(f"3D tab unavailable: {e}")
         root.addWidget(left)
-        root.addWidget(self.canvas)
+        root.addWidget(tabs)
         root.setSizes([360, 920])
 
         self._all_nets: list[str] = []
@@ -243,6 +253,18 @@ class MainWindow(QMainWindow):
     def _on_fail(self, tb: str):
         self.say("FAILED:\n" + tb[-1500:])
         self.run_btn.setEnabled(True)
+
+    def _maybe_load_3d(self, out_dir):
+        """Auto-load field dumps into the 3D tab when a run produced
+        them (ffdtd runs with --dump; openEMS runs have none)."""
+        if self.view3d is None:
+            return
+        from pathlib import Path as _P
+        d = _P(out_dir)
+        frames = sorted(d.glob("frame_*.h5")) or sorted(d.glob("*.h5"))
+        if frames:
+            self.view3d.load(frames[0].parent)
+            self.say(f"3D fields loaded ({len(frames)} frame(s))")
 
     def _on_done(self, net, meta):
         self.network = net

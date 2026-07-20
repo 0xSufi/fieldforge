@@ -92,6 +92,22 @@ def copper_solid(d):
     return g.threshold(0.5, scalars="pec")
 
 
+def lobe_mesh(theta, phi, D_db, center=(0.0, 0.0, 0.0), scale=10.0,
+              floor_db=-30.0):
+    """Far-field balloon: radius ~ normalized directivity above floor,
+    colored by D (dB). theta/phi 1D (rad), D_db (ntheta, nphi)."""
+    import pyvista as pv
+    D = np.maximum(D_db, floor_db)
+    r = (D - floor_db) / max(float(D.max() - floor_db), 1e-9)
+    th, ph = np.meshgrid(theta, phi, indexing="ij")
+    x = center[0] + scale * r * np.sin(th) * np.cos(ph)
+    y = center[1] + scale * r * np.sin(th) * np.sin(ph)
+    z = center[2] + scale * r * np.cos(th)
+    g = pv.StructuredGrid(x[:, :, None], y[:, :, None], z[:, :, None])
+    g["D_dB"] = D.ravel(order="F")
+    return g
+
+
 def build_scene(pl, d, iso=None, slice_axis="y", log_js=True):
     import pyvista as pv
     g = to_grid(d)
@@ -140,6 +156,9 @@ def main(argv=None):
     ap.add_argument("--screenshot", type=Path)
     ap.add_argument("--gif", type=Path)
     ap.add_argument("--frame-every", type=int, default=1)
+    ap.add_argument("--lobes", type=Path, help="npz with theta/phi/D_db "
+                    "(pyff.nf2ff output) rendered as a far-field "
+                    "balloon over the scene")
     a = ap.parse_args(argv)
 
     import pyvista as pv
@@ -176,7 +195,15 @@ def main(argv=None):
 
     d = load_dump(a.path)
     pl = pv.Plotter(off_screen=off, window_size=(1100, 750))
-    build_scene(pl, d, iso=a.iso, slice_axis=a.slice_axis)
+    g = build_scene(pl, d, iso=a.iso, slice_axis=a.slice_axis)
+    if a.lobes:
+        lz = np.load(a.lobes)
+        span = max(float(d["lines_x"][-1] - d["lines_x"][0]),
+                   float(d["lines_y"][-1] - d["lines_y"][0]))
+        pl.add_mesh(lobe_mesh(lz["theta"], lz["phi"], lz["D_db"],
+                              center=g.center, scale=0.45 * span),
+                    scalars="D_dB", cmap="turbo", opacity=0.55,
+                    scalar_bar_args={"title": "far field (dB)"})
     if a.screenshot:
         pl.screenshot(str(a.screenshot))
         print(f"wrote {a.screenshot}")
