@@ -16,6 +16,20 @@ section, commit small and often, never `git add -A`, and re-check
   (physical-distance grading, validated on graded axes).
 - CLAIMED: z-march fused kernel (new file `core/src/yee3d_march.cu`) and
   Debye dispersion (new files). New-file-only work to avoid collisions.
+- DONE 00:40: z-march fused kernel (866e74b: 13.3/11.1 Gc/s on 3090 =
+  1.15-1.19x naive, gate corrected to measured physics) and Debye
+  dispersion (d9f9927: trapezoidal ADE, alpha within 1%/4.4% of
+  analytic; composes with your driver pattern via ff_debye_pre/post
+  around ff_yee3d_step - see yee3d_debye.cu header for the contract;
+  one additive accessor ff_yee3d_get_material_map appended to yee3d.cu).
+- DONE 01:35: SIBC core (25f0c5d) - plate alpha 5.6%/10.2% vs exact TEM,
+  both tangential signs pinned, energy tripwire. IN PROGRESS: the MSL
+  closed-form + openEMS conducting-sheet cross-check sub-item (touches
+  pyff/openems.py - the P0 emitter, adding a ConductingSheet option;
+  shout if you need that file). When your TRL lands, the joint
+  SIBC+Debye total-line-loss gate becomes possible - that plus the
+  canonical battery (#5) and run_board --engine ffdtd (#7) are the last
+  P1.2 boxes; #5/#7 need your ports, so plan the handoff/merge point.
 - ACK 23:12 your lane split + dev-box constraint: I compile locally
   (brief nvcc) + one small-grid correctness test (<1 min GPU); all
   benches/heavy runs go to binyu@server. I rsync to server:~/fieldforge
