@@ -76,3 +76,74 @@ class SeriesDumper:
                     t_step=self.n * self.every, **self.kw)
         self.n += 1
         return p
+
+
+class FaceDumper:
+    """Box-face time series for NF2FF (P1.5 V3).
+
+    box = (i0, i1, j0, j1, k0, k1) cell-index bounds (inside any CPML).
+    snap() slices the current fields on the 6 faces and accumulates in
+    memory; faces() returns the pyff.nf2ff input dict plus dt_frame_s.
+    """
+
+    def __init__(self, sim, tables, box, every_steps, dt_s):
+        self.sim, self.box = sim, box
+        self.every, self.dt_s = every_steps, dt_s
+        i0, i1, j0, j1, k0, k1 = box
+        primal = [np.asarray(a.primal, np.float64) for a in
+                  (tables.x, tables.y, tables.z)]
+        lines = [np.concatenate([[0.0], np.cumsum(p[:-1])])
+                 * tables.scale_mm for p in primal]
+        self.lines = lines
+        self._acc = {f: [] for f in ("x_lo", "x_hi", "y_lo", "y_hi",
+                                     "z_lo", "z_hi")}
+
+    def snap(self):
+        i0, i1, j0, j1, k0, k1 = self.box
+        F = [self.sim.read(c) for c in range(6)]
+        sl = {
+            "x_lo": np.s_[i0, j0:j1, k0:k1],
+            "x_hi": np.s_[i1, j0:j1, k0:k1],
+            "y_lo": np.s_[i0:i1, j0, k0:k1],
+            "y_hi": np.s_[i0:i1, j1, k0:k1],
+            "z_lo": np.s_[i0:i1, j0:j1, k0],
+            "z_hi": np.s_[i0:i1, j0:j1, k1],
+        }
+        for name, s in sl.items():
+            self._acc[name].append(
+                np.stack([f[s] for f in F], axis=-1).astype(np.float32))
+
+    def faces(self, f_hz):
+        """Frequency-domain faces dict for pyff.nf2ff.far_field."""
+        from .nf2ff import face_dft
+        i0, i1, j0, j1, k0, k1 = self.box
+        lx, ly, lz = self.lines
+        axes_ab = {
+            "x_lo": (ly[j0:j1], lz[k0:k1], lx[i0]),
+            "x_hi": (ly[j0:j1], lz[k0:k1], lx[i1]),
+            "y_lo": (lx[i0:i1], lz[k0:k1], ly[j0]),
+            "y_hi": (lx[i0:i1], lz[k0:k1], ly[j1]),
+            "z_lo": (lx[i0:i1], ly[j0:j1], lz[k0]),
+            "z_hi": (lx[i0:i1], ly[j0:j1], lz[k1]),
+        }
+        comp_ab = {"x_lo": (1, 2, 0), "x_hi": (1, 2, 0),
+                   "y_lo": (0, 2, 1), "y_hi": (0, 2, 1),
+                   "z_lo": (0, 1, 2), "z_hi": (0, 1, 2)}
+        out = {}
+        dt_frame = self.every * self.dt_s
+        for name, frames in self._acc.items():
+            arr = np.stack(frames, axis=0)      # (nt, na, nb, 6)
+            ph = face_dft(arr, dt_frame, f_hz)   # (na, nb, 6)
+            a_ax, b_ax, cpos = axes_ab[name]
+            A, B = np.meshgrid(a_ax, b_ax, indexing="ij")
+            pts = np.zeros(A.shape + (3,))
+            ia, ib, ic = comp_ab[name]
+            pts[..., ia] = A
+            pts[..., ib] = B
+            pts[..., ic] = cpos
+            da = np.gradient(a_ax) if len(a_ax) > 1 else np.array([1.0])
+            db = np.gradient(b_ax) if len(b_ax) > 1 else np.array([1.0])
+            dA = np.outer(da, db)
+            out[name] = {"E": ph[..., :3], "H": ph[..., 3:],
+                         "pts_mm": pts, "dA_mm2": dA}
+        return out
