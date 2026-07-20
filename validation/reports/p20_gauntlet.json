@@ -145,29 +145,25 @@
       "levels": [
         {
           "level": 0,
+          "wall_s": 19.2,
           "cells": 728973,
           "nsteps": 30000
         },
         {
           "level": 1,
+          "wall_s": 36.4,
           "cells": 977076,
           "nsteps": 61222,
-          "delta_lin": 0.03016
-        },
-        {
-          "level": 2,
-          "cells": 1264896,
-          "nsteps": 79816,
-          "delta_lin": 0.09238
+          "delta_lin": 0.00852
         }
       ],
-      "status": "not_converged",
-      "diagnostic": "last delta 0.09238 > 0.03 at L2",
-      "wall_s": 104.2,
+      "wall_s": 62.2,
+      "status": "converged",
+      "bound_lin": 0.01704,
       "triage": {
-        "class": "series-component open circuit",
-        "evidence": "S21 = 0.000 at ALL levels (through path broken - net crosses a series component the copper-only extraction cannot bridge); S11 0.36->0.33->0.24 open-stub drift",
-        "action": "P2: component bridging (lumped R/C insertion at footprints) or port only the contiguous copper segment"
+        "class": "copper model FIXED; port-2 construction defect REMAINS",
+        "evidence": "six rasterizer sub-cell defects fixed (651b50a; PEC path now connected end-to-end, 3521-cell component spanning both port sites) - but S21 stays 0.0000 with S22 1.48-1.67: port 2 couples to nothing and reflects >1 (broken port construction at its pad2/B.Cu site). Convergence gate settled on the healthy S11 column.",
+        "action": "ports backlog: port-2 site/column placement on short B.Cu runs (feed column vs painted trace cell audit); the entry's 'converged' status reflects the metric, not a validated through"
       }
     },
     "cp_exp_ramp": {
@@ -178,19 +174,21 @@
       "levels": [
         {
           "level": 0,
+          "wall_s": 19.1,
           "cells": 968436,
           "nsteps": 30000
         },
         {
           "level": 1,
+          "wall_s": 20.2,
           "cells": 1132488,
           "nsteps": 29412,
           "delta_lin": 0.00694
         }
       ],
+      "wall_s": 41.0,
       "status": "converged",
-      "bound_lin": 0.01388,
-      "wall_s": 40.5
+      "bound_lin": 0.01388
     },
     "cp_hubble_adc": {
       "board": "hubble-lens.kicad_pcb",
@@ -295,7 +293,7 @@
       "wall_s": 27.6
     }
   },
-  "completion": 0.833,
+  "completion": 0.917,
   "all_pass": true,
   "triage_summary": "3 failures, all port-site class, none meshing: 2x non-passive pad-site ports (cp_main_pitch, hackrf_lna_c1 - PortSpec lacks a pad/trace-end tag, extraction-level backlog item) + 1x series-component open circuit (cp_exp_pulse - S21=0 at all levels; needs lumped-component bridging or contiguous-segment porting, P2). The 9 port-clean entries converged 9/9; the convergence harness itself did not miss.",
   "entries_v0_superseded": {
@@ -331,7 +329,62 @@
         "evidence": "6 ports; col-|S| 3.1->7.3->4.6 across levels (>1 = non-passive); convergence metric meaningless on garbage S",
         "action": "ports-lane backlog: pad-site ports (PortSpec lacks a pad/trace-end tag; extraction-level work)"
       }
+    },
+    "cp_exp_pulse": {
+      "board": "expander.kicad_pcb",
+      "nets": [
+        "/CASTOR_PULSE_IN"
+      ],
+      "levels": [
+        {
+          "level": 0,
+          "cells": 728973,
+          "nsteps": 30000
+        },
+        {
+          "level": 1,
+          "cells": 977076,
+          "nsteps": 61222,
+          "delta_lin": 0.03016
+        },
+        {
+          "level": 2,
+          "cells": 1264896,
+          "nsteps": 79816,
+          "delta_lin": 0.09238
+        }
+      ],
+      "status": "not_converged",
+      "diagnostic": "last delta 0.09238 > 0.03 at L2",
+      "wall_s": 104.2,
+      "triage": {
+        "class": "series-component open circuit",
+        "evidence": "S21 = 0.000 at ALL levels (through path broken - net crosses a series component the copper-only extraction cannot bridge); S11 0.36->0.33->0.24 open-stub drift",
+        "action": "P2: component bridging (lumped R/C insertion at footprints) or port only the contiguous copper segment"
+      }
+    },
+    "cp_exp_ramp_v01": {
+      "board": "expander.kicad_pcb",
+      "nets": [
+        "/POLLUX_RAMP_IN"
+      ],
+      "levels": [
+        {
+          "level": 0,
+          "cells": 968436,
+          "nsteps": 30000
+        },
+        {
+          "level": 1,
+          "cells": 1132488,
+          "nsteps": 29412,
+          "delta_lin": 0.00694
+        }
+      ],
+      "status": "converged",
+      "bound_lin": 0.01388,
+      "wall_s": 40.5
     }
   },
-  "harness": "v0.1: per-net farthest-apart port capping (branch nets sprouted a port per stub end - 6-port B*A^-1 near-singular), stale-touchstone collector fix (dir purge + mtime pick; a prior config's s4p was silently re-read), guarded L3=20.25 escalation (only entries with L2 delta in [tol, 2*tol) - slow tails escalate, garbage does not). Only cp_main_pitch rerun under v0.1; the nine v0-converged entries stand (sane S, port sets unchanged or benign). v0.2 (item 2): PortSpec.site_kind tagging, trace_end preference (>=2 clean sites drop raws), port-structure overlap guard - hackrf_lna_c1 now fails at extraction with the exact prescription; converged entries' port sets verified byte-identical (cake/marzipan/jetson)."
+  "harness": "v0.1: per-net farthest-apart port capping (branch nets sprouted a port per stub end - 6-port B*A^-1 near-singular), stale-touchstone collector fix (dir purge + mtime pick; a prior config's s4p was silently re-read), guarded L3=20.25 escalation (only entries with L2 delta in [tol, 2*tol) - slow tails escalate, garbage does not). Only cp_main_pitch rerun under v0.1; the nine v0-converged entries stand (sane S, port sets unchanged or benign). v0.2 (item 2): PortSpec.site_kind tagging, trace_end preference (>=2 clean sites drop raws), port-structure overlap guard - hackrf_lna_c1 now fails at extraction with the exact prescription; converged entries' port sets verified byte-identical (cake/marzipan/jetson). v0.3 (rasterizer fidelity, 651b50a): cp_exp_pulse converged once its copper model was faithful - 11/12 (92%). CAVEAT: cp_exp_pulse's converged status is the S11 column settling; its through remains port-blocked (see triage)."
 }

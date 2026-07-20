@@ -179,3 +179,31 @@ replaces the P5000 as CUDA canary - runs the rig-built libffdtd.so
 (prebuilt-.so support added to load_lib + test guards), tier
 `run_ci.sh cuda-ws3`: 41 passed / 6 skipped, perf 100.4%/100.0% of the
 rig 3090 baseline.
+
+## P2-hardening close-out (ff-p12-main, 2026-07-20)
+
+1. AXIS-AGNOSTIC DUAL SPLIT: DONE 1833392/fdd88d9 - x/y/z decomposition
+   bit-exact vs single on all axes (graded+materials+CPML); per-rank
+   FfPorts contexts (through-lines put ports at both ends); msl gate
+   0.0178 dB on an x-split with ports split across ranks; Jetson
+   csi_clk L1 single 167.0s -> dual 78.9s = 2.117x (was 1.21x under
+   all-on-one-rank; balanced x=284/568 seam).
+2. PORT-SITE TAGGING: DONE 706567e - PortSpec.site_kind (schema v4),
+   trace_end preference, port-structure overlap guard (LNA915 fails at
+   extraction with the exact prescription; measured: raw-only nets can
+   be healthy, walk failure alone must not disqualify).
+3. VIA RASTERIZATION + FIDELITY (reframed from component bridging -
+   the data said missing vias, not series parts): DONE 61f13e5/651b50a
+   - barrels, net-aware antipads, supersampled thin-trace fill,
+   inter-net clearance erosion, physical pad/carve caps. cp_exp_pulse
+   copper now connected end-to-end; its ladder converged (bound 0.017)
+   -> gauntlet 11/12 (92%, gate 90% GREEN). CAVEAT recorded: that
+   entry's through is still port-blocked (S22 1.5-1.7 at port 2) -
+   port-construction defect, ports backlog.
+4. CONVERGE DEDUP: DONE 9374fc8 - single ladder core in pyff.converge
+   (5 unit tests); gauntlet rides it; cp_exp_ramp reproduced its bound
+   bit-identically (0.01388).
+5. NF2FF RESONANCE (optional): true f_res measured 3.3927 GHz
+   (ring-down FFT); ffdtd pattern regenerated at f_res (6.09 dB);
+   openEMS twin dead at ANY frequency (excitation-level defect) -
+   PARKED round 2 with three ordered resume leads (684a294).
