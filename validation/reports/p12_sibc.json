@@ -1,0 +1,22 @@
+{
+  "id": "p12_sibc",
+  "title": "P1.2 SIBC conductor sheets (8-pole sqrt(f) fit, recursive convolution)",
+  "hardware": "Quadro P5000",
+  "gates": {
+    "zs_fit_err_max": {
+      "value": 0.008190148516184263,
+      "limit": 0.02
+    },
+    "plate_alpha_median": {
+      "value": 0.05582444752234643,
+      "limit": 0.08
+    },
+    "plate_alpha_p95_strong": {
+      "value": 0.10204690068445416,
+      "limit": 0.12
+    }
+  },
+  "sign_lesson": "first 2D study hand-rolled H with flipped curl sign and 'validated' inverted sheet signs; the CUDA energy tripwire caught the resulting gain. Signs now follow Leontovich in the kernel's Maxwell convention; tests pin both tangentials.",
+  "remaining": "MSL closed-form alpha_c (10%) + openEMS conducting-sheet cross-check (5%) - next block",
+  "all_pass": true
+}

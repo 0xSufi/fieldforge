@@ -21,7 +21,7 @@ run_kicad()  { python3 -m pytest tests/test_kicad_ipc.py tests/test_extract.py \
                  tests/test_extract_public_boards.py -q; }
 run_solver() { python3 -m pytest tests/test_openems_gates.py -q; }
 run_cuda()   { python3 -m pytest tests/test_cuda_1d.py tests/test_cuda_3d.py \
-                 tests/test_cuda_cpml.py tests/test_cuda_march.py tests/test_cuda_debye.py tests/test_ffdtd_driver.py -q; \
+                 tests/test_cuda_cpml.py tests/test_cuda_march.py tests/test_cuda_debye.py tests/test_cuda_sibc.py tests/test_ffdtd_driver.py -q; \
                python3 ci/perf_guard.py; }
 
 case "$TIER" in
@@ -36,7 +36,7 @@ case "$TIER" in
     fi
     rsync -aq --exclude .git --exclude "*_work" --exclude core/build \
       "$(pwd)" "$HOST":~/
-    ssh "$HOST" "cd ~/fieldforge/core && cmake -B build -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build build -j >/dev/null && cd ~/fieldforge && ~/opt/ff-venv/bin/python -m pytest tests/test_cuda_1d.py tests/test_cuda_3d.py tests/test_cuda_cpml.py tests/test_cuda_march.py tests/test_cuda_debye.py tests/test_ffdtd_driver.py -q && ~/opt/ff-venv/bin/python ci/perf_guard.py"
+    ssh "$HOST" "cd ~/fieldforge/core && cmake -B build -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build build -j >/dev/null && cd ~/fieldforge && ~/opt/ff-venv/bin/python -m pytest tests/test_cuda_1d.py tests/test_cuda_3d.py tests/test_cuda_cpml.py tests/test_cuda_march.py tests/test_cuda_debye.py tests/test_cuda_sibc.py tests/test_ffdtd_driver.py -q && ~/opt/ff-venv/bin/python ci/perf_guard.py"
     ;;
   all)    run_unit; run_kicad; run_solver; run_cuda ;;
   server)

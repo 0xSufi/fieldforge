@@ -10,7 +10,8 @@ set(CMAKE_CUDA_ARCHITECTURES "61;86")
 add_library(ffdtd SHARED src/yee1d.cu src/yee3d.cu
     src/yee3d_ports.cu
     src/yee3d_march.cu
-    src/yee3d_debye.cu)
+    src/yee3d_debye.cu
+    src/yee3d_sibc.cu)
 set_target_properties(ffdtd PROPERTIES
     POSITION_INDEPENDENT_CODE ON
     CUDA_SEPARABLE_COMPILATION OFF)
