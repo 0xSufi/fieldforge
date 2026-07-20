@@ -167,6 +167,15 @@ def build_board_simspec(
     n_edges = 0
     xs_all: list[float] = []
     ys_all: list[float] = []
+    # diagonal thin segments need corridor refinement: on a lambda/N mesh a
+    # 45-degree 0.15 mm trace ribbon can cross whole cells without any edge
+    # midpoint falling inside it -> the engine silently drops the segment
+    # and the trace BREAKS (Jetson CSI0: port drove an isolated island via
+    # a ~0.3 pF series gap; PEC-dump connectivity audit, 2026-07-20)
+    # pitch = one trace width: guarantees edge midpoints inside the ribbon
+    # about once per w along the run (connectivity), without the 20x node
+    # blowup of w/2 corridor meshing (113M nodes on the Jetson CSI pair)
+    diag_pitch = min_w
     for c in geometry.copper:
         refine = refine_nets is None or c.net in refine_nets
         for poly in c.polygons:
@@ -176,6 +185,14 @@ def build_board_simspec(
             if refine and n_edges < max_polygon_edges:
                 gb.add_polygon(pts)
                 n_edges += len(pts)
+                for (xa, ya), (xb, yb) in zip(pts, pts[1:] + pts[:1]):
+                    dx, dy = abs(xb - xa), abs(ya - yb)
+                    if dx > 4 * spec.metal_res and dy > 4 * spec.metal_res:
+                        n = max(2, int(max(dx, dy) / diag_pitch))
+                        for t in range(1, n):
+                            f = t / n
+                            gb.add_fixed(0, xa + f * (xb - xa))
+                            gb.add_fixed(1, ya + f * (yb - ya))
 
     # domain bbox + margins
     x0, x1 = min(xs_all) - margin_xy_mm, max(xs_all) + margin_xy_mm
