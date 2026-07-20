@@ -85,11 +85,12 @@ def gate_msl(nsteps):
                 - 20 * np.log10(np.abs(ss[mask])))
     dlin = float(np.max(np.abs(np.abs(sd) - np.abs(ss))))
     out = {"nsteps": nsteps, "split": dsv.split,
+           "axis": "xyz"[dsv.axis], "owner": dsv.owner,
            "max_ddb_masked": round(float(dd.max()), 4),
            "max_dlin": round(dlin, 5),
            "pass": bool(dd.max() <= TOL_DB)}
     print(f"msl gate: max|dS| {out['max_ddb_masked']} dB "
-          f"(lin {out['max_dlin']}) split k={dsv.split} "
+          f"(lin {out['max_dlin']}) split {out['axis']}={dsv.split} "
           f"-> {'PASS' if out['pass'] else 'FAIL'}", flush=True)
     return out
 

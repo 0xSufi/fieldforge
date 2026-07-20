@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Dual-GPU domain decomposition over NVLink (P1.3, ff-p12-main).
+"""Dual-GPU domain decomposition over NVLink (P1.3 z-split; P2 axis-
+agnostic - flat boards want an x-split: nx 568 >> nz 55 on the Jetson
+gauntlet grids, and the forced 47/13 z-split capped dual at 1.277x).
 
-z-split with ONE ghost E-plane per side. Per step:
+Split along `axis` (0=x, 1=y, 2=z) with ONE ghost E-plane per side.
+Per step:
     step_h(rank0) + step_h(rank1)      [async, overlap]  -> sync both
     step_e(rank0) + step_e(rank1)      [async, overlap]  -> sync both
     exchange E ghosts over cudaMemcpyPeer (NVLink P2P):
@@ -10,12 +13,10 @@ z-split with ONE ghost E-plane per side. Per step:
 
 No H exchange is needed: each rank computes its boundary H itself from
 the exchanged E (H(k) consumes E(k), E(k+1); E(k) consumes H(k),
-H(k-1) - the dependency chain closes with E ghosts alone). Seam
-arithmetic is identical to the single-GPU kernels, so interior fields
-are expected BIT-EQUAL to a single-GPU reference (gated).
-
-v1 scope: PEC box (no CPML), uniform/graded + materials fine. CPML in
-decomposition: z-outer faces only per rank - next block.
+H(k-1) - the dependency chain closes with E ghosts alone; the same
+chain holds along any axis). Seam arithmetic is identical to the
+single-GPU kernels, so interior fields are BIT-EQUAL to a single-GPU
+reference (gated per axis).
 """
 
 from __future__ import annotations
@@ -33,28 +34,44 @@ def _dev(d):
     assert _rt.cudaSetDevice(d) == 0
 
 
+def _axslice(axis, sl):
+    """Index tuple selecting `sl` on `axis`, everything else full."""
+    out = [slice(None)] * 3
+    out[axis] = sl
+    return tuple(out)
+
+
 class DualSim:
     def __init__(self, nx, ny, nz, courant=0.98, devices=(0, 1),
-                 split=None):
+                 split=None, axis=2):
         self.lib = load_lib()
         for fn in ("ff_yee3d_step_h", "ff_yee3d_step_e", "ff_yee3d_sync",
-                   "ff_halo_pack", "ff_halo_unpack"):
+                   "ff_halo_pack", "ff_halo_unpack",
+                   "ff_halo_pack_axis", "ff_halo_unpack_axis"):
             getattr(self.lib, fn).restype = ctypes.c_int
         self.nx, self.ny, self.nz = nx, ny, nz
         self.devices = devices
-        self.split = split if split is not None else nz // 2
-        nz0 = self.split + 1                  # + ghost top
-        nz1 = (nz - self.split) + 1           # + ghost bottom
-        self.local_nz = (nz0, nz1)
+        self.axis = axis
+        dims = [nx, ny, nz]
+        n_ax = dims[axis]
+        self.split = split if split is not None else n_ax // 2
+        n0 = self.split + 1                   # + ghost hi side
+        n1 = (n_ax - self.split) + 1          # + ghost lo side
+        self.local_n = (n0, n1)
+        dims0 = list(dims)
+        dims0[axis] = n0
+        dims1 = list(dims)
+        dims1[axis] = n1
 
         _dev(devices[0])
         _rt.cudaDeviceEnablePeerAccess(devices[1], 0)
-        self.s0 = FF3D(nx, ny, nz0, courant=courant, lib=self.lib)
+        self.s0 = FF3D(*dims0, courant=courant, lib=self.lib)
         _dev(devices[1])
         _rt.cudaDeviceEnablePeerAccess(devices[0], 0)
-        self.s1 = FF3D(nx, ny, nz1, courant=courant, lib=self.lib)
+        self.s1 = FF3D(*dims1, courant=courant, lib=self.lib)
 
-        plane_b = 3 * nx * ny * 4
+        others = [d for q, d in enumerate(dims) if q != axis]
+        plane_b = 3 * others[0] * others[1] * 4
         self.bufs = []
         for d in devices:
             _dev(d)
@@ -70,13 +87,13 @@ class DualSim:
 
     def set_materials_global(self, mat_xyz, eps_r, kappa=None):
         """mat_xyz: (nx, ny, nz) uint8 global volume, split per rank
-        (ghost planes carry the neighbor's material)."""
+        along self.axis (ghost planes carry the neighbor's material)."""
         m = np.asarray(mat_xyz, dtype=np.uint8)
-        S = self.split
+        S, ax = self.split, self.axis
         m0 = np.ascontiguousarray(
-            m[:, :, :S + 1].transpose(2, 1, 0)).ravel()
+            m[_axslice(ax, slice(None, S + 1))].transpose(2, 1, 0)).ravel()
         m1 = np.ascontiguousarray(
-            m[:, :, S - 1:].transpose(2, 1, 0)).ravel()
+            m[_axslice(ax, slice(S - 1, None))].transpose(2, 1, 0)).ravel()
         _dev(self.devices[0])
         self.s0.set_materials(m0, eps_r, kappa)
         _dev(self.devices[1])
@@ -84,29 +101,31 @@ class DualSim:
 
     def _exchange_e(self):
         d0, d1 = self.devices
-        S = self.split
+        S, ax = self.split, self.axis
+        lib = self.lib
         # rank0 plane S-1 -> rank1 ghost 0
         _dev(d0)
-        assert self.lib.ff_halo_pack(self.s0.ctx, 0, S - 1,
+        assert lib.ff_halo_pack_axis(self.s0.ctx, 0, ax, S - 1,
                                      self.bufs[0]) == 0
         _rt.cudaMemcpyPeer(self.bufs[1], d1, self.bufs[0], d0,
                            self.plane_b)
         _dev(d1)
-        assert self.lib.ff_halo_unpack(self.s1.ctx, 0, 0,
+        assert lib.ff_halo_unpack_axis(self.s1.ctx, 0, ax, 0,
                                        self.bufs[1]) == 0
         # rank1 plane 1 -> rank0 ghost S_local
-        assert self.lib.ff_halo_pack(self.s1.ctx, 0, 1, self.bufs[1]) == 0
+        assert lib.ff_halo_pack_axis(self.s1.ctx, 0, ax, 1,
+                                     self.bufs[1]) == 0
         _rt.cudaMemcpyPeer(self.bufs[0], d0, self.bufs[1], d1,
                            self.plane_b)
         _dev(d0)
-        assert self.lib.ff_halo_unpack(self.s0.ctx, 0, S,
+        assert lib.ff_halo_unpack_axis(self.s0.ctx, 0, ax, S,
                                        self.bufs[0]) == 0
 
     def step(self, nsteps, src=None):
-        """src = (comp, i, j, k_global, wave) - injected on the owning
-        rank at its local k."""
+        """src = (comp, i, j, k, wave) with GLOBAL indices - injected on
+        the rank owning the split-axis coordinate, at its local index."""
         d0, d1 = self.devices
-        S = self.split
+        S, ax = self.split, self.axis
         for t in range(nsteps):
             _dev(d0)
             assert self.lib.ff_yee3d_step_h(self.s0.ctx) == 0
@@ -116,12 +135,14 @@ class DualSim:
             sc = (-1, -1, -1, -1, 0.0)
             sc1 = (-1, -1, -1, -1, 0.0)
             if src is not None:
-                comp, i, j, kg, wave = src
+                comp, i, j, k, wave = src
                 v = float(wave[t])
-                if kg < S:
-                    sc = (comp, i, j, kg, v)
+                pos = [i, j, k]
+                if pos[ax] < S:
+                    sc = (comp, pos[0], pos[1], pos[2], v)
                 else:
-                    sc1 = (comp, i, j, kg - S + 1, v)
+                    pos[ax] = pos[ax] - S + 1
+                    sc1 = (comp, pos[0], pos[1], pos[2], v)
             assert self.lib.ff_yee3d_step_e(
                 self.s0.ctx, sc[0], sc[1], sc[2], sc[3],
                 ctypes.c_float(sc[4])) == 0
@@ -144,7 +165,10 @@ class DualSim:
         a = self.s0.read(comp)
         _dev(self.devices[1])
         b = self.s1.read(comp)
-        return np.concatenate([a[:, :, :self.split], b[:, :, 1:]], axis=2)
+        ax = self.axis
+        return np.concatenate(
+            [a[_axslice(ax, slice(None, self.split))],
+             b[_axslice(ax, slice(1, None))]], axis=ax)
 
     def close(self):
         _dev(self.devices[0])
@@ -157,59 +181,66 @@ class DualSim:
         self.bufs = []
 
 
-def _local_tables(lines_mm, lo, hi, global_dt):
-    """GridTables for a z-slice [lo, hi) of the global lines, with the
-    GLOBAL dt (CFL must be domain-wide, not per-rank)."""
+def _local_tables(lines_mm, axis, lo, hi, global_dt):
+    """GridTables for a slice [lo, hi) of the split axis's lines, with
+    the GLOBAL dt (CFL must be domain-wide, not per-rank)."""
     from .ffdtd_driver import grid_tables_from_lines
-    t = grid_tables_from_lines(lines_mm[0], lines_mm[1],
-                               lines_mm[2][lo:hi])
+    lines = list(lines_mm)
+    lines[axis] = lines[axis][lo:hi]
+    t = grid_tables_from_lines(*lines)
     t.dt_norm = global_dt
     return t
 
 
 class DualSimCpml(DualSim):
-    """DualSim + CPML: each rank absorbs its OUTER z face only; x/y
-    faces on both ranks; ghost planes never inside a PML (asserted).
-    Rank-local psi state at ghost rows only ever touches ghost fields,
-    which the exchange overwrites - interiors match single-GPU."""
+    """DualSim + CPML: each rank absorbs its OUTER split-axis face
+    only; the other four faces on both ranks; ghost planes never
+    inside a PML (asserted). Rank-local psi state at ghost rows only
+    ever touches ghost fields, which the exchange overwrites -
+    interiors match single-GPU."""
 
     def set_graded_global(self, lines_mm):
-        """Per-rank graded spacing tables: global x/y, z = SLICES of the
-        GLOBAL z tables (mandatory for board grids). Recomputing tables
-        from sliced lines would edge-pad the seam-adjacent entries, and
-        the recomputed boundary H divides by exactly those - correct on
-        uniform grids by coincidence, wrong on graded ones."""
+        """Per-rank graded spacing tables: full tables on the two
+        non-split axes, SLICES of the GLOBAL split-axis tables.
+        Recomputing tables from sliced lines would edge-pad the
+        seam-adjacent entries, and the recomputed boundary H divides by
+        exactly those - correct on uniform grids by coincidence, wrong
+        on graded ones."""
         from .ffdtd_driver import grid_tables_from_lines
         g = grid_tables_from_lines(*lines_mm)
         # set_graded bakes CURRENT dt into the device tables (dt/dx) -
         # the global dt must be in place first, not the ctor default
         self.set_dt(g.dt_norm)
-        S = self.split
-        zd = np.asarray(g.z.dual, np.float32)
-        zp = np.asarray(g.z.primal, np.float32)
+        S, ax = self.split, self.axis
+        axes = [g.x, g.y, g.z]
         for d, s, sl in ((self.devices[0], self.s0, np.s_[:S + 1]),
                          (self.devices[1], self.s1, np.s_[S - 1:])):
             _dev(d)
-            s.set_graded(g.x.dual, g.y.dual, zd[sl],
-                         g.x.primal, g.y.primal, zp[sl])
+            duals = [np.asarray(a.dual, np.float32) for a in axes]
+            prims = [np.asarray(a.primal, np.float32) for a in axes]
+            duals[ax] = duals[ax][sl]
+            prims[ax] = prims[ax][sl]
+            s.set_graded(*duals, *prims)
         return g
 
     def apply_cpml_global(self, lines_mm, depths, params=None):
         from .cpml import apply_cpml
         from .ffdtd_driver import grid_tables_from_lines
-        dxl, dxh, dyl, dyh, dzl, dzh = depths
-        S = self.split
-        nz = self.nz
-        assert dzl < S - 1 and dzh < nz - S - 1, \
-            "z PML must not reach the seam ghosts"
+        S, ax = self.split, self.axis
+        n_ax = [self.nx, self.ny, self.nz][ax]
+        d_lo, d_hi = depths[2 * ax], depths[2 * ax + 1]
+        assert d_lo < S - 1 and d_hi < n_ax - S - 1, \
+            "split-axis PML must not reach the seam ghosts"
         g = grid_tables_from_lines(*lines_mm)
         self.set_dt(g.dt_norm)
-        t0 = _local_tables(lines_mm, 0, S + 1, g.dt_norm)
-        t1 = _local_tables(lines_mm, S - 1, nz, g.dt_norm)
+        t0 = _local_tables(lines_mm, ax, 0, S + 1, g.dt_norm)
+        t1 = _local_tables(lines_mm, ax, S - 1, n_ax, g.dt_norm)
+        dep0 = list(depths)
+        dep0[2 * ax + 1] = 0                  # hi face is the seam
+        dep1 = list(depths)
+        dep1[2 * ax] = 0                      # lo face is the seam
         _dev(self.devices[0])
-        apply_cpml(self.s0, t0, depths=(dxl, dxh, dyl, dyh, dzl, 0),
-                   params=params)
+        apply_cpml(self.s0, t0, depths=tuple(dep0), params=params)
         _dev(self.devices[1])
-        apply_cpml(self.s1, t1, depths=(dxl, dxh, dyl, dyh, 0, dzh),
-                   params=params)
+        apply_cpml(self.s1, t1, depths=tuple(dep1), params=params)
         return g

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Dual-GPU board solves (P1.3 item 2).
+"""Dual-GPU board solves (P1.3 item 2; P2: axis-agnostic split).
 
 Composes the ports lane's FfdtdBoardSolver setup pathway (_prepare /
 _attach_ports / _extract, shared since the lane adoption) with
@@ -7,10 +7,12 @@ DualSimCpml:
   - _prepare() runs ONCE on the full grid: materials volume WITH the
     port resistor columns painted in, plus ctx-independent port cell
     descriptors,
-  - graded tables / materials / CPML applied globally per rank,
-  - choose_split puts every port column on ONE rank (rank0 preferred,
-    rank1 for stackups high in z, with indices shifted rank-local),
-  - ports attach to the owning rank's engine context,
+  - choose_axis_split picks the SPLIT AXIS and seam: most-balanced
+    legal seam over x/y/z given every port's footprint on that axis
+    (flat boards land on x or y - nx 568 vs nz 55 on the Jetson grids;
+    the forced 47/13 z-split capped dual at 1.277x),
+  - ports attach whole to the owning rank's engine context, indices
+    shifted rank-local on the split axis,
   - per step: H phase both ranks -> E phase both -> sync -> E-halo
     exchange -> ff_ports_step_hook(pctx, src[t], 1) on the owner,
     exactly the ff_ports_run body with the engine step swapped for the
@@ -25,37 +27,102 @@ import numpy as np
 
 from .multi_gpu import DualSimCpml, _dev
 
+# port_cells tuple layout (see FfdtdBoardSolver._prepare):
+# (mi, mj, i, j, k_lo, k_hi, r_norm, dz_cells, flux_w, paxis, a_loop,
+#  p0, p1, k0, k1, sign)
+
+
+def _footprint(pc, axis):
+    """(lo, hi) index interval this port occupies on `axis`."""
+    (mi, mj, i, j, k_lo, k_hi, _r, _dz, _fw, paxis, a_loop,
+     p0, p1, k0, k1, _s) = pc
+    if axis == 2:
+        return min(k_lo, k0), max(k_hi, k1)
+    if axis == 0:
+        xs = [i, mi] + ([p0, p1] if paxis == 1 else [])
+        return min(xs), max(xs)
+    ys = [j, mj] + ([p0, p1] if paxis == 0 else [])
+    return min(ys), max(ys)
+
+
+def _shift_cell(pc, axis, sh):
+    """Shift a port-cell tuple's `axis` indices by -sh (rank1-local)."""
+    (mi, mj, i, j, k_lo, k_hi, r, dz, fw, paxis, a_loop,
+     p0, p1, k0, k1, s) = pc
+    if axis == 2:
+        return (mi, mj, i, j, k_lo - sh, k_hi - sh, r, dz, fw, paxis,
+                a_loop, p0, p1, k0 - sh, k1 - sh, s)
+    if axis == 0:
+        al = a_loop - sh if paxis == 0 else a_loop
+        pp = (p0 - sh, p1 - sh) if paxis == 1 else (p0, p1)
+        return (mi - sh, mj, i - sh, j, k_lo, k_hi, r, dz, fw, paxis,
+                al, pp[0], pp[1], k0, k1, s)
+    al = a_loop - sh if paxis == 1 else a_loop
+    pp = (p0 - sh, p1 - sh) if paxis == 0 else (p0, p1)
+    return (mi, mj - sh, i, j - sh, k_lo, k_hi, r, dz, fw, paxis,
+            al, pp[0], pp[1], k0, k1, s)
+
+
+def _axis_options(n_ax, lo, hi, d):
+    """Legal (split, owner, balance) candidates on one axis. Seam needs
+    2 planes clear of every port cell and the CPML clearances of
+    apply_cpml_global (d < S-1, d < n-S-1)."""
+    out = []
+    mid = n_ax // 2
+    lo_b0, hi_b0 = max(hi + 3, d + 2), n_ax - d - 2
+    if lo_b0 <= hi_b0:
+        s = min(max(mid, lo_b0), hi_b0)
+        out.append((s, 0, min(s, n_ax - s) / n_ax))
+    lo_b1, hi_b1 = d + 2, min(lo - 2, n_ax - d - 2)
+    if lo_b1 <= hi_b1:
+        s = min(max(mid, lo_b1), hi_b1)
+        out.append((s, 1, min(s, n_ax - s) / n_ax))
+    return out
+
+
+def choose_axis_split(dims, port_cells, pml_depth):
+    """Best (axis, split, owner) over x/y/z: the most balanced legal
+    seam, all ports whole on one rank. Raises with per-axis reasons
+    when no axis works."""
+    best = None
+    reasons = []
+    for ax in (0, 1, 2):
+        fps = [_footprint(pc, ax) for pc in port_cells]
+        lo = min(f[0] for f in fps)
+        hi = max(f[1] for f in fps)
+        opts = _axis_options(dims[ax], lo, hi, pml_depth)
+        if not opts:
+            reasons.append(f"axis {ax}: ports span {lo}..{hi} of "
+                           f"{dims[ax]}, no legal seam")
+            continue
+        for s, owner, bal in opts:
+            if best is None or bal > best[3]:
+                best = (ax, s, owner, bal)
+    if best is None:
+        raise ValueError("no legal split on any axis: "
+                         + "; ".join(reasons))
+    return best[0], best[1], best[2]
+
 
 def choose_split(nz, port_k_ranges, prefer=None, zpml=(12, 12)):
-    """Pick a z-split so every port column [k_lo, k_hi] lives entirely
-    on ONE rank (ghost planes excluded) and neither rank's z CPML
-    reaches the seam. Prefers ports-on-rank0 (seam above them); falls
-    back to ports-on-rank1 (seam below) for stackups high in the z
-    column. Returns (split, owner_rank)."""
+    """Back-compat z-only helper (tests, external callers)."""
     lo = min(k[0] for k in port_k_ranges)
     hi = max(k[1] for k in port_k_ranges)
-    dzl, dzh = zpml
-    mid = prefer if prefer is not None else nz // 2
-    # seam constraints from apply_cpml_global: dzl < S-1, dzh < nz-S-1
-    # rank0 owns ports: seam >= 2 planes above the topmost port cell
-    lo_b0, hi_b0 = max(hi + 3, dzl + 2), nz - dzh - 2
-    if lo_b0 <= hi_b0:
-        return min(max(mid, lo_b0), hi_b0), 0
-    # rank1 owns ports: seam >= 2 planes below the lowest port cell
-    lo_b1, hi_b1 = dzl + 2, min(lo - 2, nz - dzh - 2)
-    if lo_b1 <= hi_b1:
-        return min(max(mid, lo_b1), hi_b1), 1
-    raise ValueError(
-        f"no legal z-split: ports span k={lo}..{hi}, z-CPML {zpml}, "
-        f"nz={nz} - no seam room above OR below the ports (extend the "
-        f"air column)")
+    opts = _axis_options(nz, lo, hi, max(zpml))
+    if not opts:
+        raise ValueError(
+            f"no legal z-split: ports span k={lo}..{hi}, z-CPML {zpml}, "
+            f"nz={nz} - no seam room above OR below the ports (extend "
+            f"the air column)")
+    best = max(opts, key=lambda o: o[2])
+    return best[0], best[1]
 
 
 class DualBoardSolver:
     """FfdtdBoardSolver.solve() semantics on two GPUs over NVLink."""
 
     def __init__(self, geometry, lx, ly, lz, ports, fmax_hz,
-                 devices=(0, 1), cpml_depth=None):
+                 devices=(0, 1), cpml_depth=None, axis=None):
         from .ffdtd import load_lib
         from .ffdtd_solver import FfdtdBoardSolver
         lib = load_lib()
@@ -67,24 +134,32 @@ class DualBoardSolver:
         self.lib = lib
         self.devices = devices
         lx, ly, lz = (np.asarray(a, np.float64) for a in (lx, ly, lz))
-        self.lines = [lx, ly, lz]
 
         # full-grid helper: shared setup pathway, its engine ctx unused
         self.helper = FfdtdBoardSolver(geometry, lx, ly, lz, ports,
                                        fmax_hz=fmax_hz)
         mat, eps, kap, port_cells = self.helper._prepare()
-        kranges = [(min(pc[4], pc[13]), max(pc[5], pc[14]))
-                   for pc in port_cells]
         d = (cpml_depth if cpml_depth is not None
              else self.helper.cpml_depth)   # match single-path profiles
+        dims = (len(lx), len(ly), len(lz))
         self.z_pad_planes = 0
         try:
-            split, owner = choose_split(len(lz), kranges, zpml=(d, d))
+            if axis is not None:
+                fps = [_footprint(pc, axis) for pc in port_cells]
+                lo = min(f[0] for f in fps)
+                hi = max(f[1] for f in fps)
+                opts = _axis_options(dims[axis], lo, hi, d)
+                if not opts:
+                    raise ValueError(f"forced axis {axis}: no legal seam")
+                split, owner, _ = max(opts, key=lambda o: o[2])
+                ax = axis
+            else:
+                ax, split, owner = choose_axis_split(dims, port_cells, d)
         except ValueError:
-            # stackup fills the z column (flat-board reality): pad
-            # uniform air above until a rank0 seam fits - pure air +
-            # CPML above the board leaves board physics unchanged
-            hi = max(k[1] for k in kranges)
+            # every axis blocked (tiny grids): pad uniform air above in
+            # z - pure air + CPML above the board leaves board physics
+            # unchanged - and retry (z seam above the ports always fits)
+            hi = max(_footprint(pc, 2)[1] for pc in port_cells)
             pad = hi + d + 5 - len(lz)
             assert pad > 0
             dz = lz[-1] - lz[-2]
@@ -93,21 +168,17 @@ class DualBoardSolver:
             self.helper = FfdtdBoardSolver(geometry, lx, ly, list(lz),
                                            ports, fmax_hz=fmax_hz)
             mat, eps, kap, port_cells = self.helper._prepare()
-            kranges = [(min(pc[4], pc[13]), max(pc[5], pc[14]))
-                       for pc in port_cells]
-            split, owner = choose_split(len(lz), kranges, zpml=(d, d))
+            dims = (len(lx), len(ly), len(lz))
+            ax, split, owner = choose_axis_split(dims, port_cells, d)
         self.lines = [lx, ly, lz]           # possibly z-padded
-        self.split, self.owner = split, owner
+        self.axis, self.split, self.owner = ax, split, owner
         if owner == 1:
-            # ports live on rank1: global k -> rank1-local (ghost at 0)
-            sh = split - 1
-            port_cells = [pc[:4] + (pc[4] - sh, pc[5] - sh) + pc[6:13]
-                          + (pc[13] - sh, pc[14] - sh, pc[15])
-                          for pc in port_cells]
+            sh = split - 1                  # global -> rank1-local
+            port_cells = [_shift_cell(pc, ax, sh) for pc in port_cells]
         self.port_cells = port_cells
 
-        self.dual = DualSimCpml(len(lx), len(ly), len(lz),
-                                devices=devices, split=split)
+        self.dual = DualSimCpml(*dims, devices=devices, split=split,
+                                axis=ax)
         self.dual.set_graded_global(self.lines)
         m3 = np.asarray(mat, np.uint8)          # [i, j, k]
         self.dual.set_materials_global(m3, np.asarray(eps, np.float32),

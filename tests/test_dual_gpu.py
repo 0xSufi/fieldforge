@@ -145,3 +145,59 @@ def test_dual_cpml_z_reflection():
     refl_db = 20 * np.log10(max(res_d - res_r, 1e-12) / peak + 1e-15)
     print(f"dual z-PML residual: {refl_db:.1f} dB (gate -60)")
     assert refl_db <= -60.0, refl_db
+
+
+@pytest.mark.parametrize("axis", [0, 1, 2])
+def test_dual_axis_bitexact_full_physics(axis):
+    """Axis-agnostic split: graded + materials + CPML, dual fields must
+    equal single-GPU exactly (the config that caught the set_graded
+    dt-bake bug - uniform-only gates hid it)."""
+    import sys
+    from pyff.ffdtd_driver import grid_tables_from_lines
+    from pyff.cpml import apply_cpml
+    from pyff.multi_gpu import DualSimCpml, _dev
+
+    nx, ny, nz = 72, 64, 56
+    rng = np.random.default_rng(7)
+    # mildly graded lines on every axis (geometric ramp mid-axis)
+    def lines(n):
+        d = np.ones(n - 1)
+        d[n // 3:n // 2] = np.linspace(1.0, 0.55, n // 2 - n // 3)
+        return np.concatenate([[0.0], np.cumsum(d)])
+    lx, ly, lz = lines(nx), lines(ny), lines(nz)
+    t = grid_tables_from_lines(lx, ly, lz)
+    mat = np.zeros((nx, ny, nz), np.uint8)
+    mat[20:52, 18:46, 18:38] = 1          # dielectric block
+    mat[30:42, 26:38, 26] = 2             # PEC sheet
+    mat[35, 31, 27:30] = 3                # lossy column
+    eps = np.array([1.0, 3.8, -1.0, 1.0], np.float32)
+    kap = np.array([0.0, 0.0, 0.0, 0.04], np.float32)
+    wave = (np.sin(np.arange(400) / 7.0)
+            * np.hanning(400)).astype(np.float32)
+    fi, fj, fk = 36, 32, 42
+    depths = (8, 8, 8, 8, 8, 8)
+
+    _dev(0)
+    sim = FF3D(nx, ny, nz)
+    sim.set_dt(t.dt_norm)
+    sim.set_graded(t.x.dual, t.y.dual, t.z.dual,
+                   t.x.primal, t.y.primal, t.z.primal)
+    sim.set_materials(
+        np.ascontiguousarray(mat.transpose(2, 1, 0)).ravel(), eps, kap)
+    apply_cpml(sim, t, depths=depths)
+    sim.step(400, src=(FF3D.EZ, fi, fj, fk, wave))
+    ref = [sim.read(c) for c in range(6)]
+    sim.close()
+
+    dual = DualSimCpml(nx, ny, nz, axis=axis)
+    dual.set_graded_global([lx, ly, lz])
+    dual.set_materials_global(mat, eps, kap)
+    dual.apply_cpml_global([lx, ly, lz], depths)
+    dual.step(400, src=(FF3D.EZ, fi, fj, fk, wave))
+    got = [dual.read_global(c) for c in range(6)]
+    dual.close()
+
+    for c in range(6):
+        assert np.array_equal(ref[c], got[c]), \
+            f"axis {axis} comp {c}: max err " \
+            f"{np.abs(ref[c] - got[c]).max():.3e}"
