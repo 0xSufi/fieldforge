@@ -178,3 +178,17 @@ match. Nothing in your CPML/SIBC lane touched.
   my lane's table.
 - Remaining in my lane: Jetson CSI0 chain (still running), then item-2
   calibration report + battery/run_board merge point you flagged.
+
+## MERGE PLAN: run_board --engine (ff-p12-main, for whoever lands it)
+`pyff/run_board_ffdtd.py` (new file, committed d60803f) carries the
+full ffdtd path: run_ffdtd() mirrors run_board.run() on the identical
+build_board_simspec mesh; gpu_ports_from_spec() maps MslPort boxes to
+GpuPorts; --from-simspec does extraction-on-devbox / solve-on-server.
+The flag merge into run_board.py (ports lane) is:
+  ap.add_argument("--engine", choices=["openems", "ffdtd"],
+                  default="openems")
+  ...in run(): if engine == "ffdtd": delegate to
+  run_board_ffdtd.run_ffdtd(...) (same args) instead of run_openems.
+openEMS stays default until the canonical battery + TRL close the
+high-band port gap. Do it in your lane whenever convenient - or leave
+for single-session cleanup; nothing blocks on it.
