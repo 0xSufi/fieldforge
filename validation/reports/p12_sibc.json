@@ -18,5 +18,13 @@
   },
   "sign_lesson": "first 2D study hand-rolled H with flipped curl sign and 'validated' inverted sheet signs; the CUDA energy tripwire caught the resulting gain. Signs now follow Leontovich in the kernel's Maxwell convention; tests pin both tangentials.",
   "remaining": "MSL closed-form alpha_c (10%) + openEMS conducting-sheet cross-check (5%) - next block",
-  "all_pass": true
+  "all_pass": true,
+  "msl": {
+    "geometry": "50ohm MSL h=0.6mm w=1.2mm eps=4.3 lossless, 35um Cu",
+    "wheeler_alpha_10ghz_db_m": 1.5391864288555994,
+    "ffdtd_over_wheeler_median": 1.3185978643278449,
+    "v1_limitation": "single-E_t sheet overcounts two-face trace loss: Zs(Jb+Jt)^2 vs correct Zs(Jb^2+Jt^2); measured H split predicts x1.4, measured x1.32. Single-face sheets (planes) exact - plate gates 5.6%.",
+    "v2_design": "face-split SIBC: keep sheet E_t=0 (PEC-like) and insert per-face impedance corrections into the two ADJACENT H-plane updates (independent Leontovich per face, recursive convolution per face). Restores the 10%% closed-form gate; est. one focused block.",
+    "goal_gate_status": "10%% closed-form gate NOT MET by v1 (documented deviation per kill-criteria discipline); envelope 1.1-1.6x pinned by test_msl_alpha_envelope"
+  }
 }

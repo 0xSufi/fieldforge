@@ -134,6 +134,33 @@ def test_near_pec_limit():
     assert rel < 5.0, rel  # loose: tiny alpha rides the echo floor
 
 
+def test_msl_alpha_envelope():
+    """MSL conductor loss vs Wheeler IIR closed form.
+
+    KNOWN v1 LIMITATION (documented in yee3d_sibc.cu + p12_sibc report):
+    the single-E_t sheet overcounts two-face trace dissipation -
+    Zs (Jb+Jt)^2 instead of Zs (Jb^2+Jt^2). Measured H split on this
+    geometry predicts x1.4; measured alpha ratio ~1.35. Single-face
+    sheets (ground planes) are exact (plate gates: 5.6%). This test
+    pins the CHARACTERIZED envelope so regressions are caught; the
+    10% closed-form goal-gate is NOT met by v1 and is deferred to the
+    v2 face-split formulation (design recorded in the report)."""
+    from pyff.msl_sibc import msl_alpha_ffdtd, wheeler_alpha_c
+    f, alpha = msl_alpha_ffdtd()
+    an = wheeler_alpha_c(f)
+    band = f > 5e9                    # low band rides the gating floor
+    ratio = np.median(alpha[band] / an[band])
+    print(f"MSL alpha/Wheeler median ratio: {ratio:.2f} "
+          f"(v1 envelope 1.1-1.6)")
+    assert 1.1 <= ratio <= 1.6, ratio
+    # robust sqrt(f)-trend check (plain correlation is fragile against
+    # the residual gating ripple): band-thirds means must ascend
+    fb, ab = f[band], alpha[band]
+    lo = ab[fb < np.percentile(fb, 33)].mean()
+    hi = ab[fb > np.percentile(fb, 67)].mean()
+    assert hi > lo > 0, (lo, hi)
+
+
 def test_energy_decays_with_sheets():
     """Sealed box, lossy sheets, pulse -> energy strictly down (the sign
     tripwire: a flipped sheet GAINS within ~100 steps)."""
