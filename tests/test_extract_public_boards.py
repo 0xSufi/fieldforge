@@ -87,3 +87,45 @@ def test_public_board_extraction(board_path, nets, n_copper):
 
     # lossless round trip
     assert BoardGeometry.from_json(geometry.to_json()) == geometry
+
+
+LNA = TB / "hackrf" / "hardware" / "LNA915" / "LNA915.kicad_pcb"
+MARZ = TB / "hackrf" / "hardware" / "marzipan" / "marzipan.kicad_pcb"
+
+
+@pytest.mark.skipif(not LNA.exists(), reason="test-boards not fetched")
+def test_site_kind_tagging_and_overlap_guard():
+    """P2 item 2: walked-clean sites tag trace_end, fallbacks tag raw;
+    a net whose port structures overlap raises the actionable error
+    (LNA915 Net-(C1-Pad1): 0.94 mm separation, two 0.5 mm ports)."""
+    from pyff.board_sim import clip_geometry, ports_from_geometry
+    from pyff.extract import extract_geometry
+    from pyff.kicad_session import headless_board
+
+    net = "Net-(C1-Pad1)"
+    with headless_board(LNA) as (kicad, b):
+        g, _rep = extract_geometry(b, [net, "GND"], board_path=str(LNA))
+    kinds = {p.site_kind for p in g.ports if p.net == net}
+    assert kinds == {"raw"}, kinds       # every endpoint is a fallback
+    g = clip_geometry(g, [net], margin_mm=3.0)
+    with pytest.raises(ValueError, match="too short to port"):
+        ports_from_geometry(g, ref_layer=None, nets=[net],
+                            max_ports_per_net=2)
+
+
+@pytest.mark.skipif(not MARZ.exists(), reason="test-boards not fetched")
+def test_raw_only_net_keeps_ports():
+    """Raw-only nets with adequate separation keep their ports -
+    marzipan converges with sane S despite failed walks; walk failure
+    alone must not disqualify a net."""
+    from pyff.board_sim import clip_geometry, ports_from_geometry
+    from pyff.extract import extract_geometry
+    from pyff.kicad_session import headless_board
+
+    net = "Net-(C102-Pad1)"
+    with headless_board(MARZ) as (kicad, b):
+        g, _rep = extract_geometry(b, [net, "GND"], board_path=str(MARZ))
+    g = clip_geometry(g, [net], margin_mm=3.0)
+    ports = ports_from_geometry(g, ref_layer=None, nets=[net],
+                                max_ports_per_net=2)
+    assert len(ports) == 2

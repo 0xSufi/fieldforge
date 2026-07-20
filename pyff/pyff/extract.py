@@ -489,7 +489,8 @@ def find_net_endpoints(board, net: str, stackup: Stackup,
             # from the segment under the site (same layer as endpoint v0)
             ports.append(PortSpec(
                 name=f"P{len(ports) + 1}", x_nm=sx, y_nm=sy,
-                layer_name=name, net=net, direction=direction, width_nm=w))
+                layer_name=name, net=net, direction=direction, width_nm=w,
+                site_kind="trace_end"))
         else:
             dx, dy = into
             if abs(dx) >= abs(dy):
@@ -502,7 +503,8 @@ def find_net_endpoints(board, net: str, stackup: Stackup,
                     f"port at raw endpoint - calibration unreliable")
             ports.append(PortSpec(
                 name=f"P{len(ports) + 1}", x_nm=x, y_nm=y,
-                layer_name=name, net=net, direction=direction, width_nm=width))
+                layer_name=name, net=net, direction=direction, width_nm=width,
+                site_kind="raw"))
     return ports
 
 

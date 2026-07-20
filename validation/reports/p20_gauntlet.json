@@ -219,32 +219,13 @@
       "nets": [
         "Net-(C1-Pad1)"
       ],
-      "levels": [
-        {
-          "level": 0,
-          "cells": 201285,
-          "nsteps": 30000
-        },
-        {
-          "level": 1,
-          "cells": 329315,
-          "nsteps": 37097,
-          "delta_lin": 0.18376
-        },
-        {
-          "level": 2,
-          "cells": 325850,
-          "nsteps": 70940,
-          "delta_lin": 0.42476
-        }
-      ],
-      "status": "not_converged",
-      "diagnostic": "last delta 0.42476 > 0.03 at L2",
-      "wall_s": 44.5,
+      "status": "failed",
+      "diagnostic": "ValueError: net Net-(C1-Pad1): ports 0.94 mm apart but the port structures need 1.25 mm of clear line - net too short to port (bridge the series component or choose a longer net)",
+      "trace_tail": "_sim/fieldforge/validation/gen_p20_gauntlet.py\", line 137, in run_entry\n    specs = extract_specs(name, board, nets, fmax)\n  File \"/data4/ex-cc/kicad_RF_sim/fieldforge/validation/gen_p20_gauntlet.py\", line 73, in extract_specs\n    ports = ports_from_geometry(geometry, ref_layer=None, nets=nets,\n  File \"/data4/ex-cc/kicad_RF_sim/fieldforge/pyff/pyff/board_sim.py\", line 139, in ports_from_geometry\n    raise ValueError(\nValueError: net Net-(C1-Pad1): ports 0.94 mm apart but the port structures need 1.25 mm of clear line - net too short to port (bridge the series component or choose a longer net)\n",
       "triage": {
-        "class": "non-passive pad-site ports",
-        "evidence": "|S21| ~3 stable at all levels; net is Net-(C1-Pad1) - every endpoint is a component pad",
-        "action": "same as cp_main_pitch; roster note: pad-only nets are out of scope for v0 ports"
+        "class": "net too short to port (was: non-passive pad-site ports)",
+        "evidence": "P2 item-2 overlap guard: ports 0.94 mm apart vs 1.25 mm of port structures; v0 solves read |S21|~3 stable garbage",
+        "action": "resolved to a CHEAP extraction-time failure (no rig solves burned); porting this net needs component bridging or a longer net"
       }
     },
     "hackrf_cake_c10": {
@@ -352,5 +333,5 @@
       }
     }
   },
-  "harness": "v0.1: per-net farthest-apart port capping (branch nets sprouted a port per stub end - 6-port B*A^-1 near-singular), stale-touchstone collector fix (dir purge + mtime pick; a prior config's s4p was silently re-read), guarded L3=20.25 escalation (only entries with L2 delta in [tol, 2*tol) - slow tails escalate, garbage does not). Only cp_main_pitch rerun under v0.1; the nine v0-converged entries stand (sane S, port sets unchanged or benign)."
+  "harness": "v0.1: per-net farthest-apart port capping (branch nets sprouted a port per stub end - 6-port B*A^-1 near-singular), stale-touchstone collector fix (dir purge + mtime pick; a prior config's s4p was silently re-read), guarded L3=20.25 escalation (only entries with L2 delta in [tol, 2*tol) - slow tails escalate, garbage does not). Only cp_main_pitch rerun under v0.1; the nine v0-converged entries stand (sane S, port sets unchanged or benign). v0.2 (item 2): PortSpec.site_kind tagging, trace_end preference (>=2 clean sites drop raws), port-structure overlap guard - hackrf_lna_c1 now fails at extraction with the exact prescription; converged entries' port sets verified byte-identical (cake/marzipan/jetson)."
 }

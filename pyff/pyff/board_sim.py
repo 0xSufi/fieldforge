@@ -93,6 +93,17 @@ def ports_from_geometry(geometry: BoardGeometry, ref_layer: str | None = None,
     usable = [p for p in geometry.ports
               if p.direction is not None and p.width_nm
               and (nets is None or p.net in nets)]
+    # site-kind preference (P2 item 2): when a net has >= 2 walked-clean
+    # sites, raw fallbacks ("calibration unreliable") are dropped. Nets
+    # with ONLY raw sites keep them - gauntlet data: marzipan/neapolitan
+    # are raw-only yet converge with sane S; walk failure alone does not
+    # predict port quality.
+    for net in {p.net for p in usable}:
+        clean = [p for p in usable if p.net == net
+                 and p.site_kind == "trace_end"]
+        if len(clean) >= 2:
+            usable = [p for p in usable
+                      if p.net != net or p.site_kind == "trace_end"]
     if max_ports_per_net:
         # branch nets sprout a port per stub endpoint; a 6-port B*A^-1
         # over stub columns is near-singular (gauntlet cp_main_pitch:
@@ -110,6 +121,26 @@ def ports_from_geometry(geometry: BoardGeometry, ref_layer: str | None = None,
                 sites.remove(min(sites, key=lambda d: -spread(d)))
             kept.extend(sites)
         usable = [p for p in usable if p in kept]
+    # overlap check: two port structures (in-line feed + setback +
+    # measurement plane, ~length_mm each) need clear line between them.
+    # LNA915 Net-(C1-Pad1): sep 0.94 mm vs 1.0 mm of structures ->
+    # non-passive garbage; healthy nets measure >= 3x the structure sum.
+    by_net: dict[str, list] = {}
+    for p in usable:
+        by_net.setdefault(p.net, []).append(p)
+    for net, sites in by_net.items():
+        for qa in range(len(sites)):
+            for qb in range(qa + 1, len(sites)):
+                a, b = sites[qa], sites[qb]
+                sep = ((a.x_nm - b.x_nm) ** 2
+                       + (a.y_nm - b.y_nm) ** 2) ** 0.5 / NM
+                need = 1.25 * (plen(a.width_nm) + plen(b.width_nm))
+                if sep < need:
+                    raise ValueError(
+                        f"net {net}: ports {sep:.2f} mm apart but the "
+                        f"port structures need {need:.2f} mm of clear "
+                        f"line - net too short to port (bridge the "
+                        f"series component or choose a longer net)")
     return [BoardPort(
         number=i, x_mm=p.x_nm / NM, y_mm=p.y_nm / NM,
         direction=p.direction, layer=p.layer_name,
