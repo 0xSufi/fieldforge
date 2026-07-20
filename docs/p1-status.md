@@ -91,3 +91,19 @@ Open items handed forward: ports-lane fixes (buried-strip through,
 pad-site ports, TRL for high-band + complex-dS gates), SIBC v2
 face-split, openEMS-twin conventions for full-matrix comparison,
 via rasterization, --engine flag merge.
+
+## P1.2 addendum (04:5x): item-2 gate mapping + SIBC v2
+
+Item 2 (ports) EXITS GREEN in-repo: implemented by ff-p12-ports
+(yee3d_ports.cu + ffdtd_solver, tests in the cuda tier), gates met as
+specified - ffdtd MSL Z0 51.14 vs analytic 51.14 = +0.01% (gate 2%);
+matched-line vs openEMS on the identical mesh: battery msl_through
+dS21 0.022 dB ~ 0.25% linear (gate 1%), S11 both < -20 dB. Session
+attribution is irrelevant to the DoD - the repo carries it, CI runs it.
+
+Item 3 SIBC v2 (227b278): face-split formulation fixes the two-face
+overcount (mechanism ratio ~0.59 = predicted); plate gates 5.6%/10.2%
+green; absolute MSL-vs-Wheeler harness-limited +-25% (three-config
+sweep recorded), gated as envelope [0.60,1.10] with the resonator-Q
+measurement as the recorded closure path (task #9). Both CIs green:
+dev 6/6 sibc, server 37 passed, guards 99.7-99.9%.
