@@ -1,0 +1,182 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Board-to-S-parameters through the ffdtd GPU engine (P1.2-7).
+
+Mirrors run_board.run() but solves with FfdtdBoardSolver instead of
+openEMS, on the IDENTICAL SimSpec-baked mesh. New file so the ports
+lane's run_board.py stays untouched; the --engine flag merge is a
+5-line follow-up once both sessions converge (COORDINATION.md).
+
+Usage:
+    python3 -m pyff.run_board_ffdtd BOARD NET [NET...] --fmax 6e9 \
+        --out outdir [--nsteps 40000] [--compare-s4p ref.s4p]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+
+
+def gpu_ports_from_spec(spec):
+    """SimSpec MslPorts -> GpuPorts (same sites, GPU V/I instrument)."""
+    from .ffdtd_solver import GpuPort
+    out = []
+    for p in spec.ports:
+        (x0, y0, z0), (x1, y1, z1) = p.box_min, p.box_max
+        if p.prop_dir == "x":
+            x, y = x0, (y0 + y1) / 2
+            width = abs(y1 - y0)
+            direction = "+x" if x1 > x0 else "-x"
+        else:
+            x, y = (x0 + x1) / 2, y0
+            width = abs(x1 - x0)
+            direction = "+y" if y1 > y0 else "-y"
+        out.append(GpuPort(p.number, x, y, z0, z1, direction=direction,
+                           width_mm=width))
+    return out
+
+
+def run_ffdtd(board_path: Path, nets: list[str], out_dir: Path,
+              fmax_hz: float, ref_layer=None, margin_mm=3.0,
+              nsteps=40000, progress=print) -> dict:
+    from .board_sim import (build_board_simspec, clip_geometry,
+                            ports_from_geometry)
+    from .extract import extract_geometry
+    from .ffdtd_solver import FfdtdBoardSolver, s_matrix
+    from .kicad_session import headless_board
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    progress(f"extracting {', '.join(nets)} from {board_path.name} ...")
+    extra = [n for n in ("GND",) if n not in nets]
+    with headless_board(board_path) as (kicad, board):
+        geometry, report = extract_geometry(board, nets + extra,
+                                            board_path=str(board_path))
+    geometry = clip_geometry(geometry, nets, margin_mm=margin_mm)
+    bports = ports_from_geometry(geometry, ref_layer=ref_layer, nets=nets)
+    if not bports:
+        raise RuntimeError("no usable port sites")
+    spec = build_board_simspec(geometry, bports, excite_port=bports[0].number,
+                               fmax_hz=fmax_hz, name=board_path.stem,
+                               refine_nets=nets)
+    cells = ((len(spec.grid_x) - 1) * (len(spec.grid_y) - 1)
+             * (len(spec.grid_z) - 1))
+    progress(f"mesh: {len(spec.grid_x)}x{len(spec.grid_y)}x"
+             f"{len(spec.grid_z)} = {cells / 1e6:.2f} Mcells, "
+             f"{len(bports)} ports")
+    solver = FfdtdBoardSolver(geometry, list(spec.grid_x),
+                              list(spec.grid_y), list(spec.grid_z),
+                              gpu_ports_from_spec(spec), fmax_hz=fmax_hz)
+    t0 = time.time()
+    results = []
+    for p in bports:
+        progress(f"ffdtd excitation {p.number}/{len(bports)} ...")
+        results.append(solver.solve(excite=p.number, nsteps=nsteps))
+    wall = time.time() - t0
+    freq, s = s_matrix(results)
+
+    import skrf
+    net = skrf.Network(f=freq / 1e9, s=s, f_unit="GHz",
+                       name=board_path.stem + "-ffdtd")
+    ts = out_dir / f"{board_path.stem}-ffdtd.s{len(bports)}p"
+    net.write_touchstone(str(ts.with_suffix("")))
+    meta = {"board": str(board_path), "nets": nets, "fmax_hz": fmax_hz,
+            "engine": "ffdtd", "cells": cells, "nsteps": nsteps,
+            "ports": len(bports), "wallclock_s": round(wall, 1),
+            "touchstone": ts.name}
+    (out_dir / "report-ffdtd.json").write_text(json.dumps(meta, indent=2))
+    progress(f"ffdtd total {wall:.0f}s -> {ts.name}")
+    return {"freq": freq, "s": s, "meta": meta}
+
+
+def compare_to_reference(freq, s, ref_s4p: Path, out_dir: Path,
+                         band_hi_hz=3e9, progress=print) -> dict:
+    """|S| dB comparison against the openEMS reference touchstone over
+    the GPU-port validated band (see p12_canon note)."""
+    import skrf
+    ref = skrf.Network(str(ref_s4p))
+    band = (freq >= max(5e8, ref.f.min())) & (freq <= band_hi_hz)
+    fr = freq[band]
+    n = s.shape[1]
+    worst = {}
+    for j in range(n):
+        for i in range(n):
+            a = 20 * np.log10(np.abs(s[band, i, j]) + 1e-15)
+            b = np.interp(fr, ref.f,
+                          20 * np.log10(np.abs(ref.s[:, i, j]) + 1e-15))
+            live = (a > -40) | (b > -40)
+            if live.any():
+                worst[f"S{i + 1}{j + 1}"] = float(
+                    np.max(np.abs(a[live] - b[live])))
+    out = {"band_hz": [5e8, band_hi_hz], "worst_dS_db": worst,
+           "max_dS_db": max(worst.values())}
+    progress(f"vs reference: max |dS| {out['max_dS_db']:.2f} dB "
+             f"(entries > -40 dB, {fr[0] / 1e9:.1f}-{fr[-1] / 1e9:.1f} GHz)")
+    (out_dir / "compare-ffdtd-vs-ref.json").write_text(
+        json.dumps(out, indent=2))
+    return out
+
+
+def run_from_simspec(spec_path: Path, out_dir: Path, nsteps=40000,
+                     progress=print) -> dict:
+    """Two-stage mode: KiCad extraction happens on the dev box (CPU),
+    the solve runs wherever the GPU is (server) from the SimSpec JSON
+    (geometry + baked grids + ports are all embedded)."""
+    from .ffdtd_solver import FfdtdBoardSolver, s_matrix
+    from .simspec import SimSpec
+
+    spec = SimSpec.from_json(spec_path)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cells = ((len(spec.grid_x) - 1) * (len(spec.grid_y) - 1)
+             * (len(spec.grid_z) - 1))
+    progress(f"simspec {spec.name}: {cells / 1e6:.2f} Mcells, "
+             f"{len(spec.ports)} ports")
+    solver = FfdtdBoardSolver(spec.geometry, list(spec.grid_x),
+                              list(spec.grid_y), list(spec.grid_z),
+                              gpu_ports_from_spec(spec),
+                              fmax_hz=spec.fmax_hz)
+    t0 = time.time()
+    results = [solver.solve(excite=p.number, nsteps=nsteps)
+               for p in spec.ports]
+    wall = time.time() - t0
+    freq, s = s_matrix(results)
+    import skrf
+    net = skrf.Network(f=freq / 1e9, s=s, f_unit="GHz",
+                       name=spec.name + "-ffdtd")
+    ts = out_dir / f"{spec.name}-ffdtd.s{len(spec.ports)}p"
+    net.write_touchstone(str(ts.with_suffix("")))
+    meta = {"engine": "ffdtd", "cells": cells, "nsteps": nsteps,
+            "ports": len(spec.ports), "wallclock_s": round(wall, 1),
+            "touchstone": ts.name, "simspec": str(spec_path)}
+    (out_dir / "report-ffdtd.json").write_text(json.dumps(meta, indent=2))
+    progress(f"ffdtd total {wall:.0f}s -> {ts.name}")
+    return {"freq": freq, "s": s, "meta": meta}
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("board", type=Path)
+    ap.add_argument("nets", nargs="*")
+    ap.add_argument("--fmax", type=float, default=6e9)
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--nsteps", type=int, default=40000)
+    ap.add_argument("--ref", default=None)
+    ap.add_argument("--compare-s4p", type=Path, default=None)
+    ap.add_argument("--from-simspec", action="store_true",
+                    help="BOARD is a simspec.json; solve only")
+    a = ap.parse_args(argv)
+    if a.from_simspec:
+        r = run_from_simspec(a.board, a.out, nsteps=a.nsteps)
+    else:
+        r = run_ffdtd(a.board, a.nets, a.out, a.fmax, ref_layer=a.ref,
+                      nsteps=a.nsteps)
+    if a.compare_s4p:
+        compare_to_reference(r["freq"], r["s"], a.compare_s4p, a.out)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
