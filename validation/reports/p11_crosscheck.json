@@ -1,0 +1,27 @@
+{
+  "report": "p11_crosscheck",
+  "generated_utc": "2026-07-20T02:01:21+00:00",
+  "structure": "20x16x12 mm PEC cavity, pyff.mesh graded lines (23x20x23)",
+  "nodes": "ffdtd on dev-box P5000; openEMS 4t dev box",
+  "gate_pct": 0.5,
+  "matches": [
+    {
+      "ffdtd_ghz": 11.9874372395355,
+      "openems_ghz": 11.98774349111812,
+      "delta_pct": 0.0025547711032736157
+    },
+    {
+      "ffdtd_ghz": 17.308580855023756,
+      "openems_ghz": 17.309791034147526,
+      "delta_pct": 0.006991787102062832
+    },
+    {
+      "ffdtd_ghz": 17.63718095387799,
+      "openems_ghz": 17.63893101869845,
+      "delta_pct": 0.009922588111091962
+    }
+  ],
+  "worst_delta_pct": 0.009922588111091962,
+  "pass": true,
+  "plot": "p11_crosscheck.png"
+}

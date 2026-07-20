@@ -73,16 +73,45 @@ def bench_local(label: str) -> dict:
                                "eff_bytes_per_cell": None})
         print(f"{label}: {n}^3 ({n ** 3 / 1e6:.0f}M) -> {mcps:.0f} MC/s")
 
-    # graded penalty at the largest size that fits: identical physics via
-    # all-ones spacing tables (exercises the table-load path)
-    n = max(s["n"] for s in entry["sizes"] if "mcells_per_s" in s)
+    # graded penalty at ~the largest size that fits, through the REAL
+    # SimSpec pathway: pyff.mesh graded lines (smoothness<=1.5) ->
+    # grid_tables_from_lines -> kernel tables (the P1.1 DoD case)
+    from pyff.ffdtd_driver import grid_tables_from_lines
+    from pyff.mesh import smooth_mesh_lines
+
+    n_target = max(s["n"] for s in entry["sizes"] if "mcells_per_s" in s)
+
+    def graded_axis(n_goal):
+        # fine clusters (trace-edge-like) inside a large span; length tuned
+        # by scaling the domain until the line count is close to n_goal
+        span = n_goal * 0.7
+        for _ in range(20):
+            fixed = [0.0, 0.02 * span, 0.021 * span, 0.5 * span,
+                     0.502 * span, span]
+            lines = smooth_mesh_lines(fixed, max_res=1.0, ratio=1.5)
+            if len(lines) >= n_goal:
+                return np.asarray(lines[:n_goal], dtype=float)
+            span *= 1.15
+        raise RuntimeError("axis generation failed")
+
+    lx = graded_axis(n_target)
+    ly = graded_axis(n_target)
+    lz = graded_axis(n_target)
+    t = grid_tables_from_lines(lx, ly, lz, courant=0.9)
+    n = n_target
     steps = dict(SIZES)[n]
     ctx = ctypes.c_void_p()
     assert lib.ff_yee3d_create(ctypes.byref(ctx), n, n, n,
-                               ctypes.c_float(0.98), 0, 0, 0) == 0
-    ones = np.ones(n, dtype=np.float32)
-    p = ones.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
-    assert lib.ff_yee3d_set_graded(ctx, p, p, p, p, p, p) == 0
+                               ctypes.c_float(0.9), 0, 0, 0) == 0
+    assert lib.ff_yee3d_set_dt(ctx, ctypes.c_float(t.dt_norm)) == 0
+
+    def arr(a):
+        a = np.ascontiguousarray(a, dtype=np.float32)
+        return a.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+
+    assert lib.ff_yee3d_set_graded(
+        ctx, arr(t.x.dual), arr(t.y.dual), arr(t.z.dual),
+        arr(t.x.primal), arr(t.y.primal), arr(t.z.primal)) == 0
     lib.ff_yee3d_step(ctx, 8, -1, -1, -1, -1, None)
     t0 = time.perf_counter()
     lib.ff_yee3d_step(ctx, steps, -1, -1, -1, -1, None)
@@ -90,9 +119,12 @@ def bench_local(label: str) -> dict:
     lib.ff_yee3d_destroy(ctx)
     graded = n ** 3 * steps / dtw / 1e6
     uniform = next(s["mcells_per_s"] for s in entry["sizes"] if s["n"] == n)
-    entry["graded"] = {"n": n, "mcells_per_s": round(graded, 1),
+    entry["graded"] = {"n": n, "cells": n ** 3,
+                       "pathway": "pyff.mesh smooth_mesh_lines -> "
+                                  "grid_tables_from_lines (SimSpec pathway)",
+                       "mcells_per_s": round(graded, 1),
                        "penalty_pct": round(100 * (1 - graded / uniform), 1)}
-    print(f"{label}: graded {n}^3 -> {graded:.0f} MC/s "
+    print(f"{label}: graded(simspec-pathway) {n}^3 -> {graded:.0f} MC/s "
           f"(penalty {entry['graded']['penalty_pct']}%)")
     return entry
 
