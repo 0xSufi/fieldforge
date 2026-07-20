@@ -63,11 +63,18 @@ class GpuPort:
 
 
 def rasterize_materials(geometry: BoardGeometry, t: GridTables,
-                        lx, ly, lz) -> tuple[np.ndarray, list, list]:
+                        lx, ly, lz,
+                        loss_f0_hz: float | None = None
+                        ) -> tuple[np.ndarray, list, list]:
     """Per-cell uint8 material array (x-fastest layout) + eps/kappa tables.
 
     mat 0 = air; dielectric layers get materials 1..; copper cells use the
     PEC marker (eps < 0). Port resistors are appended by the caller.
+
+    loss_f0_hz: reference frequency for dielectric loss. tan(delta) maps to
+    a constant conductivity sigma = w0 eps tan(delta) (exact at f0, the
+    openEMS kappa convention); in normalized units the update kappa is
+    kappa = w0_norm tan(delta) dt/2 (eps_r cancels). None = lossless.
     """
     from matplotlib.path import Path as MplPath
 
@@ -88,8 +95,12 @@ def rasterize_materials(geometry: BoardGeometry, t: GridTables,
             zt, zb = (v / NM for v in geometry.stackup.z_span_nm(layer.name))
             idx = len(eps)
             eps.append(layer.epsilon_r or 1.0)
-            # kappa_norm placeholder 0; dielectric loss enters in item 5
-            kap.append(0.0)
+            tand = layer.loss_tangent or 0.0
+            if loss_f0_hz and tand > 0.0:
+                w0_norm = 2.0 * np.pi * loss_f0_hz * t.scale_mm / C0_MM
+                kap.append(w0_norm * tand * t.dt_norm / 2.0)
+            else:
+                kap.append(0.0)
             kmask = (cz >= min(zt, zb)) & (cz < max(zt, zb))
             mat[:, :, :-1][:, :, kmask] = idx
 
@@ -138,6 +149,8 @@ class FfdtdBoardSolver:
         self.fmax_hz = fmax_hz
         self.cpml_depth = cpml_depth
         self.nrfreq = nrfreq
+        # dielectric-loss reference: kappa exact at band center
+        self.loss_f0_hz = 0.5 * fmax_hz
 
     def solve(self, excite: int, nsteps: int = 40000) -> dict:
         lib = self.lib
@@ -158,7 +171,8 @@ class FfdtdBoardSolver:
 
         # materials + port resistor columns
         mat, eps, kap = rasterize_materials(self.geometry, t,
-                                            self.lx, self.ly, self.lz)
+                                            self.lx, self.ly, self.lz,
+                                            loss_f0_hz=self.loss_f0_hz)
         scale = t.scale_mm
         port_cells = []
         for gp in self.ports:

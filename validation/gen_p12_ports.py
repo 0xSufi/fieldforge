@@ -150,6 +150,43 @@ def run_openems_crosscheck(msl_solver, f_gpu, s_gpu, threads):
     }, (f_o, s_o)
 
 
+def run_dielectric_loss():
+    """Item-5 dielectric half: two-length attenuation vs constant-sigma
+    reference at the measured eps_eff (mirrors TestDielectricLoss)."""
+    from test_cuda_ports import _plane_sep_mm, endfed_microstrip
+
+    TAND, ER = 0.1, 4.3
+    runs = []
+    for L in (14.0, 40.0):
+        solver = endfed_microstrip(L=L, tand=TAND)
+        r = solver.solve(excite=1, nsteps=40000)
+        s21 = r["ports"][2]["b"] / r["ports"][1]["a"]
+        runs.append((r["freq_hz"], s21, _plane_sep_mm(solver, L),
+                     solver.loss_f0_hz))
+    (f, sa, da, f0), (_, sb, db_, _) = runs
+    band = (f >= BAND[0]) & (f <= BAND[1])
+    dL = db_ - da
+    alpha = (20 * np.log10(np.abs(sa[band]))
+             - 20 * np.log10(np.abs(sb[band]))) / dL
+    dphi = (np.unwrap(np.angle(sb)) - np.unwrap(np.angle(sa)))[band]
+    c0_mm = 2.99792458e11
+    ee = (-dphi / dL * c0_mm / (2 * np.pi * f[band])) ** 2
+    aref = 8.686 * (np.pi * f0 / c0_mm) * ER * (ee - 1) \
+        / (np.sqrt(ee) * (ER - 1)) * TAND
+    ratio = float(np.median(alpha / aref))
+    return {
+        "tand": TAND,
+        "alpha_meas_db_per_mm": float(np.median(alpha)),
+        "alpha_ref_db_per_mm": float(np.median(aref)),
+        "ratio": ratio,
+        "eps_eff_trl_median": float(np.median(ee)),
+        "pass_15pct": bool(abs(ratio - 1.0) < 0.15),
+        "note": ("constant-sigma dielectric (kappa exact at f0=fmax/2); "
+                 "reference evaluated at measured eps_eff; "
+                 "two-length method, dL=%.3f mm" % dL),
+    }
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--threads", type=int, default=6)
@@ -157,6 +194,7 @@ def main():
     args = ap.parse_args()
 
     gates, (f_gpu, s_gpu), msl_solver = run_gpu_coupons()
+    gates["dielectric_loss"] = run_dielectric_loss()
     curves = {"gpu": (f_gpu, s_gpu)}
     if not args.skip_openems:
         gates["gpu_vs_openems"], curves["openems"] = run_openems_crosscheck(
@@ -176,7 +214,8 @@ def main():
     }
     gates["generated_utc"] = datetime.now(timezone.utc).isoformat(
         timespec="seconds")
-    report["nodes"][node] = gates
+    # per-section merge: --skip-openems keeps a stored crosscheck entry
+    report["nodes"][node] = {**report["nodes"].get(node, {}), **gates}
     REPORT.write_text(json.dumps(report, indent=1) + "\n")
 
     fig, axes = plt.subplots(1, 2, figsize=(11, 4))

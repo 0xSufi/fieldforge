@@ -43,7 +43,7 @@ def _rect(x0, y0, x1, y1):
         (int(x1 * NM), int(y1 * NM)), (int(x0 * NM), int(y1 * NM))))
 
 
-def endfed_microstrip(w=3.0, h=1.6, er=4.3, L=14.0, fmax_hz=6e9):
+def endfed_microstrip(w=3.0, h=1.6, er=4.3, L=14.0, fmax_hz=6e9, tand=0.0):
     """w/h=1.875 microstrip, trace ends at the ports; 7 mm CPML margin."""
     from pyff.ffdtd_solver import FfdtdBoardSolver, GpuPort
     from pyff.mesh import GridBuilder, GridSpec, smooth_mesh_lines
@@ -54,7 +54,7 @@ def endfed_microstrip(w=3.0, h=1.6, er=4.3, L=14.0, fmax_hz=6e9):
     stack = Stackup(layers=(
         StackupLayer("F.Cu", LayerRole.COPPER, int(t_cu * NM), kicad_layer=0),
         StackupLayer("core", LayerRole.DIELECTRIC_CORE, int(h * NM),
-                     epsilon_r=er, loss_tangent=0.0, material="gate"),
+                     epsilon_r=er, loss_tangent=tand, material="gate"),
         StackupLayer("B.Cu", LayerRole.COPPER, int(t_cu * NM),
                      kicad_layer=34)))
     g = BoardGeometry(
@@ -228,3 +228,62 @@ class TestGpuPorts:
         band = (freq >= 1e9) & (freq <= 3e9)
         p = np.abs(s[band, 0, 0]) ** 2 + np.abs(s[band, 1, 0]) ** 2
         assert 0.97 < float(np.median(p)) < 1.03
+
+
+def _plane_sep_mm(solver, L):
+    """Measurement-plane x separation, mirroring the solver's port logic."""
+    lx = np.asarray(solver.lx)
+    i1 = int(np.argmin(np.abs(lx - (-L / 2))))
+    i2 = int(np.argmin(np.abs(lx - (L / 2)))) - 1   # -x port cell shift
+    return float(lx[i2 - 2] - lx[i1 + 2])
+
+
+@needs_cuda
+class TestDielectricLoss:
+    """P1.2 item 5, dielectric half: tan(delta) -> kappa -> attenuation.
+
+    Two-length method: alpha = -d|S21|dB / dL cancels port and mismatch
+    errors; eps_eff from the same runs' S21 phase difference. Reference is
+    the constant-sigma dielectric BOTH engines model (kappa exact at
+    f0 = fmax/2, so tand_eff = tand*f0/f and alpha(f) is ~flat), evaluated
+    at the measured eps_eff so the gate tests loss physics, not grid
+    dispersion. Gate: within 15%.
+    """
+
+    TAND = 0.1
+    ER = 4.3
+
+    @pytest.fixture(scope="class")
+    def loss_pair(self, built):
+        out = []
+        for L in (14.0, 40.0):
+            solver = endfed_microstrip(L=L, tand=self.TAND)
+            r = solver.solve(excite=1, nsteps=40000)
+            p1, p2 = r["ports"][1], r["ports"][2]
+            s21 = p2["b"] / p1["a"]
+            out.append((r["freq_hz"], s21, _plane_sep_mm(solver, L),
+                        solver.loss_f0_hz))
+        return out
+
+    def test_attenuation_within_15pct(self, loss_pair):
+        (f, s21_a, sep_a, f0), (_, s21_b, sep_b, _) = loss_pair
+        band = (f >= 1e9) & (f <= 3e9)
+        dL = sep_b - sep_a
+        db_a = 20 * np.log10(np.abs(s21_a[band]))
+        db_b = 20 * np.log10(np.abs(s21_b[band]))
+        alpha_meas = (db_a - db_b) / dL              # dB/mm, > 0
+        dphi = (np.unwrap(np.angle(s21_b)) - np.unwrap(np.angle(s21_a)))[band]
+        c0_mm = 2.99792458e11
+        beta = -dphi / dL                            # rad/mm
+        eps_eff = (beta * c0_mm / (2 * np.pi * f[band])) ** 2
+        # constant-sigma reference: alpha = k0(f0)/2 * er(ee-1)/(sqrt(ee)(er-1))
+        #   * tand, in dB/mm (freq-flat; ee mildly dispersive)
+        k0_f0 = 2 * np.pi * f0 / c0_mm
+        er = self.ER
+        alpha_ref = 8.686 * (k0_f0 / 2) * er * (eps_eff - 1) \
+            / (np.sqrt(eps_eff) * (er - 1)) * self.TAND
+        ratio = float(np.median(alpha_meas / alpha_ref))
+        assert eps_eff[0] < er, "unphysical eps_eff - phase extraction broken"
+        assert ratio == pytest.approx(1.0, abs=0.15), \
+            f"alpha_meas/alpha_ref = {ratio:.3f} " \
+            f"(median alpha {np.median(alpha_meas):.4f} dB/mm)"
