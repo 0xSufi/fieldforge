@@ -76,6 +76,7 @@ def extract_specs(name, board, nets, fmax):
         raise RuntimeError("no usable port sites on the selected nets "
                            "(diagnostic: endpoints on pads/vias only? "
                            "run ff-view on the extraction)")
+    audit = None
     paths = []
     for lvl, mcw in enumerate(LEVELS):
         spec = build_board_simspec(geometry, ports,
@@ -87,9 +88,31 @@ def extract_specs(name, board, nets, fmax):
         d.mkdir(parents=True, exist_ok=True)
         p = d / f"spec_L{lvl}.json"
         spec.to_json(p)
+        if lvl == 0:
+            # geometric port audit against the L0 rasterization -
+            # catches broken port construction BEFORE any GPU time
+            from pyff.ffdtd_solver import FfdtdBoardSolver
+            from pyff.port_audit import audit_ports
+            from pyff.run_board_ffdtd import gpu_ports_from_spec
+            sv = FfdtdBoardSolver(
+                spec.geometry, list(spec.grid_x), list(spec.grid_y),
+                list(spec.grid_z), gpu_ports_from_spec(spec),
+                fmax_hz=fmax)
+            audit = audit_ports(sv)
+            from pyff.port_audit import audit_time_budget
+            tb = audit_time_budget(sv, NSTEPS0)
+            if not tb["ok"]:
+                print(f"  time-budget: {tb['note']}", flush=True)
+                audit.append({"port": "time_budget", "ok": False,
+                              "checks": {}, "notes": [tb["note"]]})
+            for a in audit:
+                if a["port"] != "time_budget" and (not a["ok"] or a["notes"]):
+                    print(f"  port {a['port']} audit: "
+                          f"{'; '.join(a['notes']) or 'ok'}",
+                          flush=True)
         paths.append((p, len(spec.grid_x) * len(spec.grid_y)
                       * len(spec.grid_z), len(ports)))
-    return paths
+    return paths, audit
 
 
 def _dt_s(spec_path):
@@ -134,7 +157,7 @@ def slin_column(ts_path):
 def run_entry(name, board, nets, fmax):
     from pyff.converge import ladder
     t0 = time.time()
-    specs = extract_specs(name, board, nets, fmax)
+    specs, audit = extract_specs(name, board, nets, fmax)
     dt0 = [None]
 
     def eval_level(lvl):
@@ -143,6 +166,19 @@ def run_entry(name, board, nets, fmax):
         if dt0[0] is None:
             dt0[0] = dts
         nsteps = int(NSTEPS0 * dt0[0] / dts + 0.5)
+        # transit-time floor: dt-matching preserves physical time
+        # ACROSS levels but never sized it to the BOARD - cp_exp_pulse
+        # (93 mm net, 11 um min cell) got 1.1 transits and read S21=0
+        import json as _j
+        d = _j.loads(Path(p).read_text())
+        span = max(max(d["grid_x"]) - min(d["grid_x"]),
+                   max(d["grid_y"]) - min(d["grid_y"]))
+        dtl = _dt_s(p)
+        need = int(6.0 * (span / (3e11 / 2.13)) / dtl)
+        if nsteps < need:
+            print(f"  L{lvl}: transit floor {need} steps "
+                  f"(dt-matched gave {nsteps})", flush=True)
+            nsteps = need
         ts = solve_on_rig(name, lvl, p, nsteps)
         f, slin = slin_column(ts)
         return {"freq": f, "slin": slin, "cells": cells,
@@ -155,6 +191,18 @@ def run_entry(name, board, nets, fmax):
                progress=lambda m: None)
     entry = {"board": board.name, "nets": nets, "levels": r["levels"],
              "wall_s": round(time.time() - t0, 1)}
+    if audit:
+        entry["port_audit"] = audit
+    # passivity sanity from the finest solved touchstone
+    import skrf
+    ts = sorted((WORK / name).glob("L*/*.s*p"))
+    if ts:
+        nw = skrf.Network(str(ts[-1]))
+        refl = np.abs(np.diagonal(nw.s, axis1=1, axis2=2)).max(axis=0)
+        flags = [f"|S{q+1}{q+1}| max {v:.2f} > 1.05"
+                 for q, v in enumerate(refl) if v > 1.05]
+        if flags:
+            entry["passivity_flags"] = flags
     if r["converged"]:
         entry.update(status="converged", bound_lin=r["bound_lin"])
     else:

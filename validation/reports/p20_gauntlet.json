@@ -384,6 +384,35 @@
       "status": "converged",
       "bound_lin": 0.01388,
       "wall_s": 40.5
+    },
+    "cp_exp_pulse_v03": {
+      "board": "expander.kicad_pcb",
+      "nets": [
+        "/CASTOR_PULSE_IN"
+      ],
+      "levels": [
+        {
+          "level": 0,
+          "wall_s": 19.2,
+          "cells": 728973,
+          "nsteps": 30000
+        },
+        {
+          "level": 1,
+          "wall_s": 36.4,
+          "cells": 977076,
+          "nsteps": 61222,
+          "delta_lin": 0.00852
+        }
+      ],
+      "wall_s": 62.2,
+      "status": "converged",
+      "bound_lin": 0.01704,
+      "triage": {
+        "class": "copper model FIXED; port-2 construction defect REMAINS",
+        "evidence": "six rasterizer sub-cell defects fixed (651b50a; PEC path now connected end-to-end, 3521-cell component spanning both port sites) - but S21 stays 0.0000 with S22 1.48-1.67: port 2 couples to nothing and reflects >1 (broken port construction at its pad2/B.Cu site). Convergence gate settled on the healthy S11 column.",
+        "action": "ports backlog: port-2 site/column placement on short B.Cu runs (feed column vs painted trace cell audit); the entry's 'converged' status reflects the metric, not a validated through"
+      }
     }
   },
   "harness": "v0.1: per-net farthest-apart port capping (branch nets sprouted a port per stub end - 6-port B*A^-1 near-singular), stale-touchstone collector fix (dir purge + mtime pick; a prior config's s4p was silently re-read), guarded L3=20.25 escalation (only entries with L2 delta in [tol, 2*tol) - slow tails escalate, garbage does not). Only cp_main_pitch rerun under v0.1; the nine v0-converged entries stand (sane S, port sets unchanged or benign). v0.2 (item 2): PortSpec.site_kind tagging, trace_end preference (>=2 clean sites drop raws), port-structure overlap guard - hackrf_lna_c1 now fails at extraction with the exact prescription; converged entries' port sets verified byte-identical (cake/marzipan/jetson). v0.3 (rasterizer fidelity, 651b50a): cp_exp_pulse converged once its copper model was faithful - 11/12 (92%). CAVEAT: cp_exp_pulse's converged status is the S11 column settling; its through remains port-blocked (see triage)."
