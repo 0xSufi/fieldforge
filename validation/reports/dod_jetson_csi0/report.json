@@ -41,5 +41,33 @@
   "convergence": {
     "end_criteria_db": -30.0,
     "max_timesteps": 80000
+  },
+  "quality": {
+    "columns": {
+      "1": {
+        "power_sum_median": 0.6392249859253878,
+        "power_sum_max": 1.6358812901433477
+      },
+      "2": {
+        "power_sum_median": 1.0044977049779542,
+        "power_sum_max": 1.0204147699051793
+      },
+      "3": {
+        "power_sum_median": 0.6350133528118213,
+        "power_sum_max": 1.6038219646211498
+      },
+      "4": {
+        "power_sum_median": 0.9983453769862287,
+        "power_sum_max": 1.0072253435968745
+      }
+    },
+    "port_z0_ohm": {
+      "1": 25.757481448288793,
+      "2": 6.640730818719782,
+      "3": 44.79916420094994,
+      "4": 6.0033281765206965
+    },
+    "warnings": [],
+    "computed": "post-hoc"
   }
 }

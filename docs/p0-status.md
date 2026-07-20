@@ -10,9 +10,9 @@ regenerable validation artifact in `validation/reports/`):
 | P0.3 | Extractor (IPC + s-expr fallback) | **shipped** | 8+8+3-board gauntlet (Antmicro 8L, HackRF, Castor&Pollux); `p03_extract.json` + renders |
 | P0.4 | openEMS emitter + graded grid + ports + Touchstone | **shipped** | Z0 gates: microstrip −1.74 %, stripline +1.21 % (2 % tol); `p04_z0_gates.*` |
 | P0.5 | gerber2ems cross-check | **shipped** | diff pair ΔSDD21 p95 0.32 dB / ΔSDD11 2.34 dB, 0.2–6 GHz, PASS; passivity audit for >12 GHz; `p05_crosscheck.*` |
-| P0.6 | Palace/Gmsh emitter | **local half shipped** | 5 emitter tests (mesh + config); **solve blocked: server off** (`docs/server-runbook.md`) |
+| P0.6 | Palace/Gmsh emitter | **shipped** | 5 emitter tests; server solve: FEM vs FDTD **\|ΔS21\| median 0.09 dB, max 0.37 dB (gate 1 dB) PASS** (`p06_palace_crosscheck.*`) |
 | P0.7 | Plugin UI + demo | **shipped** | PyQt6 app, net-cutout meshing, demo GIF `docs/demo.gif` |
-| P0.8 | CI + baselines | **local half shipped** | `ci/run_ci.sh` tiers all green locally; dev-box 282 MC/s recorded; **128-thread baseline blocked: server off** |
+| P0.8 | CI + baselines | **shipped** | `ci/run_ci.sh` tiers green; EPYC thread sweep in `baselines.json`: openEMS **inverse-scales** (8t=219 MC/s best, 128t=8.4); dev box 8t=282 |
 | P0.9 | P1 prep | **shipped** | CUDA 1D Yee, 5 gates green on sm_61, builds sm_61+sm_86; `docs/bandwidth-model.md` |
 
 ## Definition-of-done check
@@ -30,11 +30,18 @@ Cross-tool agreement and analytic agreement are within the stated tolerances
 in the bands where the reference tools are themselves valid (see p04/p05
 reports for exact numbers and the documented reference limitations).
 
-## Open blockers (need a human)
+## Server results (2026-07-19 evening, host powered on)
 
-1. **Power on `binyu@server`** (192.168.1.252) — WoL is unanswered (physical
-   button). Then: `docs/server-runbook.md` §2–3 (~30 min, scripted): 128-thread
-   openEMS baseline into `baselines.json` + Palace FEM cross-check solve.
-2. `binyu@spark` also off — not P0-blocking (P1 CI target).
-3. LibreVNA purchase (ROADMAP day 27–30) — pending user decision; not
-   code-blocking.
+- openEMS + Palace built on `binyu@server` (Ubuntu 25.10; GUI viewer skipped).
+- **P0.8 baseline finding:** openEMS multithreading inverse-scales on the 955k-cell
+  shared grid — 8t: 219, 16t: 94, 32t: 47, 64t: 18, 128t: 8.4 MC/s. The CPU number
+  P1 must beat is effectively the ~220–280 MC/s 8-thread figure; the machine's
+  aggregate bandwidth goes unused. Full sweep in `validation/baselines.json`.
+- **P0.6 cross-check:** Palace (order-2 FEM, 120k tets, PEC sheets, shielded box,
+  32 ranks) vs openEMS (FDTD, renormalized): agreement to 0.09 dB median.
+- `binyu@spark` reachable (20-core GB10, 121 GB); untouched per plan (P1 CI target).
+
+## Open items (need a human)
+
+1. LibreVNA purchase (ROADMAP day 27–30) — pending user decision; not code-blocking.
+2. NVLink bridge stays uninstalled until P1.3 (per plan).
