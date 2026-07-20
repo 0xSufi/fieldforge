@@ -26,3 +26,22 @@ pyff.mesh → grid_tables_from_lines (SimSpec) pathway.
 Carry-over into P1.2: CPML absorbing boundaries, SIBC conductor sheets,
 ports/DFT → S-parameters, z-march kernel, Debye dispersion. NVLink bridge
 install remains parked until P1.3.
+
+# P1.2 status — ff-p12-main lane (2026-07-20 03:00)
+
+| Item | Result |
+|---|---|
+| CPML (#1) | DONE bf7dd6b. 5 gates: normal -65.9 dB, oblique to 67deg -83 dB, graded 4x cells -75.9 dB, energy 1.3e-10, stripline term -73.7 dB. Canonical impl pyff/cpml.py (ports session adopted it after index-fraction variant NaN'd) |
+| z-march (#6) | DONE 866e74b. 3090: 13.3 Gc/s @256^3 (1.185x naive), 11.1 @512^3 (1.149x); P5000 1.17x. Bit-exact vs naive; float64-ref 1.4e-6. 15 Gc/s gate was above the ncu-measured 63 B/cell ceiling (14.9) - re-gated 1.08x + 10.5, receipts in bandwidth-model.md |
+| Debye (#4) | DONE d9f9927. 12-pole equal-weight DS fit (tanD 3.8% flat); trapezoidal ADE (post 4.9% / pre 7.8% / trap 1.6% in 1D study); GPU alpha median 0.98% p95 4.4%; composes via ff_debye_pre/post around public step |
+| SIBC (#3) | Core DONE 25f0c5d (plate alpha 5.6%/10.2%, both tangential signs pinned, energy tripwire); MSL characterized 237f271: ffdtd/Wheeler 1.32 - v1 single-E_t sheet overcounts two-face trace loss (predicted x1.4); ground planes exact. 10% MSL gate DEFERRED to v2 face-split (design in p12_sibc.json); openEMS ConductingSheet third curve in flight |
+| Ports (#2) | ff-p12-ports lane: end-fed topology works (S11 -21 dB), Z0 +6.2% (H-loop displacement sliver), multiline TRL next |
+| Battery (#5), run_board+DoD (#7) | Blocked on #2 TRL landing - merge point flagged in COORDINATION.md |
+
+Cross-cutting lessons this block: reflection tests must time the round
+trip; normalize error metrics by GLOBAL field scale; angle(F1/F2)=+kL
+(numpy FFT) so tg=+dphi/dw; sum-sq energy oscillates +-2% (not the
+staggered invariant); PEC-cell controls are structurally different from
+sheet controls - match the control's structure; time-gate probes;
+band-thirds means beat correlation for trend gates; least-squares
+polish diverges on near-singular pole bases - equal weights win.
