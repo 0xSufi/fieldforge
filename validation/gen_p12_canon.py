@@ -38,15 +38,21 @@ def run_case(case):
     f_ff, s_ff = s_matrix(results)
     t_ff = time.time() - t0
 
+    from pyff.canon_battery import oems_s_matrix, spec_for_excitation
     t0 = time.time()
-    oems = run_openems(case.spec, WORK / case.name, threads=6)
+    oe_results = [run_openems(spec_for_excitation(case.spec, e),
+                              WORK / case.name / f"exc{e}", threads=6)
+                  for e in case.excites]
+    f_oe, s_oe_full = oems_s_matrix(oe_results)
     t_oe = time.time() - t0
-    return f_ff, s_ff, oems, t_ff, t_oe
+    return f_ff, s_ff, (f_oe, s_oe_full), t_ff, t_oe
 
 
 def compare(case, f_ff, s_ff, oems):
-    """Per-case gate evaluation on |S| in dB over the mutual band."""
-    f_oe = oems.freq_hz
+    """Per-case gate evaluation on |S| in dB over the mutual band.
+    Both engines' S come from the SAME B*A^-1 multi-excitation
+    extraction (oems = (freq, S_full))."""
+    f_oe, s_oe_full = oems
     n = len(case.spec.ports)
     # v1 comparison band = the GPU port instrument's VALIDATED range
     # (ports lane proved Z0 over 1-3 GHz; above ~3 GHz the V/I port
@@ -58,8 +64,7 @@ def compare(case, f_ff, s_ff, oems):
     out = {"gates": {}, "pass": True}
 
     def s_oe(i, j):
-        col = oems.s_column()  # dict port -> S_i1 (excite port 1)
-        return np.interp(f_ff[band], f_oe, db(col[i])) if j == 1 else None
+        return np.interp(f_ff[band], f_oe, db(s_oe_full[:, i - 1, j - 1]))
 
     def gate(name, val, lim):
         ok = bool(val <= lim)

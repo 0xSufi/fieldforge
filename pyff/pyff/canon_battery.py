@@ -72,6 +72,31 @@ def _twin_spec(name, g, lx, ly, lz, ports_mm, fmax_hz, nrfreq=201):
                    boundaries=["PML_8"] * 6)
 
 
+def spec_for_excitation(spec: SimSpec, excite: int) -> SimSpec:
+    """Same spec with a different excited port (openEMS full-matrix
+    B*A^-1 needs one run per port, mirroring the ffdtd extraction)."""
+    from dataclasses import replace
+    ports = [replace(p, excite=(p.number == excite)) for p in spec.ports]
+    return replace(spec, ports=ports)
+
+
+def oems_s_matrix(results):
+    """B*A^-1 across openEMS single-excitation runs - the SAME
+    extraction the ffdtd side uses, so imperfect feed-R terminations
+    (Z_even/odd != 50 on coupled lines) cancel identically instead of
+    contaminating only one engine's column."""
+    n = len(results)
+    nf = len(results[0].freq_hz)
+    A = np.zeros((nf, n, n), dtype=complex)
+    B = np.zeros((nf, n, n), dtype=complex)
+    for k, res in enumerate(results):
+        for i, (num, p) in enumerate(sorted(res.ports.items())):
+            A[:, i, k] = p.uf_inc
+            B[:, i, k] = p.uf_ref
+    S = np.einsum("fij,fjk->fik", B, np.linalg.inv(A))
+    return results[0].freq_hz, S
+
+
 def _planar_case(name, polys_f, ports_gpu, ports_mm, fmax_hz, extent_x,
                  extent_y, h=1.6, er=4.3, nsteps=40000, gates=None,
                  metal_res=0.3):
