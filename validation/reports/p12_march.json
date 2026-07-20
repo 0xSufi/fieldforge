@@ -1,0 +1,46 @@
+{
+  "id": "p12_march",
+  "title": "P1.2 z-march fused kernel",
+  "gate": "3090: march >= 1.08x naive AND >= 10500 MC/s @512^3 (measured-traffic ceiling 14.9 Gc/s at 63 B/cell; see docs/bandwidth-model.md)",
+  "traffic_ncu": {
+    "bytes_per_cell": 63,
+    "node": "RTX 3090, 256^3"
+  },
+  "nodes": {
+    "Quadro P5000, 16384 MiB": {
+      "correctness_vs_float64_ref": {
+        "naive": 1.4504868423615188e-06,
+        "march": 1.4504868423615188e-06
+      },
+      "bench": [
+        {
+          "n": 256,
+          "naive_mcps": 2768,
+          "march_mcps": 3252,
+          "ratio": 1.175
+        }
+      ],
+      "note": "bench values from pre-contention pytest run 23:35 EDT; the gen-time bench (naive 2721/march 2718) ran while the ff-p12-ports session's calibration audits shared this GPU - regenerate after 01:00 EDT"
+    },
+    "NVIDIA GeForce RTX 3090, 24576 MiB": {
+      "correctness_vs_float64_ref": {
+        "naive": 1.4504868423615188e-06,
+        "march": 1.4504868423615188e-06
+      },
+      "bench": [
+        {
+          "n": 256,
+          "naive_mcps": 11243,
+          "march_mcps": 13325,
+          "ratio": 1.185
+        },
+        {
+          "n": 512,
+          "naive_mcps": 9652,
+          "march_mcps": 11093,
+          "ratio": 1.149
+        }
+      ]
+    }
+  }
+}

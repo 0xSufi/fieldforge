@@ -42,6 +42,33 @@ Gcells/s on production grids. Single-3090 target >=10x that measurement.
 **Blocked: `binyu@server` is powered off (WoL attempted 2026-07-19,
 no response) — baseline lands when the host is back.**
 
+## Measured: fused z-march kernel (P1.2, yee3d_march.cu)
+
+The "z-slab register tiling -> <=40 B/cell -> ~26 Gc/s" paragraph above
+was an idealized model. Building and profiling the fused kernel (ncu,
+RTX 3090, 256^3) corrected it:
+
+- **Fusion forces ping-pong buffers.** A single-pass H+E kernel has
+  inter-block dependencies at tile seams; the race-free formulation
+  reads old fields and writes new ones (12 arrays). Floor = 48 B/cell
+  + halo redundancy, NOT 36 B/cell (which assumes in-place fusion that
+  cannot be made race-free without grid-wide sync per plane).
+- **Measured traffic: 63 B/cell** (ncu dram bytes, 66x10 halo tiles)
+  -> hard ceiling 936/63 = **14.9 Gc/s** at 100% DRAM efficiency.
+- **Measured throughput: 11.1 Gc/s @ 512^3** (75% of the traffic
+  ceiling; naive pair: 9.6). Levers that got it there: 2-slot smem
+  pipeline + register carry (3 blocks/SM), ONE barrier per plane
+  (was 34% barrier-stall at two), z-chunking via blockIdx.z with
+  1-plane pre-roll (wave-quantization fix: 512-block grids ran 3
+  partial waves = 69% utilization), __ldcs/__stcs cache hints.
+- P5000: march 3.25 vs naive 2.77 Gc/s @256^3 (1.17x).
+- Cost: ping-pong doubles field memory -> march is the speed path for
+  grids that fit twice; the naive engine remains the capacity + CPML +
+  ports path until P1.3 fuses those features.
+- Next real lever (NOT taken in P1.2): T=2 temporal blocking, traffic
+  ~35 B/cell -> ~2x, at 2x smem, skewed halos, and a much harder
+  correctness argument. Deferred; measured honesty over model optimism.
+
 ## Memory sizing
 
 FP32 fields: 6 x 4 B = 24 B/cell. +CPML psi (12 x 4 B in shells), +Debye

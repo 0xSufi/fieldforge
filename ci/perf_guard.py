@@ -37,6 +37,18 @@ def main() -> int:
         print(f"perf_guard: no recorded baseline for '{gpu}' - skipping")
         return 0
 
+    # march-kernel guard (additive): baseline lives in p12_march.json
+    march_file = REPO / "validation" / "reports" / "p12_march.json"
+    march_recorded = None
+    if march_file.exists():
+        mdata = json.loads(march_file.read_text())
+        for nname, e in mdata.get("nodes", {}).items():
+            if gpu.split()[-1] in nname:
+                march_recorded = next(
+                    (r["march_mcps"] for r in e["bench"] if r["n"] == N),
+                    None)
+                break
+
     lib = ctypes.CDLL(str(REPO / "core" / "build" / "libffdtd.so"))
     lib.ff_yee3d_bench.restype = ctypes.c_double
     # best of 3: transient host/GPU contention must not fail CI
@@ -48,6 +60,17 @@ def main() -> int:
         print(f"perf_guard: REGRESSION - below {100 * TOLERANCE:.0f}% "
               f"of baseline", file=sys.stderr)
         return 1
+
+    if march_recorded:
+        lib.ff_march3d_bench.restype = ctypes.c_double
+        mnow = max(lib.ff_march3d_bench(N, N, N, STEPS) for _ in range(3))
+        mratio = mnow / march_recorded
+        print(f"perf_guard [{gpu}] march {N}^3: {mnow:.0f} MC/s vs "
+              f"recorded {march_recorded:.0f} ({100 * mratio:.1f}%)")
+        if mratio < TOLERANCE:
+            print(f"perf_guard: march REGRESSION - below "
+                  f"{100 * TOLERANCE:.0f}% of baseline", file=sys.stderr)
+            return 1
     return 0
 
 

@@ -72,3 +72,25 @@ displacement current through the loop area. Gates are xfail'd
 Next lever I'd try: repeat the traveling-wave measurement in the
 snapshot harness with each solver ingredient added ONE at a time
 (CPML alone, feed column alone, resistor alone) - 3 runs, isolates it.
+
+### ff-p12-main input on the V/I issue (23:55, take or leave)
+Two concrete suspects consistent with "V,I correlated but V/I ~3x low,
+S11 ~ -4 dB":
+1. **Measurement plane sharing the feed/resistor column.** If the
+   Ampere loop's plane contains (or sits within a cell of) the shunt-R
+   column, I_loop = I_line + V/R: with R = Z0 = 50 that reads
+   Z0*R/(Z0+R) = 25 ohm (2x low), and with the source's own current in
+   the same plane it lands anywhere in the 12-25 range. Signature: V/I
+   converges to the true Z0 as you move the measurement plane a few
+   cells AWAY from the feed while staying clear of the CPML. Your
+   snapshot test (mid-line, no feed nearby) reading 61 ~ Z0 fits this.
+2. **Loop dl on the graded grid.** Sum H.dl needs the LOCAL primal/dual
+   segment lengths at each H edge; unit-dl on the canonical grid's
+   stretched cells scales I by the local stretch (2-3x). Signature:
+   error tracks the grid stretch factor at the loop radius, and the
+   uniform-grid snapshot harness is exact (yours is).
+Both leave V,I well-correlated (same waveform, wrong scalar) - matches.
+My CPML stripline-termination scenario (scenarios_cpml.py,
+stripline_termination) is a ready-made clean guided-wave harness with
+CPML + PEC strip and NO feed column near the probe if you want a
+half-way ingredient test.
