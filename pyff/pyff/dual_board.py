@@ -80,28 +80,50 @@ def _axis_options(n_ax, lo, hi, d):
     return out
 
 
+def _partition(port_cells, axis, split):
+    """(rank0_idx, rank1_idx) or None if any port straddles the seam
+    margin (each port needs 2 clear planes on its own side)."""
+    r0, r1 = [], []
+    for q, pc in enumerate(port_cells):
+        lo, hi = _footprint(pc, axis)
+        if hi <= split - 2:
+            r0.append(q)
+        elif lo >= split + 1:
+            r1.append(q)
+        else:
+            return None
+    return r0, r1
+
+
 def choose_axis_split(dims, port_cells, pml_depth):
-    """Best (axis, split, owner) over x/y/z: the most balanced legal
-    seam, all ports whole on one rank. Raises with per-axis reasons
+    """Best (axis, split) over x/y/z: the most balanced seam such that
+    every port lands WHOLE on one rank - ports may live on BOTH ranks.
+    Through-lines put ports at both ends, which forbids any balanced
+    single-owner seam (the Jetson bench measured 495/73 planes, 1.21x
+    under the old all-on-one-rank rule). Raises with per-axis reasons
     when no axis works."""
+    d = pml_depth
     best = None
     reasons = []
     for ax in (0, 1, 2):
-        fps = [_footprint(pc, ax) for pc in port_cells]
-        lo = min(f[0] for f in fps)
-        hi = max(f[1] for f in fps)
-        opts = _axis_options(dims[ax], lo, hi, pml_depth)
-        if not opts:
-            reasons.append(f"axis {ax}: ports span {lo}..{hi} of "
-                           f"{dims[ax]}, no legal seam")
+        n_ax = dims[ax]
+        cand = None
+        for s in range(d + 2, n_ax - d - 1):
+            if _partition(port_cells, ax, s) is None:
+                continue
+            bal = min(s, n_ax - s) / n_ax
+            if cand is None or bal > cand[1]:
+                cand = (s, bal)
+        if cand is None:
+            reasons.append(f"axis {ax}: no seam clears every port "
+                           f"(n={n_ax})")
             continue
-        for s, owner, bal in opts:
-            if best is None or bal > best[3]:
-                best = (ax, s, owner, bal)
+        if best is None or cand[1] > best[2]:
+            best = (ax, cand[0], cand[1])
     if best is None:
         raise ValueError("no legal split on any axis: "
                          + "; ".join(reasons))
-    return best[0], best[1], best[2]
+    return best[0], best[1]
 
 
 def choose_split(nz, port_k_ranges, prefer=None, zpml=(12, 12)):
@@ -145,16 +167,19 @@ class DualBoardSolver:
         self.z_pad_planes = 0
         try:
             if axis is not None:
-                fps = [_footprint(pc, axis) for pc in port_cells]
-                lo = min(f[0] for f in fps)
-                hi = max(f[1] for f in fps)
-                opts = _axis_options(dims[axis], lo, hi, d)
-                if not opts:
+                n_ax = dims[axis]
+                cand = None
+                for sp in range(d + 2, n_ax - d - 1):
+                    if _partition(port_cells, axis, sp) is None:
+                        continue
+                    bal = min(sp, n_ax - sp) / n_ax
+                    if cand is None or bal > cand[1]:
+                        cand = (sp, bal)
+                if cand is None:
                     raise ValueError(f"forced axis {axis}: no legal seam")
-                split, owner, _ = max(opts, key=lambda o: o[2])
-                ax = axis
+                ax, split = axis, cand[0]
             else:
-                ax, split, owner = choose_axis_split(dims, port_cells, d)
+                ax, split = choose_axis_split(dims, port_cells, d)
         except ValueError:
             # every axis blocked (tiny grids): pad uniform air above in
             # z - pure air + CPML above the board leaves board physics
@@ -169,13 +194,22 @@ class DualBoardSolver:
                                            ports, fmax_hz=fmax_hz)
             mat, eps, kap, port_cells = self.helper._prepare()
             dims = (len(lx), len(ly), len(lz))
-            ax, split, owner = choose_axis_split(dims, port_cells, d)
+            ax, split = choose_axis_split(dims, port_cells, d)
         self.lines = [lx, ly, lz]           # possibly z-padded
-        self.axis, self.split, self.owner = ax, split, owner
-        if owner == 1:
-            sh = split - 1                  # global -> rank1-local
-            port_cells = [_shift_cell(pc, ax, sh) for pc in port_cells]
-        self.port_cells = port_cells
+        self.axis, self.split = ax, split
+        r0, r1 = _partition(port_cells, ax, split)
+        sh = split - 1                      # global -> rank1-local
+        # per-rank (port_cells, GpuPorts) - through-lines put one port
+        # per rank; single-sided layouts leave one side empty
+        self.rank_ports = []
+        for rank, idxs in ((0, r0), (1, r1)):
+            if not idxs:
+                continue
+            cells = [port_cells[q] if rank == 0
+                     else _shift_cell(port_cells[q], ax, sh)
+                     for q in idxs]
+            gps = [ports[q] for q in idxs]
+            self.rank_ports.append((rank, cells, gps))
 
         self.dual = DualSimCpml(*dims, devices=devices, split=split,
                                 axis=ax)
@@ -189,12 +223,15 @@ class DualBoardSolver:
     def solve(self, excite, nsteps=40000):
         lib, dual = self.lib, self.dual
         d0, d1 = self.devices
-        d_own = self.devices[self.owner]
-        ctx_own = (dual.s0 if self.owner == 0 else dual.s1).ctx
-        _dev(d_own)
+        subs = (dual.s0, dual.s1)
         keep = []
-        pctx, freq = self.helper._attach_ports(
-            lib, ctx_own, self.port_cells, excite, keep)
+        attached = []                   # (dev, pctx, gps)
+        freq = None
+        for rank, cells, gps in self.rank_ports:
+            _dev(self.devices[rank])
+            pctx, freq = self.helper._attach_ports(
+                lib, subs[rank].ctx, cells, excite, keep, ports=gps)
+            attached.append((self.devices[rank], pctx, gps))
         src = self.helper.make_excitation(nsteps)
         none = ctypes.c_float(0.0)
         for t in range(nsteps):
@@ -213,15 +250,21 @@ class DualBoardSolver:
             _dev(d1)
             assert lib.ff_yee3d_sync(dual.s1.ctx) == 0
             dual._exchange_e()
-            _dev(d_own)
-            assert lib.ff_ports_step_hook(pctx, float(src[t]), 1) == 0
+            sv = float(src[t])
+            for dev, pctx, _g in attached:
+                _dev(dev)
+                assert lib.ff_ports_step_hook(pctx, sv, 1) == 0
         _dev(d0)
         assert lib.ff_yee3d_sync(dual.s0.ctx) == 0
         _dev(d1)
         assert lib.ff_yee3d_sync(dual.s1.ctx) == 0
-        _dev(d_own)
-        out = self.helper._extract(lib, pctx, freq, excite)
-        lib.ff_ports_destroy(pctx)
+        out = {"freq_hz": freq, "ports": {}, "excited": excite}
+        for dev, pctx, gps in attached:
+            _dev(dev)
+            part = self.helper._extract(lib, pctx, freq, excite,
+                                        ports=gps)
+            out["ports"].update(part["ports"])
+            lib.ff_ports_destroy(pctx)
         del keep
         return out
 

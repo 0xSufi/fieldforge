@@ -108,10 +108,18 @@ def rasterize_materials(geometry: BoardGeometry, t: GridTables,
     eps.append(-1.0)   # PEC marker
     kap.append(0.0)
 
+    base = mat.copy()                  # dielectric-only (clearance restore)
+    sheet_nets: dict[int, set] = {}    # plane k -> nets painted there
+    net_idx = {"": 0}                  # net name -> small int (0 = none)
+    net_id: dict[int, np.ndarray] = {} # plane k -> per-cell net owner
     for c in geometry.copper:
         z_sheet = geometry.stackup.copper_sheet_z_nm(c.layer_name) / NM
         k = int(np.argmin(np.abs(np.asarray(lz) - z_sheet)))
         k = min(k, nz - 2)
+        sheet_nets.setdefault(k, set()).add(c.net)
+        nid = net_idx.setdefault(c.net, len(net_idx))
+        if k not in net_id:
+            net_id[k] = np.zeros((nx, ny), np.int16)
         for poly in c.polygons:
             pts = np.array([(v[0] / NM, v[1] / NM) for v in poly.outline])
             path = MplPath(pts)
@@ -129,12 +137,63 @@ def rasterize_materials(geometry: BoardGeometry, t: GridTables,
             sub = mat[np.ix_(ii, jj, [k])]
             sub[inside[:, :, None]] = pec_idx
             mat[np.ix_(ii, jj, [k])] = sub
+            nsub = net_id[k][np.ix_(ii, jj)]
+            nsub[inside] = nid
+            net_id[k][np.ix_(ii, jj)] = nsub
+
+    # INTER-NET CLEARANCE (P2, found on cp_exp_pulse L0): with sub-cell
+    # trace-to-pour clearance, adjacent cells of different nets weld the
+    # whole route to the plane - PEC is PEC regardless of net. Enforce
+    # >= 1 air cell between nets by eroding the LARGER net (the pour
+    # retreats, the signal survives), restoring the dielectric beneath.
+    for k, nid_plane in net_id.items():
+        nets_here = [n for n in np.unique(nid_plane) if n > 0]
+        if len(nets_here) < 2:
+            continue
+        counts = {n: int((nid_plane == n).sum()) for n in nets_here}
+        for a in nets_here:
+            for b in nets_here:
+                if a >= b:
+                    continue
+                small, big = (a, b) if counts[a] <= counts[b] else (b, a)
+                sm = nid_plane == small
+                grow = np.zeros_like(sm)
+                grow[1:, :] |= sm[:-1, :]
+                grow[:-1, :] |= sm[1:, :]
+                grow[:, 1:] |= sm[:, :-1]
+                grow[:, :-1] |= sm[:, 1:]
+                grow[1:, 1:] |= sm[:-1, :-1]
+                grow[:-1, :-1] |= sm[1:, 1:]
+                grow[1:, :-1] |= sm[:-1, 1:]
+                grow[:-1, 1:] |= sm[1:, :-1]
+                contact = (nid_plane == big) & grow
+                if contact.any():
+                    mat[:, :, k][contact] = base[:, :, k][contact]
+                    nid_plane[contact] = 0
 
     # via barrels: PEC columns between the two copper sheets (P2 - the
     # gauntlet's cp_exp_pulse read S21=0 at every level because its one
-    # via was simply absent). A barrel thinner than the local mesh still
-    # paints the nearest cell column - a silent open is the one
-    # unacceptable outcome.
+    # via was simply absent). Two fidelity rules learned from the same
+    # entry once barrels landed:
+    #  - ANTIPAD: on coarse meshes the pour's clearance ring is
+    #    sub-cell, so the barrel would short to every other-net plane
+    #    it crosses - carve the clearance ourselves at crossed planes.
+    #  - ENDPOINT PADS: the barrel is thinner than a cell and its
+    #    nearest-column fallback can miss the trace fill by one cell -
+    #    stamp at least a cell-sized pad at the via's OWN two sheets.
+    def _disk(xv, yv, rr):
+        ii = list(np.where(np.abs(cx - xv) <= rr)[0]) \
+            or [int(np.argmin(np.abs(cx - xv)))]
+        jj = list(np.where(np.abs(cy - yv) <= rr)[0]) \
+            or [int(np.argmin(np.abs(cy - yv)))]
+        gx, gy = np.meshgrid(cx[ii], cy[jj], indexing="ij")
+        d = (gx - xv) ** 2 + (gy - yv) ** 2 <= rr * rr
+        if not d.any():
+            d[int(np.argmin(np.abs(cx[ii] - xv))),
+              int(np.argmin(np.abs(cy[jj] - yv)))] = True
+        return ii, jj, d
+
+    ANTIPAD_MM = 0.25              # typical clearance when sub-cell
     for v in geometry.vias:
         za = geometry.stackup.copper_sheet_z_nm(v.from_layer) / NM
         zb = geometry.stackup.copper_sheet_z_nm(v.to_layer) / NM
@@ -143,19 +202,44 @@ def rasterize_materials(geometry: BoardGeometry, t: GridTables,
         k_b = min(k_b, nz - 2)
         r = 0.5 * v.diameter_nm / NM
         xv, yv = v.x_nm / NM, v.y_nm / NM
-        ii = list(np.where(np.abs(cx - xv) <= r)[0]) \
-            or [int(np.argmin(np.abs(cx - xv)))]
-        jj = list(np.where(np.abs(cy - yv) <= r)[0]) \
-            or [int(np.argmin(np.abs(cy - yv)))]
-        gx, gy = np.meshgrid(cx[ii], cy[jj], indexing="ij")
-        disk = (gx - xv) ** 2 + (gy - yv) ** 2 <= r * r
-        if not disk.any():
-            disk[int(np.argmin(np.abs(cx[ii] - xv))),
-                 int(np.argmin(np.abs(cy[jj] - yv)))] = True
+        # antipad first: clear OTHER-NET copper around the barrel at
+        # every crossed sheet plane INCLUDING the endpoints (2-layer
+        # boards put the pour on the via's own planes; per-cell net
+        # identity keeps the same-net trace attached while the pour's
+        # sub-cell clearance ring is restored)
+        vnid = net_idx.setdefault(v.net, len(net_idx))
+        ic = min(int(np.argmin(np.abs(cx - xv))), nx - 2)
+        jc = min(int(np.argmin(np.abs(cy - yv))), ny - 2)
+        cell = max(float(np.diff(lx)[ic]), float(np.diff(ly)[jc]))
+        pad_r = max(r, 1.1 * cell)
+        # the carve must clear a full cell RING beyond the endpoint pad,
+        # or the pad re-welds to the pour just outside the antipad
+        r_anti = max(0.5 * v.drill_nm / NM + ANTIPAD_MM, pad_r + cell)
+        for k in range(k_a, k_b + 1):
+            if k not in net_id:
+                continue
+            ai, aj, ad = _disk(xv, yv, r_anti)
+            sub = mat[np.ix_(ai, aj, [k])]
+            nsub = net_id[k][np.ix_(ai, aj)]
+            cut = (sub[:, :, 0] == pec_idx) & ad & (nsub != vnid)
+            sub[cut[:, :, None] & (sub == pec_idx)] = 0
+            mat[np.ix_(ai, aj, [k])] = sub
+        # barrel through the interior planes
+        ii, jj, disk = _disk(xv, yv, r)
         for k in range(k_a, k_b + 1):
             sub = mat[np.ix_(ii, jj, [k])]
             sub[disk[:, :, None]] = pec_idx
             mat[np.ix_(ii, jj, [k])] = sub
+        # endpoint pads: guarantee lateral overlap with the trace fill
+        for k in (k_a, k_b):
+            pi, pj, pd = _disk(xv, yv, pad_r)
+            sub = mat[np.ix_(pi, pj, [k])]
+            sub[pd[:, :, None]] = pec_idx
+            mat[np.ix_(pi, pj, [k])] = sub
+            if k in net_id:
+                nsub = net_id[k][np.ix_(pi, pj)]
+                nsub[pd] = vnid
+                net_id[k][np.ix_(pi, pj)] = nsub
     return mat, eps, kap
 
 
@@ -261,8 +345,12 @@ class FfdtdBoardSolver:
                                flux_w, axis, a_loop, p0, p1, k0, k1, sign))
         return mat, eps, kap, port_cells
 
-    def _attach_ports(self, lib, ctx, port_cells, excite, keep):
-        """ff_ports context on an existing engine ctx (shared paths)."""
+    def _attach_ports(self, lib, ctx, port_cells, excite, keep,
+                      ports=None):
+        """ff_ports context on an existing engine ctx (shared paths).
+        ports: the GpuPort subset matching port_cells (default: all -
+        dual drivers pass each rank's slab-resident subset)."""
+        ports = self.ports if ports is None else ports
         freq = np.linspace(max(self.fmax_hz / self.nrfreq, 1e6),
                            self.fmax_hz, self.nrfreq)
         dt_s = self.t.dt_seconds
@@ -273,7 +361,7 @@ class FfdtdBoardSolver:
                                    fps_p) == 0
         for (mi, mj, fi, fj, k_lo, k_hi, r_norm, dz_cells, flux_w, axis,
              a_loop, p0, p1, k0, k1, sign), gp in zip(port_cells,
-                                                      self.ports):
+                                                      ports):
             dz_arr, dz_p = _fp(dz_cells)
             keep.append(dz_arr)
             fw_arr, fw_p = _fp(flux_w.ravel())
@@ -285,10 +373,11 @@ class FfdtdBoardSolver:
         assert lib.ff_ports_alloc_acc(pctx) == 0
         return pctx, freq
 
-    def _extract(self, lib, pctx, freq, excite):
+    def _extract(self, lib, pctx, freq, excite, ports=None):
         """Fetch accumulators, assemble V/I/a/b per port (shared)."""
+        ports = self.ports if ports is None else ports
         dt_s = self.t.dt_seconds
-        n = len(self.ports) * self.nrfreq
+        n = len(ports) * self.nrfreq
         v_re, v_re_p = _fp(np.zeros(n))
         v_im, v_im_p = _fp(np.zeros(n))
         i_re, i_re_p = _fp(np.zeros(n))
@@ -298,7 +387,7 @@ class FfdtdBoardSolver:
         assert lib.ff_ports_get(pctx, v_re_p, v_im_p, i_re_p, i_im_p,
                                 x_re_p, x_im_p) == 0
         out = {"freq_hz": freq, "ports": {}}
-        for q, gp in enumerate(self.ports):
+        for q, gp in enumerate(ports):
             V = (v_re[q * self.nrfreq:(q + 1) * self.nrfreq]
                  + 1j * v_im[q * self.nrfreq:(q + 1) * self.nrfreq])
             if gp.z_lo_mm > gp.z_hi_mm:

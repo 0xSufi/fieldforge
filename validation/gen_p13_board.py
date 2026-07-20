@@ -85,7 +85,8 @@ def gate_msl(nsteps):
                 - 20 * np.log10(np.abs(ss[mask])))
     dlin = float(np.max(np.abs(np.abs(sd) - np.abs(ss))))
     out = {"nsteps": nsteps, "split": dsv.split,
-           "axis": "xyz"[dsv.axis], "owner": dsv.owner,
+           "axis": "xyz"[dsv.axis],
+           "ports_per_rank": {r: len(g) for r, _c, g in dsv.rank_ports},
            "max_ddb_masked": round(float(dd.max()), 4),
            "max_dlin": round(dlin, 5),
            "pass": bool(dd.max() <= TOL_DB)}

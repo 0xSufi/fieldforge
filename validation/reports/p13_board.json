@@ -3,7 +3,12 @@
   "desc": "dual-GPU board solves: msl gate + jetson bench",
   "msl": {
     "nsteps": 20000,
-    "split": 30,
+    "split": 31,
+    "axis": "x",
+    "ports_per_rank": {
+      "0": 1,
+      "1": 1
+    },
     "max_ddb_masked": 0.0178,
     "max_dlin": 0.00075,
     "pass": true
@@ -12,13 +17,12 @@
     "spec": "/data2/fieldforge/gauntlet/jetson_csi_clk_L1/spec.json",
     "nsteps": 12000,
     "status": "ok",
-    "wall_single_s": 156.0,
-    "wall_dual_s": 122.2,
-    "speedup": 1.277,
-    "max_dlin_vs_single": 12.70668,
-    "z_pad_planes": 3,
-    "split_note": "asymmetric 47/13-plane z-split (stackup fills the z column; auto air-pad above); x-split is the P2 follow-up for flat boards",
-    "s_sanity_note": "dlin 12.7 is NOT an engine delta: this 4-port pad-site case is non-passive in BOTH engines (|S|max 13.6 single / 16.0 dual; B*A^-1 ill-conditioned). Engine correctness gate = msl case, 0.0178 dB on identical mesh."
+    "wall_single_s": 167.0,
+    "wall_dual_s": 78.9,
+    "speedup": 2.117,
+    "max_dlin_vs_single": 12.22212,
+    "s_sanity_note": "dlin 12.2 is NOT an engine delta: this 4-port pad-site case is non-passive in BOTH engines (B*A^-1 ill-conditioned). Engine correctness gate = msl case, 0.0178 dB on identical mesh, x-split with ports split across ranks.",
+    "split_note": "balanced x=284/568 split, one CSI port pair end per rank (per-rank FfPorts contexts); prior all-on-one-rank rule forced 495/73 at 1.21x"
   },
   "all_pass": true
 }
