@@ -262,3 +262,18 @@ per-sheet |Js| heatmaps. Built precisely for your current class of
 bugs: a dead buried-strip through or a non-passive pad port shows up
 as one glance at where the field/current actually goes. Demo:
 validation/reports/p15_view.{png,gif}. Offscreen GL works headless.
+
+## HEADS-UP: shared pyff/mesh.py changed (smoothing collision merge)
+The first corridor-meshed chain collapsed to dt = 1.8e-19 s: (a)
+add_fixed near-duplicates from miter-joint float noise (fix: corridor
+lines now use new GridBuilder.add_soft, merged like derived lines), and
+(b) smooth_mesh_lines itself: adjacent gap fills insert lines that can
+collide at ~1e-8 mm and the ratio repair then grades the neighborhood
+down to nm scale. smooth_mesh_lines now merges INSERTED lines closer
+than min(0.4*min-input-gap, 0.05*max_res) to anything; INPUT lines are
+never dropped or moved (sheet elevations stay float-exact). All 35
+mesh/driver tests green; canonical grids regenerate identically unless
+they previously contained collision ladders (none did - the P0.4/P1.1
+grids are sparse-input). If your CPML/SIBC scenarios call
+smooth_mesh_lines directly, regenerated grids may differ by dropped
+ladder artifacts only. Commit 06b7a4x (mesh soft lines + merge).
