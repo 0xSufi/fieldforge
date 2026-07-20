@@ -129,6 +129,33 @@ def rasterize_materials(geometry: BoardGeometry, t: GridTables,
             sub = mat[np.ix_(ii, jj, [k])]
             sub[inside[:, :, None]] = pec_idx
             mat[np.ix_(ii, jj, [k])] = sub
+
+    # via barrels: PEC columns between the two copper sheets (P2 - the
+    # gauntlet's cp_exp_pulse read S21=0 at every level because its one
+    # via was simply absent). A barrel thinner than the local mesh still
+    # paints the nearest cell column - a silent open is the one
+    # unacceptable outcome.
+    for v in geometry.vias:
+        za = geometry.stackup.copper_sheet_z_nm(v.from_layer) / NM
+        zb = geometry.stackup.copper_sheet_z_nm(v.to_layer) / NM
+        k_a = int(np.argmin(np.abs(np.asarray(lz) - min(za, zb))))
+        k_b = int(np.argmin(np.abs(np.asarray(lz) - max(za, zb))))
+        k_b = min(k_b, nz - 2)
+        r = 0.5 * v.diameter_nm / NM
+        xv, yv = v.x_nm / NM, v.y_nm / NM
+        ii = list(np.where(np.abs(cx - xv) <= r)[0]) \
+            or [int(np.argmin(np.abs(cx - xv)))]
+        jj = list(np.where(np.abs(cy - yv) <= r)[0]) \
+            or [int(np.argmin(np.abs(cy - yv)))]
+        gx, gy = np.meshgrid(cx[ii], cy[jj], indexing="ij")
+        disk = (gx - xv) ** 2 + (gy - yv) ** 2 <= r * r
+        if not disk.any():
+            disk[int(np.argmin(np.abs(cx[ii] - xv))),
+                 int(np.argmin(np.abs(cy[jj] - yv)))] = True
+        for k in range(k_a, k_b + 1):
+            sub = mat[np.ix_(ii, jj, [k])]
+            sub[disk[:, :, None]] = pec_idx
+            mat[np.ix_(ii, jj, [k])] = sub
     return mat, eps, kap
 
 

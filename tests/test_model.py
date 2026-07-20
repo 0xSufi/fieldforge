@@ -137,3 +137,30 @@ class TestSerialization:
         """Writer output for the sample must be byte-identical to the current
         golden (sorted keys make this deterministic)."""
         assert sample_geometry().to_json() + "\n" == GOLDEN_V4.read_text()
+
+
+class TestViaRasterization:
+    def test_via_barrel_bridges_sheets(self):
+        """P2: a via must paint a continuous PEC column between its two
+        copper sheets - cp_exp_pulse read S21=0 at every gauntlet level
+        because its single via was absent. Includes the thinner-than-
+        mesh case (nearest column still painted)."""
+        import numpy as np
+        from pyff.ffdtd_driver import grid_tables_from_lines
+        from pyff.ffdtd_solver import rasterize_materials
+
+        g = sample_geometry()      # via F.Cu -> In1.Cu at (0.5, 0.15) mm
+        lx = list(np.linspace(-1.0, 11.0, 41))
+        ly = list(np.linspace(-1.0, 1.3, 13))
+        lz = list(np.linspace(-0.3, 1.9, 23))
+        t = grid_tables_from_lines(lx, ly, lz)
+        mat, eps, kap = rasterize_materials(g, t, lx, ly, lz)
+        pec = np.where(np.asarray(eps) < 0)[0][0]
+        za = g.stackup.copper_sheet_z_nm("F.Cu") / 1e6
+        zb = g.stackup.copper_sheet_z_nm("In1.Cu") / 1e6
+        # expected span exactly as the rasterizer maps sheets to planes
+        k_a = int(np.argmin(np.abs(np.asarray(lz) - min(za, zb))))
+        k_b = int(np.argmin(np.abs(np.asarray(lz) - max(za, zb))))
+        for k in range(k_a, k_b + 1):
+            assert (mat[:, :, k] == pec).any(), \
+                f"via column open at z-plane {k}"
