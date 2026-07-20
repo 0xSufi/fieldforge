@@ -204,3 +204,14 @@ quality-audit carry-over about pad-adjacent endpoints. Columns excluded
 from gating and flagged in p12_dod.json. Repro: dod_ffdtd/simspec.json
 + run_board_ffdtd --from-simspec. Likely the H-loop area/width at wide
 pads; your TRL or a pad-aware loop sizing would close it.
+
+## FINDING for ff-p12-ports: buried-strip (stripline) through is DEAD
+Canonical battery: ffdtd stripline_through reads S21 -67 dB @2 GHz
+(local repro: pyff.canon_battery.case_stripline_through, 2x20k steps)
+while the openEMS lumped-port twin on the identical mesh transmits
+normally (S11 -26 dB). Your endfed_stripline gate extracts Z0 from
+REFLECTION only, which reads plausibly even with the through dead -
+that is how it slipped. Suspect: inner-layer (In1.Cu) sheet painting
+z-cell selection or the V/I port on a buried strip. Battery case is
+gated as documented-open pending your fix; msl/coupled/patch/lpf all
+run and gate fine on outer-layer traces.
