@@ -33,7 +33,7 @@ def main():
     out = {}
     for name, fn in cases.items():
         print(f"=== {name} ===", flush=True)
-        out[name] = converge(fn, tol_db=0.1, max_levels=4)
+        out[name] = converge(fn, tol_lin=0.03, max_levels=4)
     # stripline runs but its through is a known ports-lane defect:
     # convergence of a defective quantity is not meaningful - excluded
     # with the finding referenced, like via (no rasterizer support).
@@ -44,7 +44,7 @@ def main():
         "id": "p20_converge",
         "title": "P2 auto-convergence loop on the canonical battery",
         "hardware": gpu,
-        "tolerance_db": 0.1,
+        "tolerance_lin": 0.03,
         "bound_convention": "2x last level-to-level delta",
         "cases": out,
         "excluded": {"stripline_through": "ffdtd buried-strip through "
@@ -55,7 +55,7 @@ def main():
     }
     (R / "p20_converge.json").write_text(json.dumps(report, indent=2))
     print(json.dumps({k: {"converged": v["converged"],
-                          "bound_db": v["bound_db"],
+                          "bound_lin": v["bound_lin"],
                           "levels": len(v["levels"]),
                           "wall_s": v["total_wall_s"]}
                       for k, v in out.items()}, indent=2))
