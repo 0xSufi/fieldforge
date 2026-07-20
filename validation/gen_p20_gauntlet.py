@@ -53,8 +53,8 @@ ROSTER = [
 ]
 
 LEVELS = [6.0, 9.0, 13.5]      # metal_cells_per_w ladder (x1.5)
-TOL_DB = 0.15
-NSTEPS = 30000
+TOL_LIN = 0.03                 # linear |S| (converge v0.2 lesson)
+NSTEPS0 = 30000                # physical-time matched per level
 
 
 def extract_specs(name, board, nets, fmax):
@@ -87,7 +87,15 @@ def extract_specs(name, board, nets, fmax):
     return paths
 
 
-def solve_on_rig(name, lvl, spec_path):
+def _dt_s(spec_path):
+    import json as _j
+    from pyff.ffdtd_driver import grid_tables_from_lines
+    d = _j.loads(Path(spec_path).read_text())
+    return grid_tables_from_lines(d["grid_x"], d["grid_y"],
+                                  d["grid_z"]).dt_seconds
+
+
+def solve_on_rig(name, lvl, spec_path, nsteps):
     rd = f"/data2/fieldforge/gauntlet/{name}_L{lvl}"
     subprocess.run(["ssh", RIG, f"mkdir -p {rd}"], check=True,
                    timeout=30)
@@ -97,7 +105,7 @@ def solve_on_rig(name, lvl, spec_path):
         ["ssh", RIG,
          f"cd ~/fieldforge/pyff && ~/opt/ff-venv/bin/python -m "
          f"pyff.run_board_ffdtd {rd}/spec.json --from-simspec "
-         f"--out {rd} --nsteps {NSTEPS}"],
+         f"--out {rd} --nsteps {nsteps}"],
         capture_output=True, text=True, timeout=3600)
     if r.returncode != 0:
         raise RuntimeError(f"rig solve failed: {r.stderr[-400:]}")
@@ -110,10 +118,10 @@ def solve_on_rig(name, lvl, spec_path):
     return s4p[0]
 
 
-def sdb_column(ts_path):
+def slin_column(ts_path):
     import skrf
     n = skrf.Network(str(ts_path))
-    return n.f, 20 * np.log10(np.abs(n.s[:, :, 0]) + 1e-15)
+    return n.f, np.abs(n.s[:, :, 0])
 
 
 def run_entry(name, board, nets, fmax):
@@ -121,28 +129,30 @@ def run_entry(name, board, nets, fmax):
     entry = {"board": board.name, "nets": nets, "levels": []}
     specs = extract_specs(name, board, nets, fmax)
     prev = None
+    dt0 = None
     for lvl, (p, cells, nports) in enumerate(specs):
-        ts = solve_on_rig(name, lvl, p)
-        f, sdb = sdb_column(ts)
+        dts = _dt_s(p)
+        if dt0 is None:
+            dt0 = dts
+        nsteps = int(NSTEPS0 * dt0 / dts + 0.5)
+        ts = solve_on_rig(name, lvl, p, nsteps)
+        f, slin = slin_column(ts)
         sel = (f >= 0.5e9) & (f <= min(3e9, 0.9 * fmax))
-        rec = {"level": lvl, "cells": cells}
+        rec = {"level": lvl, "cells": cells, "nsteps": nsteps}
         if prev is not None:
-            live = (sdb[sel] > -40) & (prev[sel] > -40)
-            delta = (float(np.max(np.abs(sdb[sel][live]
-                                         - prev[sel][live])))
-                     if live.any() else 0.0)
-            rec["delta_db"] = round(delta, 4)
+            delta = float(np.max(np.abs(slin[sel] - prev[sel])))
+            rec["delta_lin"] = round(delta, 5)
         entry["levels"].append(rec)
-        if prev is not None and rec["delta_db"] < TOL_DB:
+        if prev is not None and rec["delta_lin"] < TOL_LIN:
             entry.update(status="converged",
-                         bound_db=round(2 * rec["delta_db"], 4),
+                         bound_lin=round(2 * rec["delta_lin"], 5),
                          wall_s=round(time.time() - t0, 1))
             return entry
-        prev = sdb
+        prev = slin
     entry.update(status="not_converged",
                  diagnostic=f"last delta "
-                            f"{entry['levels'][-1].get('delta_db')} dB "
-                            f"> {TOL_DB} at L{len(LEVELS) - 1}",
+                            f"{entry['levels'][-1].get('delta_lin')} "
+                            f"> {TOL_LIN} at L{len(LEVELS) - 1}",
                  wall_s=round(time.time() - t0, 1))
     return entry
 
@@ -154,7 +164,7 @@ def main():
     WORK.mkdir(parents=True, exist_ok=True)
     rp = R / "p20_gauntlet.json"
     report = (json.loads(rp.read_text()) if rp.exists()
-              else {"id": "p20_gauntlet", "tol_db": TOL_DB,
+              else {"id": "p20_gauntlet", "tol_lin": TOL_LIN,
                     "levels": LEVELS, "entries": {}})
     for name, board, nets, fmax in ROSTER:
         if a.only and name != a.only:
