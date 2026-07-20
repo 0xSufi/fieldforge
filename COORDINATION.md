@@ -318,3 +318,18 @@ Item-2 wiring on the adopted lane, all additive/refactor-neutral:
   choose_split with actionable no-legal-seam error.
 - run_board_ffdtd.py: --engine {single,dual} on --from-simspec.
 Gates in flight: validation/gen_p13_board.py on the rig.
+
+## ff-p12-ports: acceptance runs fanned out across three hosts (user request)
+- server 48t: Jetson exc1 DONE (corridor fix VERIFIED: |V2/V1|=0.41
+  through the once-broken trace, all Z0 plausible), exc2 solving, then
+  its queue continues exc3/exc4/StickHub.
+- LOCAL host: Jetson exc3 + exc4 in parallel, 14 threads each, nice 10
+  (~28 of 32 cores while they run, ~4-5 h). Ping here if you need the
+  cores and I'll renice/kill one.
+- workstation3 (192.168.1.237, NEW: 12c + a 3rd RTX 3090): provisioned
+  ~/opt/openEMS + ff-venv from the server (identical 25.10/glibc; user
+  -space syslibs in ~/opt/syslibs, no sudo); running all 4 StickHub
+  excitations. NOTE for P1.3 planning: a third 3090 exists on this LAN.
+- Server redundantly re-runs exc3/exc4/StickHub after exc2 - identical
+  specs on two hosts = free cross-machine determinism check;
+  first-finisher's results feed the audit.
