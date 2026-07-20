@@ -1,0 +1,39 @@
+{
+ "id": "p12-fullphys",
+ "title": "P1.2 full-physics throughput (naive engine, all features)",
+ "gate": ">=60% of bare naive kernel at same size AND >=10x the honest 670 MC/s CPU baseline, >=100 Mcell graded grid",
+ "nodes": {
+  "Quadro P5000, 16384 MiB / workstation": {
+   "grid": [
+    651,
+    523,
+    335
+   ],
+   "mcells": 114.1,
+   "fullphys_mcps": 2037.0,
+   "bare_naive_mcps_same_size": 2616.0,
+   "fraction_of_bare": 0.779,
+   "vs_cpu_baseline_670": 3.0,
+   "pass_60pct_of_bare": true,
+   "pass_10x_cpu": false,
+   "physics": "CPML10 x6 faces + materials + 2 ports + 401-freq DFT",
+   "generated_utc": "2026-07-20T05:05:40+00:00"
+  },
+  "NVIDIA GeForce RTX 3090, 24576 MiB / binyu-Super-Server": {
+   "grid": [
+    651,
+    523,
+    335
+   ],
+   "mcells": 114.1,
+   "fullphys_mcps": 9986.0,
+   "bare_naive_mcps_same_size": 9632.0,
+   "fraction_of_bare": 1.037,
+   "vs_cpu_baseline_670": 14.9,
+   "pass_60pct_of_bare": true,
+   "pass_10x_cpu": true,
+   "physics": "CPML10 x6 faces + materials + 2 ports + 401-freq DFT",
+   "generated_utc": "2026-07-20T05:06:24+00:00"
+  }
+ }
+}

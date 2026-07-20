@@ -71,6 +71,38 @@ def main() -> int:
             print(f"perf_guard: march REGRESSION - below "
                   f"{100 * TOLERANCE:.0f}% of baseline", file=sys.stderr)
             return 1
+
+    # full-physics guard (opt-in: FF_PERF_FULL=1; ~114 Mcell board solve,
+    # minutes of setup) - reruns gen_p12_fullphys and compares to the
+    # recorded per-node entry in p12_fullphys.json
+    import os
+    if os.environ.get("FF_PERF_FULL") == "1":
+        fp_file = REPO / "validation" / "reports" / "p12_fullphys.json"
+        recorded_fp = None
+        if fp_file.exists():
+            fdata = json.loads(fp_file.read_text())
+            for nname, e in fdata.get("nodes", {}).items():
+                if gpu.split()[-1] in nname or gpu in nname:
+                    recorded_fp = e["fullphys_mcps"]
+                    break
+        if recorded_fp:
+            before = json.loads(fp_file.read_text())
+            subprocess.run([sys.executable,
+                            str(REPO / "validation" / "gen_p12_fullphys.py")],
+                           check=True)
+            after = json.loads(fp_file.read_text())
+            fp_file.write_text(json.dumps(before, indent=1) + "\n")  # CI: no drift
+            now_fp = max(e["fullphys_mcps"] for n, e in after["nodes"].items()
+                         if gpu.split()[-1] in n or gpu in n)
+            fratio = now_fp / recorded_fp
+            print(f"perf_guard [{gpu}] fullphys: {now_fp:.0f} MC/s vs "
+                  f"recorded {recorded_fp:.0f} ({100 * fratio:.1f}%)")
+            if fratio < TOLERANCE:
+                print(f"perf_guard: fullphys REGRESSION - below "
+                      f"{100 * TOLERANCE:.0f}% of baseline", file=sys.stderr)
+                return 1
+        else:
+            print(f"perf_guard: no fullphys baseline for '{gpu}' - skipping")
     return 0
 
 

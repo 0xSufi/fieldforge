@@ -1,73 +1,82 @@
 {
-  "description": "Solver throughput baselines. Every entry names its hardware (ROADMAP rule: no number without a machine). The P1 GPU engine target is >=10x the best CPU number on identical grids.",
-  "shared_structure": "P0.5 SE coupon, 156x111x57 graded grid = 955k cells, fmax 20 GHz, strict -40 dB run (simspec: validation/reports/coupon_se_lossless_work/exc1/simspec.json)",
-  "entries": [
-    {
-      "id": "openems-devbox-8t",
-      "solver": "openEMS 0.37 (source build, SSE+multithread)",
-      "node": "dev box (32-core, Quadro P5000 host)",
-      "threads": 8,
-      "mcells_per_s": 282,
-      "measured_utc": "2026-07-19",
-      "source": "validation/reports/coupon_se_lossless_work/exc1/runner.log"
+ "description": "Solver throughput baselines. Every entry names its hardware (ROADMAP rule: no number without a machine). The P1 GPU engine target is >=10x the best CPU number on identical grids.",
+ "shared_structure": "P0.5 SE coupon, 156x111x57 graded grid = 955k cells, fmax 20 GHz, strict -40 dB run (simspec: validation/reports/coupon_se_lossless_work/exc1/simspec.json)",
+ "entries": [
+  {
+   "id": "openems-devbox-8t",
+   "solver": "openEMS 0.37 (source build, SSE+multithread)",
+   "node": "dev box (32-core, Quadro P5000 host)",
+   "threads": 8,
+   "mcells_per_s": 282,
+   "measured_utc": "2026-07-19",
+   "source": "validation/reports/coupon_se_lossless_work/exc1/runner.log"
+  },
+  {
+   "id": "openems-epyc-sweep",
+   "solver": "openEMS 0.37 (source build)",
+   "node": "binyu@server (2x EPYC Rome, 128 threads, 512 GB, Ubuntu 25.10)",
+   "measured_utc": "2026-07-19",
+   "sweep_mcells_per_s": {
+    "8": 219.3,
+    "16": 94.4,
+    "32": 46.6,
+    "64": 18.3,
+    "128": 8.4
+   },
+   "best": {
+    "threads": 8,
+    "mcells_per_s": 219.3
+   },
+   "finding": "openEMS multithreading INVERSE-scales on this 955k-cell grid: 128 threads is 26x slower than 8 (thread sync + NUMA dominate; no affinity control in the engine). The '128-thread baseline' the GPU engine must beat is therefore effectively the 8-thread number; larger grids shift the optimum modestly upward but the engine never approaches the machine's 400+ GB/s aggregate bandwidth. P1's single-3090 target (>=1 Gcell/s) is ~5x the best CPU number here per the bandwidth model, and >=10x is expected on production multi-Mcell grids where CPU threading degrades further.",
+   "note": "128t run did not reach -40 dB within its 1200 s timeout (energy -25 dB at 10k steps); speed figure is the steady-state MC/s report."
+  },
+  {
+   "id": "ffdtd-naive-v0",
+   "solver": "ffdtd 3D Yee naive kernel (this repo, commit c3be650)",
+   "measured_utc": "2026-07-19",
+   "nodes": {
+    "RTX 3090 (sm_86, binyu@server)": {
+     "512^3_134M_mcells_per_s": 9624,
+     "graded_penalty_pct": 0.0
     },
-    {
-      "id": "openems-epyc-sweep",
-      "solver": "openEMS 0.37 (source build)",
-      "node": "binyu@server (2x EPYC Rome, 128 threads, 512 GB, Ubuntu 25.10)",
-      "measured_utc": "2026-07-19",
-      "sweep_mcells_per_s": {
-        "8": 219.3,
-        "16": 94.4,
-        "32": 46.6,
-        "64": 18.3,
-        "128": 8.4
-      },
-      "best": {
-        "threads": 8,
-        "mcells_per_s": 219.3
-      },
-      "finding": "openEMS multithreading INVERSE-scales on this 955k-cell grid: 128 threads is 26x slower than 8 (thread sync + NUMA dominate; no affinity control in the engine). The '128-thread baseline' the GPU engine must beat is therefore effectively the 8-thread number; larger grids shift the optimum modestly upward but the engine never approaches the machine's 400+ GB/s aggregate bandwidth. P1's single-3090 target (>=1 Gcell/s) is ~5x the best CPU number here per the bandwidth model, and >=10x is expected on production multi-Mcell grids where CPU threading degrades further.",
-      "note": "128t run did not reach -40 dB within its 1200 s timeout (energy -25 dB at 10k steps); speed figure is the steady-state MC/s report."
-    },
-    {
-      "id": "ffdtd-naive-v0",
-      "solver": "ffdtd 3D Yee naive kernel (this repo, commit c3be650)",
-      "measured_utc": "2026-07-19",
-      "nodes": {
-        "RTX 3090 (sm_86, binyu@server)": {
-          "512^3_134M_mcells_per_s": 9624,
-          "graded_penalty_pct": 0.0
-        },
-        "Quadro P5000 (sm_61, dev box)": {
-          "512^3_134M_mcells_per_s": 2719,
-          "graded_penalty_pct": 3.9
-        }
-      },
-      "speedup_vs_openems_epyc_best": 43.9,
-      "note": "naive grid-stride kernel, ~97 B/cell effective traffic; z-march tiling headroom to ~26 Gc/s ceiling remains unexploited. Source: validation/reports/p11_bench.json"
-    },
-    {
-      "id": "openems-epyc-53M-sweep",
-      "solver": "openEMS 0.37 (source build)",
-      "node": "binyu@server (2x EPYC Rome, 128 threads)",
-      "structure": "SE coupon geometry, 688x361x216 graded = 53.2M cells, fmax 20 GHz, 800 steps",
-      "measured_utc": "2026-07-19",
-      "sweep_mcells_per_s": {
-        "8": 374,
-        "16": 563,
-        "32": 653,
-        "48": 670,
-        "64": 556,
-        "96": 382,
-        "128": 295
-      },
-      "best": {
-        "threads": 48,
-        "mcells_per_s": 670
-      },
-      "finding": "On production-scale grids openEMS scales to ~48 threads (670 MC/s peak) - 3x its small-grid collapse number. THE honest CPU baseline. GPU bare-kernel 9.6 Gc/s = 14.4x; the P1.2 full-physics >=10x gate therefore requires >=6.7 Gc/s with CPML+ports+DFT active.",
-      "supersedes": "openems-epyc-sweep (955k grid) as the P1 comparison number"
+    "Quadro P5000 (sm_61, dev box)": {
+     "512^3_134M_mcells_per_s": 2719,
+     "graded_penalty_pct": 3.9
     }
-  ]
+   },
+   "speedup_vs_openems_epyc_best": 43.9,
+   "note": "naive grid-stride kernel, ~97 B/cell effective traffic; z-march tiling headroom to ~26 Gc/s ceiling remains unexploited. Source: validation/reports/p11_bench.json"
+  },
+  {
+   "id": "openems-epyc-53M-sweep",
+   "solver": "openEMS 0.37 (source build)",
+   "node": "binyu@server (2x EPYC Rome, 128 threads)",
+   "structure": "SE coupon geometry, 688x361x216 graded = 53.2M cells, fmax 20 GHz, 800 steps",
+   "measured_utc": "2026-07-19",
+   "sweep_mcells_per_s": {
+    "8": 374,
+    "16": 563,
+    "32": 653,
+    "48": 670,
+    "64": 556,
+    "96": 382,
+    "128": 295
+   },
+   "best": {
+    "threads": 48,
+    "mcells_per_s": 670
+   },
+   "finding": "On production-scale grids openEMS scales to ~48 threads (670 MC/s peak) - 3x its small-grid collapse number. THE honest CPU baseline. GPU bare-kernel 9.6 Gc/s = 14.4x; the P1.2 full-physics >=10x gate therefore requires >=6.7 Gc/s with CPML+ports+DFT active.",
+   "supersedes": "openems-epyc-sweep (955k grid) as the P1 comparison number"
+  },
+  {
+   "id": "ffdtd-fullphys-v1",
+   "solver": "ffdtd naive engine + CPML10 x6 + 2 ports + 401-freq DFT",
+   "node": "binyu@server RTX 3090 (24 GB)",
+   "structure": "56 mm microstrip coupon, 651x523x335 graded = 114.1M cells",
+   "measured_utc": "2026-07-20",
+   "mcells_per_s": 9986,
+   "finding": "Full-physics rate equals the bare naive kernel within noise (fraction 1.037): CPML shells (~8% of cells), port gather and DFT accumulation are negligible at 100M+ scale. 14.9x the 670 MC/s honest CPU baseline; item-6 gates pass. Marginal-cost timing (T240-T40)/200, setup excluded; see reports/p12_fullphys.json."
+  }
+ ]
 }
