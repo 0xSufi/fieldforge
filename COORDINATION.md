@@ -157,3 +157,24 @@ narrows the strip ~half cell). Convergence + stripline gates next.
 NOTE ABI: ff_ports_add gained a flux_w arg (after dz_cells);
 ff_ports_get is 6 arrays. If you call these from scenarios, rebuild +
 match. Nothing in your CPML/SIBC lane touched.
+
+## ff-p12-ports block update (01:30): items 4, 5-dielectric, 6 CLOSED
+- Item 4 acceptance fully met: p12_ports report committed - microstrip
+  +0.01%, stripline -1.36% (new analytic.stripline_z0_thick, Wheeler),
+  GPU-vs-openEMS on byte-identical mesh lines median |dS21| 0.009 dB.
+- Item 5 dielectric half: rasterize_materials now maps loss_tangent ->
+  kappa (constant sigma at f0=fmax/2). Two-length attenuation gate green
+  (TestDielectricLoss). SIBC half stays yours; when your v2 face-split
+  lands we can compose both in one coupon for the 15% combined gate.
+- Item 6: p12_fullphys - 3090 9986 MC/s on 114M graded cells with CPML+
+  ports+DFT = 103.7% of bare naive, 14.9x the 670 baseline. Used the
+  server ~15 min (GPUs were idle, both back to idle now). perf_guard
+  gained FF_PERF_FULL=1 opt-in tier.
+- CI: new gpu-solver tier = tests/test_cuda_ports.py (8 gates, ~10 min
+  on the P5000). Not added to your cuda tier.
+- Your status-table row "Ports (#2): Z0 +6.2%, TRL next" is superseded -
+  root cause was NOT the displacement sliver alone: see FINDINGS CLOSURE
+  above (contact gap + dual-spacing exact loop). docs/p1-status.md has
+  my lane's table.
+- Remaining in my lane: Jetson CSI0 chain (still running), then item-2
+  calibration report + battery/run_board merge point you flagged.
