@@ -45,10 +45,15 @@ struct Port {
     // feed column (source injection site; the shunt R material lives there)
     int fi, fj;
     float* dz_cells;           // device, length k_hi-k_lo (normalized dz)
-    // I loop: enclosing the trace at plane index a_loop on the trace axis.
-    // axis = 0: x-trace -> loop in (y,z) at i = a_loop, perp range p0..p1
-    // axis = 1: y-trace -> loop in (x,z) at j = a_loop
-    int axis, a_loop, p0, p1, k_top, k_bot;
+    // I loop = the EXACT discrete Ampere circulation around the rectangle
+    // of longitudinal E edges perp p0..p1 x z k0..k1 at plane a_loop
+    // (derived by telescoping the yee3d.cu E-update over that rectangle;
+    // leg weights are the DUAL spacings the E updates divide by).
+    // axis = 0: x-trace -> Ex rectangle in (y,z) at i = a_loop
+    // axis = 1: y-trace -> Ey rectangle in (x,z) at j = a_loop
+    int axis, a_loop, p0, p1, k0, k1;
+    float* flux_w;             // device, (p1-p0+1)*(k1-k0+1): eps*dA_dual
+                               // per enclosed edge, 0 on PEC edges
     float sign;                // +1/-1: current toward the network interior
     float r_norm;              // reference impedance (eta0 units)
     float inv_cells;
@@ -60,6 +65,7 @@ struct FfPorts {
     int nx, ny, nz;
     float dt;
     float *ex, *ey, *ez, *hx, *hy, *hz;
+    float *sp_ex, *sp_ey, *sp_ez;   // device dt/d tables (dual), may be null
     float *sp_hx, *sp_hy, *sp_hz;   // device dt/d tables (primal), may be null
     int n_ports;
     Port ports[16];
@@ -67,7 +73,7 @@ struct FfPorts {
     float* omega;
     float* acc_re;             // [(port*n_freq+f)*2 + stream]
     float* acc_im;
-    float* vi;                 // [port*2]
+    float* vi;                 // [port*3]: V, I_loop, Ex-flux (sliver)
     long long step_count;
     int src_port;
 };
@@ -90,53 +96,62 @@ __global__ void gather_vi(FfPorts p) {
     for (int k = pt.k_lo; k < pt.k_hi; ++k)
         v += p.ez[idx3(pt.i, pt.j, k, p.nx, p.ny)] * pt.dz_cells[k - pt.k_lo];
 
-    // Ampere loop: top/bottom legs use the tangential in-plane H component,
-    // side legs use Hz. For axis=0 the in-plane component is Hy; axis=1 Hx.
-    // CCW circulation seen from the +axis direction (right-handed frame):
-    //   I_x(+) = sum[Hy(k_top) - Hy(k_bot)] dy + sum[Hz(p1+1) - Hz(p0-1)] dz
-    // (top leg +y at low z, right leg +z, bottom leg -y, left leg -z)
-    float cur = 0.f;
+    // Exact discrete Ampere law: summing the yee3d E-update over the edge
+    // rectangle [p0..p1]x[k0..k1] telescopes interior H to the boundary:
+    //   I_x(+) = sum_k dzd(k)[Hz(p1,k) - Hz(p0-1,k)]
+    //          + sum_j dyd(j)[Hy(j,k0-1) - Hy(j,k1)]
+    //          = sum_rect eps dEl/dt dA_dual  +  I_sheet(PEC edges)
+    // so I_sheet = circulation - jw * sum(flux_w * El) exactly (in-band).
+    // Leg weights are DUAL spacings (what the E updates divide by) - primal
+    // weights are wrong on graded axes and were a +% Z0 systematic.
+    float cur = 0.f, flux = 0.f;
+    const int nzr = pt.k1 - pt.k0 + 1;
     if (pt.axis == 0) {
-        for (int j = pt.p0; j <= pt.p1; ++j) {
-            float dy = spacing(p.sp_hy, j, p.dt);
-            cur += (p.hy[idx3(pt.a_loop, j, pt.k_top, p.nx, p.ny)]
-                    - p.hy[idx3(pt.a_loop, j, pt.k_bot, p.nx, p.ny)]) * dy;
+        for (int k = pt.k0; k <= pt.k1; ++k) {
+            float dzd = spacing(p.sp_ez, k, p.dt);
+            cur += (p.hz[idx3(pt.a_loop, pt.p1, k, p.nx, p.ny)]
+                    - p.hz[idx3(pt.a_loop, pt.p0 - 1, k, p.nx, p.ny)]) * dzd;
         }
-        for (int k = pt.k_top; k <= pt.k_bot; ++k) {
-            float dz = spacing(p.sp_hz, k, p.dt);
-            cur += (p.hz[idx3(pt.a_loop, pt.p1 + 1, k, p.nx, p.ny)]
-                    - p.hz[idx3(pt.a_loop, pt.p0 - 1, k, p.nx, p.ny)]) * dz;
+        for (int j = pt.p0; j <= pt.p1; ++j) {
+            float dyd = spacing(p.sp_ey, j, p.dt);
+            cur += (p.hy[idx3(pt.a_loop, j, pt.k0 - 1, p.nx, p.ny)]
+                    - p.hy[idx3(pt.a_loop, j, pt.k1, p.nx, p.ny)]) * dyd;
+            for (int k = pt.k0; k <= pt.k1; ++k)
+                flux += p.ex[idx3(pt.a_loop, j, k, p.nx, p.ny)]
+                        * pt.flux_w[(j - pt.p0) * nzr + (k - pt.k0)];
         }
     } else {
-        // I_y(+): CCW seen from +y swaps the leg roles (left-handed cut):
-        //   sum[Hx(k_bot) - Hx(k_top)] dx + sum[Hz(p0-1) - Hz(p1+1)] dz
         for (int i = pt.p0; i <= pt.p1; ++i) {
-            float dx = spacing(p.sp_hx, i, p.dt);
-            cur += (p.hx[idx3(i, pt.a_loop, pt.k_bot, p.nx, p.ny)]
-                    - p.hx[idx3(i, pt.a_loop, pt.k_top, p.nx, p.ny)]) * dx;
+            float dxd = spacing(p.sp_ex, i, p.dt);
+            cur += (p.hx[idx3(i, pt.a_loop, pt.k1, p.nx, p.ny)]
+                    - p.hx[idx3(i, pt.a_loop, pt.k0 - 1, p.nx, p.ny)]) * dxd;
+            for (int k = pt.k0; k <= pt.k1; ++k)
+                flux += p.ey[idx3(i, pt.a_loop, k, p.nx, p.ny)]
+                        * pt.flux_w[(i - pt.p0) * nzr + (k - pt.k0)];
         }
-        for (int k = pt.k_top; k <= pt.k_bot; ++k) {
-            float dz = spacing(p.sp_hz, k, p.dt);
+        for (int k = pt.k0; k <= pt.k1; ++k) {
+            float dzd = spacing(p.sp_ez, k, p.dt);
             cur += (p.hz[idx3(pt.p0 - 1, pt.a_loop, k, p.nx, p.ny)]
-                    - p.hz[idx3(pt.p1 + 1, pt.a_loop, k, p.nx, p.ny)]) * dz;
+                    - p.hz[idx3(pt.p1, pt.a_loop, k, p.nx, p.ny)]) * dzd;
         }
     }
-    p.vi[q * 2 + 0] = v;
-    p.vi[q * 2 + 1] = pt.sign * cur;
+    p.vi[q * 3 + 0] = v;
+    p.vi[q * 3 + 1] = pt.sign * cur;
+    p.vi[q * 3 + 2] = pt.sign * flux;
 }
 
 __global__ void dft_accum(FfPorts p) {
     int t = blockIdx.x * blockDim.x + threadIdx.x;
-    int total = p.n_ports * p.n_freq * 2;
+    int total = p.n_ports * p.n_freq * 3;
     if (t >= total) return;
-    int stream = t % 2;
-    int f = (t / 2) % p.n_freq;
-    int q = t / (2 * p.n_freq);
-    float x = p.vi[q * 2 + stream];
+    int stream = t % 3;
+    int f = (t / 3) % p.n_freq;
+    int q = t / (3 * p.n_freq);
+    float x = p.vi[q * 3 + stream];
     float ph = p.omega[f] * (float)p.step_count;
     float c, s;
     __sincosf(ph, &s, &c);
-    int idx = (q * p.n_freq + f) * 2 + stream;
+    int idx = (q * p.n_freq + f) * 3 + stream;
     p.acc_re[idx] += x * c;
     p.acc_im[idx] -= x * s;
 }
@@ -161,9 +176,9 @@ int ff_ports_create(FfPorts** out, ff3d_ctx* g, int n_freq,
     if (ff_yee3d_get_fields(g, &p->ex, &p->ey, &p->ez, &p->hx, &p->hy,
                             &p->hz)) return -2;
     if (ff_yee3d_get_meta(g, &p->nx, &p->ny, &p->nz, &p->dt)) return -2;
-    float *ex_, *ey_, *ez_;
-    if (ff_yee3d_get_spacing_tables(g, &ex_, &ey_, &ez_, &p->sp_hx,
-                                    &p->sp_hy, &p->sp_hz)) return -2;
+    if (ff_yee3d_get_spacing_tables(g, &p->sp_ex, &p->sp_ey, &p->sp_ez,
+                                    &p->sp_hx, &p->sp_hy, &p->sp_hz))
+        return -2;
     p->n_freq = n_freq;
     p->src_port = -1;
     float* om = (float*)std::malloc(n_freq * sizeof(float));
@@ -179,17 +194,20 @@ int ff_ports_create(FfPorts** out, ff3d_ctx* g, int n_freq,
 
 int ff_ports_add(FfPorts* p, int i, int j, int fi, int fj, int k_lo,
                  int k_hi, float r_norm,
-                 const float* dz_cells, int axis, int a_loop, int p0, int p1,
-                 int k_top, int k_bot, float sign, int excite) {
-    if (!p || p->n_ports >= 16 || k_hi <= k_lo) return -1;
-    if (p0 - 1 < 0 || (axis == 0 && p1 + 1 >= p->ny)
-        || (axis == 1 && p1 + 1 >= p->nx)) return -2;
+                 const float* dz_cells, const float* flux_w,
+                 int axis, int a_loop, int p0, int p1,
+                 int k0, int k1, float sign, int excite) {
+    if (!p || p->n_ports >= 16 || k_hi <= k_lo || !flux_w) return -1;
+    int n_perp = (axis == 0) ? p->ny : p->nx;
+    // legs live at H indices p0-1, p1, k0-1, k1 (H valid on 0..n-2)
+    if (p0 - 1 < 0 || p1 > n_perp - 2 || k0 - 1 < 0 || k1 > p->nz - 2)
+        return -2;
     Port& pt = p->ports[p->n_ports];
     pt.i = i; pt.j = j; pt.fi = fi; pt.fj = fj;
     pt.k_lo = k_lo; pt.k_hi = k_hi;
     pt.r_norm = r_norm;
     pt.axis = axis; pt.a_loop = a_loop; pt.p0 = p0; pt.p1 = p1;
-    pt.k_top = k_top; pt.k_bot = k_bot;
+    pt.k0 = k0; pt.k1 = k1;
     pt.sign = sign;
     pt.inv_cells = 1.0f / (k_hi - k_lo);
     pt.excite = excite;
@@ -197,25 +215,29 @@ int ff_ports_add(FfPorts* p, int i, int j, int fi, int fj, int k_lo,
     FF_CHECK(cudaMalloc(&pt.dz_cells, n * sizeof(float)));
     FF_CHECK(cudaMemcpy(pt.dz_cells, dz_cells, n * sizeof(float),
                         cudaMemcpyHostToDevice));
+    int nw = (p1 - p0 + 1) * (k1 - k0 + 1);
+    FF_CHECK(cudaMalloc(&pt.flux_w, nw * sizeof(float)));
+    FF_CHECK(cudaMemcpy(pt.flux_w, flux_w, nw * sizeof(float),
+                        cudaMemcpyHostToDevice));
     if (excite) p->src_port = p->n_ports;
     p->n_ports++;
     return 0;
 }
 
 int ff_ports_alloc_acc(FfPorts* p) {
-    size_t bytes = (size_t)p->n_ports * p->n_freq * 2 * sizeof(float);
+    size_t bytes = (size_t)p->n_ports * p->n_freq * 3 * sizeof(float);
     FF_CHECK(cudaMalloc(&p->acc_re, bytes));
     FF_CHECK(cudaMalloc(&p->acc_im, bytes));
     FF_CHECK(cudaMemset(p->acc_re, 0, bytes));
     FF_CHECK(cudaMemset(p->acc_im, 0, bytes));
-    FF_CHECK(cudaMalloc(&p->vi, p->n_ports * 2 * sizeof(float)));
+    FF_CHECK(cudaMalloc(&p->vi, p->n_ports * 3 * sizeof(float)));
     p->step_count = 0;
     return 0;
 }
 
 int ff_ports_run(FfPorts* p, int nsteps, const float* src_wave) {
     int vi_grid = (p->n_ports + 31) / 32;
-    int dft_total = p->n_ports * p->n_freq * 2;
+    int dft_total = p->n_ports * p->n_freq * 3;
     int dft_grid = (dft_total + 127) / 128;
     for (int t = 0; t < nsteps; ++t) {
         int rc = ff_yee3d_step(p->g, 1, -1, -1, -1, -1, nullptr);
@@ -234,21 +256,23 @@ int ff_ports_run(FfPorts* p, int nsteps, const float* src_wave) {
 }
 
 int ff_ports_get(FfPorts* p, float* v_re, float* v_im, float* i_re,
-                 float* i_im) {
+                 float* i_im, float* fx_re, float* fx_im) {
     int n = p->n_ports * p->n_freq;
-    float* h_re = (float*)std::malloc(n * 2 * sizeof(float));
-    float* h_im = (float*)std::malloc(n * 2 * sizeof(float));
-    FF_CHECK(cudaMemcpy(h_re, p->acc_re, n * 2 * sizeof(float),
+    float* h_re = (float*)std::malloc(n * 3 * sizeof(float));
+    float* h_im = (float*)std::malloc(n * 3 * sizeof(float));
+    FF_CHECK(cudaMemcpy(h_re, p->acc_re, n * 3 * sizeof(float),
                         cudaMemcpyDeviceToHost));
-    FF_CHECK(cudaMemcpy(h_im, p->acc_im, n * 2 * sizeof(float),
+    FF_CHECK(cudaMemcpy(h_im, p->acc_im, n * 3 * sizeof(float),
                         cudaMemcpyDeviceToHost));
     for (int q = 0; q < p->n_ports; ++q)
         for (int f = 0; f < p->n_freq; ++f) {
-            int src = (q * p->n_freq + f) * 2;
-            v_re[q * p->n_freq + f] = h_re[src + 0];
-            v_im[q * p->n_freq + f] = h_im[src + 0];
-            i_re[q * p->n_freq + f] = h_re[src + 1];
-            i_im[q * p->n_freq + f] = h_im[src + 1];
+            int src = (q * p->n_freq + f) * 3;
+            int dst = q * p->n_freq + f;
+            v_re[dst] = h_re[src + 0];
+            v_im[dst] = h_im[src + 0];
+            i_re[dst] = h_re[src + 1];
+            i_im[dst] = h_im[src + 1];
+            if (fx_re) { fx_re[dst] = h_re[src + 2]; fx_im[dst] = h_im[src + 2]; }
         }
     std::free(h_re);
     std::free(h_im);
@@ -257,15 +281,17 @@ int ff_ports_get(FfPorts* p, float* v_re, float* v_im, float* i_re,
 
 // debug: fetch the most recent per-step V,I samples (host copy)
 int ff_ports_last_vi(FfPorts* p, float* out) {
-    FF_CHECK(cudaMemcpy(out, p->vi, p->n_ports * 2 * sizeof(float),
+    FF_CHECK(cudaMemcpy(out, p->vi, p->n_ports * 3 * sizeof(float),
                         cudaMemcpyDeviceToHost));
     return 0;
 }
 
 void ff_ports_destroy(FfPorts* p) {
     if (!p) return;
-    for (int q = 0; q < p->n_ports; ++q)
+    for (int q = 0; q < p->n_ports; ++q) {
         if (p->ports[q].dz_cells) cudaFree(p->ports[q].dz_cells);
+        if (p->ports[q].flux_w) cudaFree(p->ports[q].flux_w);
+    }
     float* ptrs[] = {p->omega, p->acc_re, p->acc_im, p->vi};
     for (float* x : ptrs)
         if (x) cudaFree(x);

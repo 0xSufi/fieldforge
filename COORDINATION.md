@@ -124,3 +124,36 @@ half-way ingredient test.
 3. My index-fraction CPML tables go NaN on graded axes (FF3D harness) -
    ffdtd_solver now uses the canonical pyff.cpml (physical-distance).
    Consider my ffdtd_driver.cpml_tables deprecated for graded grids.
+
+## FINDINGS ff-p12-ports CLOSURE: port instrument fixed, Z0 gate passes
+Three stacked defects; all fixed, all committed this block:
+1. **Feed-column contact gap (the big one).** Cell c spans
+   [line[c], line[c+1]], so a feed column at a -x/-y port node sat in
+   the cell BEYOND the trace end: its top node connected to the strip
+   only through one dielectric edge = ~0.2 pF SERIES capacitor. Port 2
+   terminations were effectively OPEN (passive-port Zt read -R+370j,
+   1/f reactance; the R-sweep 5/50/500 made Re track 0.86*R which
+   nailed it). The line was a resonator; power sum 0.78, fake
+   eps_eff 5.4. Fix: shift column cell one step into the trace
+   footprint for -x/-y ports (ffdtd_solver.solve).
+2. **H-loop was not the exact discrete circulation.** Your suspect (2)
+   was right in spirit: leg weights must be the DUAL spacings the E
+   updates divide by (primal was wrong on graded axes), and the leg
+   index ranges must telescope the Ex-edge rectangle [p0..p1]x[k0..k1]
+   (legs at Hz(p1)/Hz(p0-1), Hy(k0-1)/Hy(k1)). Verified machine-exact
+   (7e-15) vs a NumPy replica of the yee3d stencil on a random graded
+   grid. yee3d_ports.cu rewritten accordingly.
+3. **Displacement correction now exact.** flux_w = eps*dA_dual per
+   enclosed edge (0 on PEC), host-built; I_sheet = circulation
+   - jw*sum(flux_w*E) is the exact discrete conduction current.
+Results (canonical microstrip, end-fed, GridSpec(metal_res=w/10),
+40k steps, RTX 3090): Z0 = 51.14 vs H-J 51.14 (+0.01%), power sum
+1.002, S11 -28 dB, termination reads 49.3+2.9j, reciprocity ok.
+Two-length (14/26 mm) TRL-lite: eps_eff 3.66-3.73, physical
+(node-Laplace quasistatic of the same grid: 3.44; H-J: 3.26).
+Caveat logged: node-Laplace says the grid's C is +7% vs continuum, so
+the +0.01% has partial error cancellation in it (Yee edge-conductor
+narrows the strip ~half cell). Convergence + stripline gates next.
+NOTE ABI: ff_ports_add gained a flux_w arg (after dz_cells);
+ff_ports_get is 6 arrays. If you call these from scenarios, rebuild +
+match. Nothing in your CPML/SIBC lane touched.

@@ -164,6 +164,17 @@ class FfdtdBoardSolver:
         for gp in self.ports:
             i = int(np.argmin(np.abs(self.lx - gp.x_mm)))
             j = int(np.argmin(np.abs(self.ly - gp.y_mm)))
+            # cell c spans [line[c], line[c+1]], so a feed column at the
+            # port node only ties into the trace sheet's PEC verticals when
+            # its cell lies UNDER painted copper. For +x/+y ports (trace
+            # continues toward +axis) cell i qualifies; for -x/-y the cell
+            # hangs off the trace end - one dielectric edge in series (a
+            # ~0.2 pF contact capacitor that turned port 2 terminations
+            # into opens). Shift one cell into the trace footprint.
+            if gp.direction == "-x":
+                i -= 1
+            elif gp.direction == "-y":
+                j -= 1
             k_a = int(np.argmin(np.abs(self.lz - min(gp.z_lo_mm, gp.z_hi_mm))))
             k_b = int(np.argmin(np.abs(self.lz - max(gp.z_lo_mm, gp.z_hi_mm))))
             # the sheet CELLS at k_a and k_b are conductor - the port column
@@ -189,7 +200,7 @@ class FfdtdBoardSolver:
             # source stay at (i, j) - behind the measurement plane, so they
             # act as termination/source, not as part of the measured network.
             k_trace = int(np.argmin(np.abs(self.lz - gp.z_lo_mm)))
-            k_top, k_bot = k_trace - 1, k_trace + 1
+            k0, k1 = k_trace - 1, k_trace + 1
             d = gp.direction
             axis = 0 if d in ("+x", "-x") else 1
             step2 = 2 if d in ("+x", "+y") else -2
@@ -204,9 +215,22 @@ class FfdtdBoardSolver:
             w2 = gp.width_mm / 2
             pidx = np.where((perp >= pc - w2) & (perp <= pc + w2))[0]
             p0, p1 = int(pidx[0]), int(pidx[-1])
+            # flux weights for the exact Ampere identity: eps * dual-area
+            # per enclosed longitudinal-E edge, 0 on PEC edges, so
+            # I_sheet = circulation - jw * sum(w * E) (see yee3d_ports.cu)
+            if axis == 0:
+                me = mat[a_loop, p0:p1 + 1, k0:k1 + 1]
+                dpd = np.asarray(t.y.dual)[p0:p1 + 1]
+            else:
+                me = mat[p0:p1 + 1, a_loop, k0:k1 + 1]
+                dpd = np.asarray(t.x.dual)[p0:p1 + 1]
+            dzd = np.asarray(t.z.dual)[k0:k1 + 1]
+            eps_e = np.asarray(eps)[me]
+            flux_w = np.where(eps_e < 0, 0.0, eps_e) \
+                * dpd[:, None] * dzd[None, :]
             sign = 1.0 if d in ("+x", "+y") else -1.0
             port_cells.append((mi, mj, i, j, k_lo, k_hi, r_norm, dz_cells,
-                               axis, a_loop, p0, p1, k_top, k_bot, sign))
+                               flux_w, axis, a_loop, p0, p1, k0, k1, sign))
 
         mflat = np.ascontiguousarray(
             mat.transpose(2, 1, 0).ravel())        # x-fastest layout
@@ -240,13 +264,15 @@ class FfdtdBoardSolver:
         pctx = ctypes.c_void_p()
         assert lib.ff_ports_create(ctypes.byref(pctx), ctx, self.nrfreq,
                                    fps_p) == 0
-        for (mi, mj, fi, fj, k_lo, k_hi, r_norm, dz_cells, axis, a_loop,
-             p0, p1, k_top, k_bot, sign), gp in zip(port_cells, self.ports):
+        for (mi, mj, fi, fj, k_lo, k_hi, r_norm, dz_cells, flux_w, axis,
+             a_loop, p0, p1, k0, k1, sign), gp in zip(port_cells, self.ports):
             dz_arr, dz_p = _fp(dz_cells)
             keep.append(dz_arr)
+            fw_arr, fw_p = _fp(flux_w.ravel())
+            keep.append(fw_arr)
             assert lib.ff_ports_add(
                 pctx, mi, mj, fi, fj, k_lo, k_hi, ctypes.c_float(r_norm),
-                dz_p, axis, a_loop, p0, p1, k_top, k_bot,
+                dz_p, fw_p, axis, a_loop, p0, p1, k0, k1,
                 ctypes.c_float(sign), 1 if gp.number == excite else 0) == 0
         assert lib.ff_ports_alloc_acc(pctx) == 0
 
@@ -265,7 +291,10 @@ class FfdtdBoardSolver:
         v_im, v_im_p = _fp(np.zeros(n))
         i_re, i_re_p = _fp(np.zeros(n))
         i_im, i_im_p = _fp(np.zeros(n))
-        assert lib.ff_ports_get(pctx, v_re_p, v_im_p, i_re_p, i_im_p) == 0
+        x_re, x_re_p = _fp(np.zeros(n))
+        x_im, x_im_p = _fp(np.zeros(n))
+        assert lib.ff_ports_get(pctx, v_re_p, v_im_p, i_re_p, i_im_p,
+                                x_re_p, x_im_p) == 0
         lib.ff_ports_destroy(pctx)
         lib.ff_yee3d_destroy(ctx)
 
@@ -279,6 +308,13 @@ class FfdtdBoardSolver:
                 V = -V
             I = (i_re[q * self.nrfreq:(q + 1) * self.nrfreq]
                  + 1j * i_im[q * self.nrfreq:(q + 1) * self.nrfreq])
+            # Ampere-Maxwell: conduction current = loop - jw * D-flux over
+            # the non-conductor part of the loop area (the loop legs sit a
+            # cell away from the sheet and miss that displacement current)
+            X = (x_re[q * self.nrfreq:(q + 1) * self.nrfreq]
+                 + 1j * x_im[q * self.nrfreq:(q + 1) * self.nrfreq])
+            omega_step = 2 * np.pi * freq * dt_s
+            I = I - 1j * (omega_step / self.t.dt_norm) * X
             if gp.z_lo_mm > gp.z_hi_mm:
                 I = -I
             r = gp.r_ohm / ETA0
