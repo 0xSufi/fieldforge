@@ -47,7 +47,8 @@ class LiveView:
             self._buf.ctypes.data_as(
                 ctypes.POINTER(ctypes.c_ubyte)))
         assert rc == 0, rc
-        return self._buf
+        return self._buf.copy()   # caller-owned; the internal buffer
+                                  # is reused every frame
 
     def close(self):
         if self.ctx:
