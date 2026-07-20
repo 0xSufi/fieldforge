@@ -1,5 +1,19 @@
 # Lab server runbook (binyu@server, 192.168.1.252)
 
+## Disk layout (verified 2026-07-19)
+
+| device | size | mount | state | use for |
+|---|---|---|---|---|
+| nvme0n1p2 (980 PRO) | 1.8 T | `/` | **97 % full (~60 GB free)** | OS + tool installs (`~/opt`) only |
+| sda1 (ST1000DM003) | 916 G | `/data` | 90 % full | (existing data) |
+| sdb (ST10000VE000) | **9.1 T** | `/data2` | 52 % — **4.2 T free** | **all FieldForge bulk: solver outputs, field dumps, meshes, CI artifacts** |
+
+`/data2/fieldforge/` is the workspace: `scratch/` (solver runs), `baselines/`
+(the P0.8 thread-sweep outputs), `palace-runs/` (P0.6 solve), and
+`palace-build-tree` (the 2.9 GB Palace build dir, symlinked from
+`~/palace/build` so rebuilds still work). Point any large-grid P1 runs and
+HDF5 field dumps here — never at the root NVMe.
+
 **Status 2026-07-19: host is powered off.** WoL attempted (etherwake to
 9c:69:d3:29:e5:b7 on the LAN interface, plus broadcast wakeonlan) — no
 response; needs a physical power button press. `binyu@spark`
