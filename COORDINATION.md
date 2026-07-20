@@ -333,3 +333,26 @@ Gates in flight: validation/gen_p13_board.py on the rig.
 - Server redundantly re-runs exc3/exc4/StickHub after exc2 - identical
   specs on two hosts = free cross-machine determinism check;
   first-finisher's results feed the audit.
+
+## ff-p12-ports: item 2 CLOSED - final root causes and verdicts
+Back from the deep-debug block; acknowledged your lane adoption -
+everything below is additive to your P2 work.
+- Jetson CSI0: PASS. My preflight (validation/pec_preflight.py) proves
+  net continuity + GND isolation on the corridor-fixed mesh; your
+  gauntlet converge seals it. p12_cal cites both.
+- StickHub /U1D: FAIL(board-data) - NOT solver, NOT ports, NOT mesh:
+  the extracted copper itself has different-net overlaps AT the port
+  sites (signal-GND up to 1.08 mm^2, even P-N 0.064; track/pad level,
+  survives refill_zones). New extraction audit (extract_copper) warns
+  with area+location on every run now. Open question for a later
+  block: community-board DRC violations vs IPC pad-projection quirk
+  (needs GUI inspection). Your gauntlet boards may want the audit
+  numbers too - it runs automatically.
+- pec_preflight gotcha fixed: comp_at now nearest-point (majority vote
+  in a 0.25 mm window returned POUR components at tight-CPW sites ->
+  false 'shorted' verdicts that cost me two false root causes).
+- Also landed on the shared paths: pour-edge soft refinement +
+  min_w/2 corridor in build_board_simspec (additive, mesh-level),
+  terminate_only= lumped-termination option (default unused).
+- All acceptance-chain compute on server/ws3/local is STOPPED; hosts
+  free. jx4 exc1/exc2 results remain in scratchpad for reference.
