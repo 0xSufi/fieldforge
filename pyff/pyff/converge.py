@@ -36,46 +36,44 @@ def _dt_s(spec):
                                   spec.grid_z).dt_seconds
 
 
-def converge(case_fn, tol_lin=0.03, max_levels=4, band=(0.5e9, 3e9),
-             progress=print):
-    """case_fn(res_scale) -> CanonCase. Returns a result dict.
+def ladder(eval_level, n_levels, tol_lin=0.03, band=(0.5e9, 3e9),
+           escalate_max=None, escalate_if_below=None, progress=print):
+    """THE shared refinement-ladder core (single source of truth - the
+    gauntlet's inline copy of this logic bit twice: the dB/fixed-nsteps
+    bugs and a stale-collector re-read both hid inside it).
 
-    nsteps is PHYSICAL-TIME matched across levels (finer mesh -> finer
-    dt -> more steps): comparing an under-settled fine solve against a
-    settled coarse one measured fake 15-48 dB deltas in v0."""
+    eval_level(lvl) -> {"freq": array, "slin": column array, **meta};
+    meta keys are copied into the level record. Stops when the banded
+    max |delta| drops below tol_lin (bound = 2x last delta), optionally
+    gating the DEEPEST level behind escalate_if_below: slow tails
+    escalate, garbage does not.
+    """
     levels = []
     prev = None
-    dt0 = None
     t_start = time.time()
-    for lvl in range(max_levels):
-        scale = 1.5 ** lvl
+    for lvl in range(n_levels):
         t0 = time.time()
-        case = case_fn(res_scale=scale)
-        dts = _dt_s(case.spec)
-        if dt0 is None:
-            dt0 = dts
-        nsteps = int(case.nsteps * dt0 / dts + 0.5)
-        nx, ny, nz = (len(case.spec.grid_x), len(case.spec.grid_y),
-                      len(case.spec.grid_z))
-        freq, slin = s_column_lin(case.solver, case.excites, nsteps)
+        out = eval_level(lvl)
+        freq, slin = out.pop("freq"), out.pop("slin")
         wall = time.time() - t0
-        sel = (freq >= band[0]) & (freq <= band[1])
-        entry = {"level": lvl, "res_scale": round(scale, 3),
-                 "grid": [nx, ny, nz], "cells": nx * ny * nz,
-                 "nsteps": nsteps, "wall_s": round(wall, 1)}
+        sel = (np.asarray(freq) >= band[0]) & (np.asarray(freq) <= band[1])
+        entry = {"level": lvl, "wall_s": round(wall, 1), **out}
         if prev is not None:
             delta = float(np.max(np.abs(slin[sel] - prev[sel])))
             entry["delta_lin"] = round(delta, 5)
-            progress(f"  L{lvl}: {nx}x{ny}x{nz} "
-                     f"delta {delta:.4f} ({wall:.0f}s)")
+            progress(f"  L{lvl}: delta {delta:.4f} ({wall:.0f}s)")
         else:
-            progress(f"  L0: {nx}x{ny}x{nz} ({wall:.0f}s)")
+            progress(f"  L0 ({wall:.0f}s)")
         levels.append(entry)
         if prev is not None and entry["delta_lin"] < tol_lin:
             return {"converged": True, "levels": levels,
                     "bound_lin": round(2 * entry["delta_lin"], 5),
                     "tol_lin": tol_lin,
                     "total_wall_s": round(time.time() - t_start, 1)}
+        if (escalate_max is not None and lvl == escalate_max - 1
+                and prev is not None
+                and entry["delta_lin"] >= escalate_if_below):
+            break                       # deepest level is not worth it
         prev = slin
     return {"converged": False, "levels": levels,
             "bound_lin": None, "tol_lin": tol_lin,
@@ -84,3 +82,29 @@ def converge(case_fn, tol_lin=0.03, max_levels=4, band=(0.5e9, 3e9),
                           f"delta {levels[-1].get('delta_lin')} - "
                           "inspect the driving feature "
                           "(ff-view the finest level)"}
+
+
+def converge(case_fn, tol_lin=0.03, max_levels=4, band=(0.5e9, 3e9),
+             progress=print):
+    """case_fn(res_scale) -> CanonCase. Returns a result dict.
+
+    nsteps is PHYSICAL-TIME matched across levels (finer mesh -> finer
+    dt -> more steps): comparing an under-settled fine solve against a
+    settled coarse one measured fake 15-48 dB deltas in v0."""
+    dt0 = [None]
+
+    def eval_level(lvl):
+        case = case_fn(res_scale=1.5 ** lvl)
+        dts = _dt_s(case.spec)
+        if dt0[0] is None:
+            dt0[0] = dts
+        nsteps = int(case.nsteps * dt0[0] / dts + 0.5)
+        nx, ny, nz = (len(case.spec.grid_x), len(case.spec.grid_y),
+                      len(case.spec.grid_z))
+        freq, slin = s_column_lin(case.solver, case.excites, nsteps)
+        return {"freq": freq, "slin": slin,
+                "res_scale": round(1.5 ** lvl, 3), "grid": [nx, ny, nz],
+                "cells": nx * ny * nz, "nsteps": nsteps}
+
+    return ladder(eval_level, max_levels, tol_lin=tol_lin, band=band,
+                  progress=progress)

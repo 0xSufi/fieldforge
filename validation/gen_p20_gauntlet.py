@@ -132,38 +132,36 @@ def slin_column(ts_path):
 
 
 def run_entry(name, board, nets, fmax):
+    from pyff.converge import ladder
     t0 = time.time()
-    entry = {"board": board.name, "nets": nets, "levels": []}
     specs = extract_specs(name, board, nets, fmax)
-    prev = None
-    dt0 = None
-    for lvl, (p, cells, nports) in enumerate(specs):
+    dt0 = [None]
+
+    def eval_level(lvl):
+        p, cells, nports = specs[lvl]
         dts = _dt_s(p)
-        if dt0 is None:
-            dt0 = dts
-        nsteps = int(NSTEPS0 * dt0 / dts + 0.5)
+        if dt0[0] is None:
+            dt0[0] = dts
+        nsteps = int(NSTEPS0 * dt0[0] / dts + 0.5)
         ts = solve_on_rig(name, lvl, p, nsteps)
         f, slin = slin_column(ts)
-        sel = (f >= 0.5e9) & (f <= min(3e9, 0.9 * fmax))
-        rec = {"level": lvl, "cells": cells, "nsteps": nsteps}
-        if prev is not None:
-            delta = float(np.max(np.abs(slin[sel] - prev[sel])))
-            rec["delta_lin"] = round(delta, 5)
-        entry["levels"].append(rec)
-        if prev is not None and rec["delta_lin"] < TOL_LIN:
-            entry.update(status="converged",
-                         bound_lin=round(2 * rec["delta_lin"], 5),
-                         wall_s=round(time.time() - t0, 1))
-            return entry
-        if (lvl == ESCALATE_MAX - 1 and prev is not None
-                and rec["delta_lin"] >= ESCALATE_IF_BELOW):
-            break                       # deepest level is not worth it
-        prev = slin
-    entry.update(status="not_converged",
-                 diagnostic=f"last delta "
-                            f"{entry['levels'][-1].get('delta_lin')} "
-                            f"> {TOL_LIN} at L{len(LEVELS) - 1}",
-                 wall_s=round(time.time() - t0, 1))
+        return {"freq": f, "slin": slin, "cells": cells,
+                "nsteps": nsteps}
+
+    r = ladder(eval_level, len(specs), tol_lin=TOL_LIN,
+               band=(0.5e9, min(3e9, 0.9 * fmax)),
+               escalate_max=ESCALATE_MAX,
+               escalate_if_below=ESCALATE_IF_BELOW,
+               progress=lambda m: None)
+    entry = {"board": board.name, "nets": nets, "levels": r["levels"],
+             "wall_s": round(time.time() - t0, 1)}
+    if r["converged"]:
+        entry.update(status="converged", bound_lin=r["bound_lin"])
+    else:
+        entry.update(status="not_converged",
+                     diagnostic=f"last delta "
+                                f"{r['levels'][-1].get('delta_lin')} "
+                                f"> {TOL_LIN}")
     return entry
 
 
