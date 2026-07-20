@@ -514,6 +514,63 @@ static inline int slab_grid(const CpmlSlab& s, long long cross, int block) {
     return want > 65535 ? 65535 : (int)want;
 }
 
+// ---- split-phase stepping (P1.3 multi-GPU, additive ABI) -----------
+// Same physics as ff_yee3d_step but the H and E halves are separately
+// callable so a domain-decomposed driver can exchange halo planes
+// between them. ASYNC by design (no device sync) so two GPUs overlap;
+// call ff_yee3d_sync before reading fields.
+
+int ff_yee3d_step_h(ff3d_ctx* g) {
+    const int block = 256;
+    long long want = (g->n + block - 1) / block;
+    int grid = want > 1048576 ? 1048576 : (int)want;
+    long long cx = (long long)g->ny * g->nz;
+    long long cy = (long long)g->nx * g->nz;
+    long long cz = (long long)g->nx * g->ny;
+    update_h<<<grid, block>>>(*g);
+    if (g->has_cpml) {
+        if (g->cx_lo.d) cpml_x_h<<<slab_grid(g->cx_lo, cx, block), block>>>(*g, g->cx_lo);
+        if (g->cx_hi.d) cpml_x_h<<<slab_grid(g->cx_hi, cx, block), block>>>(*g, g->cx_hi);
+        if (g->cy_lo.d) cpml_y_h<<<slab_grid(g->cy_lo, cy, block), block>>>(*g, g->cy_lo);
+        if (g->cy_hi.d) cpml_y_h<<<slab_grid(g->cy_hi, cy, block), block>>>(*g, g->cy_hi);
+        if (g->cz_lo.d) cpml_z_h<<<slab_grid(g->cz_lo, cz, block), block>>>(*g, g->cz_lo);
+        if (g->cz_hi.d) cpml_z_h<<<slab_grid(g->cz_hi, cz, block), block>>>(*g, g->cz_hi);
+    }
+    return (int)cudaGetLastError();
+}
+
+int ff_yee3d_step_e(ff3d_ctx* g, int src_comp, int src_i, int src_j,
+                    int src_k, float src_val) {
+    const int block = 256;
+    long long want = (g->n + block - 1) / block;
+    int grid = want > 1048576 ? 1048576 : (int)want;
+    long long cx = (long long)g->ny * g->nz;
+    long long cy = (long long)g->nx * g->nz;
+    long long cz = (long long)g->nx * g->ny;
+    update_e<<<grid, block>>>(*g);
+    if (g->has_cpml) {
+        if (g->cx_lo.d) cpml_x_e<<<slab_grid(g->cx_lo, cx, block), block>>>(*g, g->cx_lo);
+        if (g->cx_hi.d) cpml_x_e<<<slab_grid(g->cx_hi, cx, block), block>>>(*g, g->cx_hi);
+        if (g->cy_lo.d) cpml_y_e<<<slab_grid(g->cy_lo, cy, block), block>>>(*g, g->cy_lo);
+        if (g->cy_hi.d) cpml_y_e<<<slab_grid(g->cy_hi, cy, block), block>>>(*g, g->cy_hi);
+        if (g->cz_lo.d) cpml_z_e<<<slab_grid(g->cz_lo, cz, block), block>>>(*g, g->cz_lo);
+        if (g->cz_hi.d) cpml_z_e<<<slab_grid(g->cz_hi, cz, block), block>>>(*g, g->cz_hi);
+    }
+    if (src_comp >= 0 && src_i >= 0) {
+        float* comps[6] = {g->ex, g->ey, g->ez, g->hx, g->hy, g->hz};
+        long long sidx = (long long)src_i + (long long)g->nx *
+                         ((long long)src_j + (long long)g->ny * src_k);
+        add_source_3d<<<1, 1>>>(comps[src_comp], sidx, src_val);
+    }
+    return (int)cudaGetLastError();
+}
+
+int ff_yee3d_sync(ff3d_ctx* g) {
+    (void)g;
+    FF_CHECK(cudaDeviceSynchronize());
+    return 0;
+}
+
 int ff_yee3d_step(ff3d_ctx* g, int nsteps, int src_comp, int src_i, int src_j,
                   int src_k, const float* src_wave) {
     const int block = 256;

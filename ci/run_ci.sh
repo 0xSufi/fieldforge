@@ -40,7 +40,7 @@ case "$TIER" in
     fi
     rsync -aq --exclude .git --exclude "*_work" --exclude core/build \
       "$(pwd)" "$HOST":~/
-    ssh "$HOST" "cd ~/fieldforge/core && cmake -B build -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build build -j >/dev/null && cd ~/fieldforge && ~/opt/ff-venv/bin/python -m pytest tests/test_cuda_1d.py tests/test_cuda_3d.py tests/test_cuda_cpml.py tests/test_cuda_march.py tests/test_cuda_debye.py tests/test_cuda_sibc.py tests/test_resonator_q.py tests/test_liveview.py tests/test_halo.py tests/test_ffdtd_driver.py -q && ~/opt/ff-venv/bin/python ci/perf_guard.py"
+    ssh "$HOST" "cd ~/fieldforge/core && cmake -B build -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build build -j >/dev/null && cd ~/fieldforge && ~/opt/ff-venv/bin/python -m pytest tests/test_cuda_1d.py tests/test_cuda_3d.py tests/test_cuda_cpml.py tests/test_cuda_march.py tests/test_cuda_debye.py tests/test_cuda_sibc.py tests/test_resonator_q.py tests/test_liveview.py tests/test_halo.py tests/test_dual_gpu.py tests/test_ffdtd_driver.py -q && ~/opt/ff-venv/bin/python ci/perf_guard.py"
     ;;
   all)    run_unit; run_kicad; run_solver; run_cuda; run_gpu_solver ;;
   server)

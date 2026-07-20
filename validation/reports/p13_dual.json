@@ -1,0 +1,18 @@
+{
+  "id": "p13_dual",
+  "title": "P1.3 dual-GPU z-split over NVLink",
+  "hardware": "2x NVIDIA GeForce RTX 3090 + NVLink (NV4, 52.8/51.2 GB/s P2P measured)",
+  "grid": "512^3",
+  "steps": 200,
+  "single_gcells_s": 9.68,
+  "dual_gcells_s": 17.92,
+  "scaling": 1.852,
+  "nvlink_traffic_mb": 1200.0,
+  "expected_ghost_mb": 1258.3,
+  "gates": {
+    "scaling_min": 1.7,
+    "pass": true,
+    "bitexact": "test_dual_gpu.py PASSED"
+  },
+  "all_pass": true
+}
