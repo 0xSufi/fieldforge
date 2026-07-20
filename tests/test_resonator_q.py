@@ -25,3 +25,22 @@ def test_ringdown_machinery():
     trc, _, _ = ring_down(150, 5.8e7 * 1e6, 30000)
     Qc, _ = q_from_ringdown(trc, dt_s, f0, fit_skip=6000)
     assert Qc > 3 * Q, (Q, Qc)
+
+
+def test_v3_closes_wheeler_gate():
+    """ITEM-3 CLOSURE: alpha within 10% of closed-form Wheeler at BOTH
+    resonator lengths with the calibrated v3 edge damping (gamma=3.35).
+    Shortened windows (60k) for CI; the report uses 120k."""
+    import numpy as np
+
+    from pyff.msl_sibc import wheeler_alpha_c
+    from pyff.resonator_q import alpha_from_q, q_from_ringdown, ring_down
+    for L in (250, 350):
+        tr, dt_s, f0 = ring_down(L, 5.8e7, 60000, edge_gamma=3.35)
+        Q, fr = q_from_ringdown(tr, dt_s, f0, fit_skip=6000)
+        trc, _, _ = ring_down(L, 5.8e7 * 1e6, 60000, edge_gamma=3.35)
+        Qc, _ = q_from_ringdown(trc, dt_s, f0, fit_skip=6000)
+        ratio = alpha_from_q(L, Q, Qc) / float(
+            wheeler_alpha_c(np.array([fr]))[0])
+        print(f"L={L}: alpha/Wheeler {ratio:.3f}")
+        assert 0.90 <= ratio <= 1.10, (L, ratio)

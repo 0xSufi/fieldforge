@@ -359,6 +359,43 @@ int ff_sibc_hybrid_run_probe(void* pin_ctx, void* damp_ctx, void* yee_ctx,
     return 0;
 }
 
+// Hybrid runner with optional v3 edge ctx (NULL = v2-only, identical
+// to ff_sibc_hybrid_run_probe).
+int ff_sibc_hybrid3_run_probe(void* pin_ctx, void* damp_ctx,
+                              void* edge_ctx, void* yee_ctx, int nsteps,
+                              int src_comp, int si, int sj, int sk,
+                              const float* src_wave, int probe_comp,
+                              int pi, int pj, int pk, float* probe_out) {
+    extern int ff_yee3d_step(void*, int, int, int, int, int, const float*);
+    extern int ff_sibc3_apply(void*);
+    float* f[6];
+    if (ff_yee3d_get_fields(yee_ctx, &f[0], &f[1], &f[2], &f[3], &f[4],
+                            &f[5]))
+        return -1;
+    int nx, ny, nz;
+    float dt;
+    ff_yee3d_get_meta(yee_ctx, &nx, &ny, &nz, &dt);
+    long long pidx = (long long)pi + (long long)nx *
+                     ((long long)pj + (long long)ny * pk);
+    for (int t = 0; t < nsteps; ++t) {
+        int rc = ff_yee3d_step(yee_ctx, 1, src_comp, si, sj, sk,
+                               src_wave ? src_wave + t : nullptr);
+        if (rc) return rc;
+        rc = ff_sibc2_apply(damp_ctx);
+        if (rc) return rc;
+        if (edge_ctx) {
+            rc = ff_sibc3_apply(edge_ctx);
+            if (rc) return rc;
+        }
+        rc = ff_sibc_apply(pin_ctx);
+        if (rc) return rc;
+        FF_CHECK(cudaMemcpy(probe_out + t, f[probe_comp] + pidx,
+                            sizeof(float), cudaMemcpyDeviceToHost));
+    }
+    FF_CHECK(cudaDeviceSynchronize());
+    return 0;
+}
+
 void ff_sibc2_destroy(void* ctx) {
     Sibc2Ctx* s = (Sibc2Ctx*)ctx;
     if (!s) return;
@@ -368,6 +405,112 @@ void ff_sibc2_destroy(void* ctx) {
     cudaFree(s->psi);
     cudaFree(s->dA);
     cudaFree(s->dB);
+    std::free(s);
+}
+
+}  // extern "C"
+
+// ---- v3: edge-column damping ----------------------------------------
+// The resonator-Q instrument showed v2 (face-split) reads ~0.75x
+// Wheeler: z-normal faces are damped but the strip's SIDE EDGES -
+// where crowding concentrates the current - are not. v3 damps Hz at
+// the edge-adjacent columns (both z sides of the sheet plane) with the
+// same sqrt(f) recursive convolution, scaled by one edge-strength
+// gamma (physically ~ effective edge surface / cell). gamma is
+// CALIBRATED against the resonator; the falsifiable check is that a
+// single gamma must close BOTH resonator lengths (frequency-flat).
+
+extern "C" {
+
+namespace {
+
+struct Sibc3Ctx {
+    float* hz;
+    long long plane;
+    long long* cells;         // Hz cell indices at the sheet plane
+    float* cyl;               // per-cell gamma * dt/dy_local
+    int ncells, np;
+    float zs0;
+    float *dA, *dB;
+    float* psi;               // 2 zsides x np x ncells
+};
+
+}  // namespace
+
+__global__ void sibc3_apply_k(float* hz, long long plane,
+                              const long long* cells, const float* cyl,
+                              int ncells, int np, float zs0,
+                              const float* A, const float* B, float* psi) {
+    int t = blockIdx.x * blockDim.x + threadIdx.x;
+    if (t >= ncells) return;
+    const long long c = cells[t];       // Hz at (edge col, ks)
+    const long long cb = c - plane;     // Hz at (edge col, ks-1)
+    const float ha = hz[c], hb = hz[cb];
+    float sa = 0.f, sb = 0.f;
+    for (int q = 0; q < np; ++q) {
+        float* pa = psi + ((long long)q * 2) * ncells + t;
+        float* pb = psi + ((long long)q * 2 + 1) * ncells + t;
+        sa += *pa;
+        sb += *pb;
+        *pa = A[q] * *pa + B[q] * ha;
+        *pb = A[q] * *pb + B[q] * hb;
+    }
+    hz[c] -= cyl[t] * (zs0 * ha - sa);
+    hz[cb] -= cyl[t] * (zs0 * hb - sb);
+}
+
+int ff_sibc3_create(void** out, void* yee_ctx, const long long* cells,
+                    const float* cyl, int ncells, float zs0,
+                    const float* A, const float* B, int npoles) {
+    if (!out || !yee_ctx || !cells || ncells < 1 || npoles < 1 ||
+        npoles > 12)
+        return -1;
+    Sibc3Ctx* s = (Sibc3Ctx*)std::calloc(1, sizeof(Sibc3Ctx));
+    float *ex, *ey, *ez, *hx, *hy;
+    int nx, ny, nz;
+    float dt;
+    if (ff_yee3d_get_fields(yee_ctx, &ex, &ey, &ez, &hx, &hy, &s->hz) ||
+        ff_yee3d_get_meta(yee_ctx, &nx, &ny, &nz, &dt)) {
+        std::free(s);
+        return -2;
+    }
+    s->plane = (long long)nx * ny;
+    s->ncells = ncells;
+    s->np = npoles;
+    s->zs0 = zs0;
+    FF_CHECK(cudaMalloc(&s->cells, (size_t)ncells * 8));
+    FF_CHECK(cudaMalloc(&s->cyl, (size_t)ncells * 4));
+    cudaMemcpy(s->cells, cells, (size_t)ncells * 8,
+               cudaMemcpyHostToDevice);
+    cudaMemcpy(s->cyl, cyl, (size_t)ncells * 4, cudaMemcpyHostToDevice);
+    FF_CHECK(cudaMalloc(&s->dA, npoles * 4));
+    FF_CHECK(cudaMalloc(&s->dB, npoles * 4));
+    cudaMemcpy(s->dA, A, npoles * 4, cudaMemcpyHostToDevice);
+    cudaMemcpy(s->dB, B, npoles * 4, cudaMemcpyHostToDevice);
+    size_t pb = (size_t)2 * npoles * ncells * 4;
+    FF_CHECK(cudaMalloc(&s->psi, pb));
+    cudaMemset(s->psi, 0, pb);
+    *out = s;
+    return 0;
+}
+
+int ff_sibc3_apply(void* ctx) {
+    Sibc3Ctx* s = (Sibc3Ctx*)ctx;
+    int grid = (s->ncells + 255) / 256;
+    sibc3_apply_k<<<grid, 256>>>(s->hz, s->plane, s->cells, s->cyl,
+                                 s->ncells, s->np, s->zs0, s->dA, s->dB,
+                                 s->psi);
+    return (int)cudaGetLastError();
+}
+
+void ff_sibc3_destroy(void* ctx) {
+    Sibc3Ctx* s = (Sibc3Ctx*)ctx;
+    if (!s) return;
+    cudaFree(s->cells);
+    cudaFree(s->cyl);
+    cudaFree(s->dA);
+    cudaFree(s->dB);
+    cudaFree(s->psi);
     std::free(s);
 }
 

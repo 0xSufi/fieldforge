@@ -32,7 +32,8 @@ EPS_R = 4.3
 SIGMA = 5.8e7
 
 
-def ring_down(l_res_cells, sigma, nsteps, ctypes_lib=None):
+def ring_down(l_res_cells, sigma, nsteps, ctypes_lib=None,
+              edge_gamma=None):
     """Run the sealed-box resonator; returns (probe_trace, dt_seconds,
     f0_est_hz)."""
     import ctypes
@@ -57,6 +58,13 @@ def ring_down(l_res_cells, sigma, nsteps, ctypes_lib=None):
     pin = SibcGPU(sim, tab, fit_sibc(SIGMA * 1e12, 5e8, 3e10, SCALE, 8),
                   mask)
     damp = Sibc2GPU(sim, tab, fit_sibc(sigma, 5e8, 3e10, SCALE, 8), mask)
+    edge = None
+    if edge_gamma is not None:
+        from .ffdtd_sibc import Sibc3GPU
+        strip_only = np.zeros_like(mask)
+        strip_only[x0:x1, y0:y1, K_STRIP] = True
+        edge = Sibc3GPU(sim, tab, fit_sibc(sigma, 5e8, 3e10, SCALE, 8),
+                        strip_only, gamma=edge_gamma)
 
     # eps_eff estimate for the excitation center frequency
     from .analytic import microstrip_eps_eff
@@ -75,14 +83,17 @@ def ring_down(l_res_cells, sigma, nsteps, ctypes_lib=None):
                    * np.sin(2 * np.pi * fn * tt[:n_src] * dt))
 
     out = np.zeros(nsteps, dtype=np.float32)
-    rc = lib.ff_sibc_hybrid_run_probe(
-        pin.ctx, damp.ctx, sim.ctx, nsteps, FF3D.EZ,
-        x0 + l_res_cells // 4, yc, K_GND + 3, _fp(src),
+    lib.ff_sibc_hybrid3_run_probe.restype = __import__("ctypes").c_int
+    rc = lib.ff_sibc_hybrid3_run_probe(
+        pin.ctx, damp.ctx, edge.ctx if edge else None, sim.ctx, nsteps,
+        FF3D.EZ, x0 + l_res_cells // 4, yc, K_GND + 3, _fp(src),
         FF3D.EZ, x0 + l_res_cells // 3, yc, K_GND + 3, _fp(out))
     assert rc == 0, rc
     sim.close()
     pin.close()
     damp.close()
+    if edge:
+        edge.close()
     dt_s = dt * SCALE / C0
     return out, dt_s, f0
 

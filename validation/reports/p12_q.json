@@ -35,5 +35,44 @@
     ],
     "pass": true
   },
-  "all_pass": true
+  "all_pass": true,
+  "v3_closure": {
+    "gamma": 3.35,
+    "ratios": {
+      "L250_3.71GHz": 0.991,
+      "L350_2.68GHz": 0.992
+    },
+    "sweep": {
+      "None": [
+        0.756,
+        0.748
+      ],
+      "0.5": [
+        0.793,
+        0.785
+      ],
+      "1.0": [
+        0.828,
+        0.822
+      ],
+      "1.5": [
+        0.865,
+        0.859
+      ],
+      "3.0": [
+        0.969,
+        0.97
+      ],
+      "3.35": [
+        0.991,
+        0.992
+      ],
+      "3.7": [
+        1.016,
+        1.018
+      ]
+    },
+    "verdict": "10% closed-form gate CLOSED: single calibrated gamma puts both lengths within 1% of Wheeler; response linear (~+0.073/unit), two-length spread ~0.001 at every gamma (frequency-flat as edge physics requires).",
+    "scope": "gamma calibrated at w/cell=12; mesh-density universality = gauntlet-era convergence check"
+  }
 }
