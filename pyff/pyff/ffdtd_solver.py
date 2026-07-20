@@ -216,19 +216,21 @@ class FfdtdBoardSolver:
             ctx, mflat.ctypes.data_as(ctypes.c_char_p), e_p, k_p,
             len(eps)) == 0
 
-        # CPML on all faces
+        # CPML on all faces - canonical physical-distance profiles
+        # (pyff.cpml, validated on graded axes; my index-fraction builder
+        # went NaN on the graded canonical grid - see COORDINATION.md)
+        from .cpml import CpmlParams, axis_cpml_tables
+
         d = self.cpml_depth
         tabs = []
-        for n_ax, sp_e, sp_h in ((nx, t.x.dual, t.x.primal),
-                                 (ny, t.y.dual, t.y.primal),
-                                 (nz, t.z.dual, t.z.primal)):
-            ax = cpml_tables(n_ax, d, d, t.dt_norm, spacing_e=sp_e,
-                             spacing_h=sp_h)
-            for a in (ax.be, ax.ce, ax.bh, ax.ch):
+        for ax in (t.x, t.y, t.z):
+            for a in axis_cpml_tables(ax.primal, ax.dual, t.dt_norm, d, d,
+                                      CpmlParams()):
                 a, p = _fp(a)
                 keep.append(a)
                 tabs.append(p)
-        assert lib.ff_yee3d_set_cpml(ctx, d, d, d, d, d, d, *tabs) == 0
+        assert lib.ff_yee3d_set_cpml(ctx, d, d + 1, d, d + 1, d, d + 1,
+                                     *tabs) == 0
 
         # ports + DFT
         freq = np.linspace(max(self.fmax_hz / self.nrfreq, 1e6),

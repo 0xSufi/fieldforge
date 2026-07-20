@@ -61,10 +61,10 @@ class TestGpuPorts:
         freq, s = s_matrix(results)
         return solver, results, freq, s
 
-    @pytest.mark.xfail(reason="P1.2 open issue: solver-config V/I ratio "
-                       "~3x below mode impedance (loop verified exact vs "
-                       "NumPy on snapshot fields; see COORDINATION.md "
-                       "FINDINGS ff-p12-ports)", strict=False)
+    @pytest.mark.xfail(reason="P1.2: mid-line-fed topology launches a common mode "
+                       "in open domains (root-caused); end-fed works: "
+                       "S11 -21 dB, Z0 +6.2% (loop displacement sliver). "
+                       "Gate closes via corrected loop or multiline TRL", strict=False)
     def test_passive_port_incident_is_small(self, two_port):
         _, results, freq, _ = two_port
         band = (freq >= 1e9) & (freq <= 3e9)

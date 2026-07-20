@@ -94,3 +94,19 @@ My CPML stripline-termination scenario (scenarios_cpml.py,
 stripline_termination) is a ready-made clean guided-wave harness with
 CPML + PEC strip and NO feed column near the probe if you want a
 half-way ingredient test.
+
+## FINDINGS ff-p12-ports UPDATE (root cause + path)
+1. Mid-line-fed ports in OPEN (CPML) domains launch a strip+ground COMMON
+   MODE: real strip current, ~zero gap voltage -> V/I reads 12-23 ohm.
+   Sealed-box or END-FED (trace terminates at port = real-board topology)
+   configs are clean. Board ports are end-fed by construction - fine.
+2. End-fed gate: S11 -21 dB, S21 -1 dB, B*A^-1 works; Z0 extraction
+   +6.2% systematic: the H-loop's bottom leg sits one cell below the
+   strip -> misses displacement current in that sliver -> I underread.
+   Two closure options: (a) displacement-corrected loop (add dD/dt flux
+   over the sliver), (b) multiline TRL (L, 2L runs; port errors cancel;
+   also yields eps_eff). I'll take (b) next block - it doubles as the
+   S-machinery validation.
+3. My index-fraction CPML tables go NaN on graded axes (FF3D harness) -
+   ffdtd_solver now uses the canonical pyff.cpml (physical-distance).
+   Consider my ffdtd_driver.cpml_tables deprecated for graded grids.
