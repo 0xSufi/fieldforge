@@ -1,0 +1,44 @@
+{
+ "id": "p12-ports",
+ "title": "P1.2 GPU wave-sampling ports + on-the-fly DFT",
+ "gate": "microstrip+stripline Z0 within 2% of analytic; lossless power sums 0.97-1.03; GPU-vs-openEMS median |dS21| < 0.5 dB on byte-identical mesh lines (1-3 GHz)",
+ "topology": "end-fed columns (trace terminates at port); exact discrete Ampere loop, dual-spacing legs; S = B A^-1 from N single-excitation runs",
+ "nodes": {
+  "Quadro P5000, 16384 MiB / workstation": {
+   "microstrip": {
+    "z0_gpu": 51.14492929300358,
+    "z0_ref_hammerstad_jensen": 51.14207733854824,
+    "power_sum_median": 1.0018879954160622,
+    "cells": 109368,
+    "nsteps": 40000,
+    "z0_err_pct": 0.005576532287607988,
+    "pass_2pct": true,
+    "pass_power": true
+   },
+   "stripline": {
+    "z0_gpu": 47.05939518999819,
+    "z0_ref_wheeler_thick": 47.708328591192945,
+    "w_over_b": 0.502092050209205,
+    "t_over_b": 0.0041841004184100415,
+    "power_sum_median": 1.00009255743834,
+    "nsteps": 218509,
+    "z0_err_pct": -1.3602098844321027,
+    "pass_2pct": true,
+    "pass_power": true
+   },
+   "gpu_vs_openems": {
+    "median_abs_ds21_db": 0.008823779305356258,
+    "p95_abs_ds21_db": 0.02035753187260645,
+    "pass_halfdb": true,
+    "openems_s21_db_band_median": 0.003119827306428252,
+    "gpu_s21_db_band_median": 0.0011512684566110094,
+    "threads": 6,
+    "timesteps": [
+     null,
+     null
+    ]
+   },
+   "generated_utc": "2026-07-20T05:02:45+00:00"
+  }
+ }
+}
