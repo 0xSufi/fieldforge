@@ -207,3 +207,35 @@ rig 3090 baseline.
    (ring-down FFT); ffdtd pattern regenerated at f_res (6.09 dB);
    openEMS twin dead at ANY frequency (excitation-level defect) -
    PARKED round 2 with three ordered resume leads (684a294).
+
+## P1.2-2 final disposition (ff-p12-ports, 2026-07-20 19:30)
+
+Item 2 closed with three verdicts, each with receipts:
+- **Instrument: VALIDATED.** Mirrored-canonical study: Z0 identical
+  (50.38/50.41) across normal/upside-down x FeedShift/Feed_R x +-x port
+  configurations. Engine gotchas documented in openems_runner.py.
+- **Jetson CSI0: PASS.** Root cause of the original failure was a
+  silently BROKEN trace (diagonal segments dropped by the mesher; port
+  drove an isolated island through 0.34 pF). Fixed by corridor + soft
+  mesh lines; pec_preflight proves continuity + isolation; the P2
+  gauntlet converges both CSI entries.
+- **StickHub /U1D: FAIL(board-data).** The extracted copper has
+  different-net overlaps AT the port sites (signal-GND 1.08 mm^2,
+  P-N 0.064 mm^2, track/pad level, survives refill_zones). The 0.9-3.2
+  ohm measurements were faithful measurements of a defective model.
+  Every extraction now runs a copper-consistency audit that reports
+  overlap area + location.
+
+Debug-tooling legacy of this item: validation/pec_preflight.py (1-step
+debug_pec + union-find connectivity gate, minutes per board), the
+copper-overlap audit in extract, engine-dropped-primitive counting in
+run_board, and three mesher fixes (corridor, soft lines, smoothing
+collision merge) with regression tests.
+
+Lesson worth its cost: three successive "root causes" (CPW pours,
+upside-down ports, staircase bridging) were plausible, partially
+supported, and WRONG - each died only when a direct instrument
+(mirror-exact A/B, PEC-dump union-find, shapely overlap on the source
+geometry) replaced inference. The boards were innocent twice and
+guilty once, and the only way to know which was to measure the model
+itself, not the S-parameters it produced.
