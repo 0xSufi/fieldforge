@@ -57,7 +57,12 @@ def _poly_to_surface(gmsh, poly, z_mm: float, lc: float) -> int:
 
 def emit(geometry: BoardGeometry, ports: Sequence[BoardPort], out_dir: Path,
          name: str = "board", fmax_hz: float = 20e9,
-         air_factor: float = 3.0, mesh_scale: float = 1.0) -> PalaceEmitResult:
+         air_factor: float = 3.0, mesh_scale: float = 1.0,
+         absorbing: bool = False) -> PalaceEmitResult:
+    """absorbing=False (default) closes the outer boundary as a PEC shield:
+    Palace's first-order ABC a few mm from the board is strongly reflective
+    for wavelengths >> the margin (everything below ~10 GHz here), whereas a
+    shielded box only adds narrow, identifiable cavity resonances."""
     """Build the Gmsh model + Palace config for `geometry`."""
     import gmsh
 
@@ -114,8 +119,12 @@ def emit(geometry: BoardGeometry, ports: Sequence[BoardPort], out_dir: Path,
             s = _poly_to_surface(gmsh, poly, z_sheet, lc_metal)
             copper_surfaces.append(s)
 
-    # --- port surfaces: vertical rectangles trace->reference at port site
+    # --- port surfaces: vertical rectangles trace->reference at port site.
+    # Tags recorded here are PRE-fragment; they are re-matched by centroid
+    # after fragmentation (fragment renumbers everything - referencing the
+    # old tags silently attaches the port BC to arbitrary surfaces).
     port_surfaces = {}
+    port_centroid_expect = {}
     for p in ports:
         z_a = geometry.stackup.copper_sheet_z_nm(p.layer) / NM
         z_b = geometry.stackup.copper_sheet_z_nm(p.ref_layer) / NM
@@ -132,6 +141,9 @@ def emit(geometry: BoardGeometry, ports: Sequence[BoardPort], out_dir: Path,
                  occ.addLine(c2, d), occ.addLine(d, a)]
         s = occ.addPlaneSurface([occ.addCurveLoop(lines)])
         port_surfaces[p.number] = s
+        port_centroid_expect[p.number] = (
+            (pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2,
+            (z_a + z_b) / 2)
 
     # make everything conformal
     vol_dimtags = gmsh.model.occ.getEntities(3)
@@ -169,20 +181,45 @@ def emit(geometry: BoardGeometry, ports: Sequence[BoardPort], out_dir: Path,
     gmsh.model.setPhysicalName(3, air_pg, "air")
     idx += 1
 
-    # copper sheets: find surfaces coincident with sheet z planes (post-
-    # fragment tags differ; match by centroid)
-    sheet_zs = {geometry.stackup.copper_sheet_z_nm(c.layer_name) / NM
-                for c in geometry.copper}
-    port_centroids = {}
-    for n, s in port_surfaces.items():
-        port_centroids[n] = gmsh.model.occ.getCenterOfMass(2, s) if (2, s) in \
-            gmsh.model.getEntities(2) else None
+    # re-match port surfaces post-fragment by centroid
+    for n, expect in port_centroid_expect.items():
+        best, best_d = None, 1e9
+        for dim, tag in gmsh.model.getEntities(2):
+            cx, cy, cz = gmsh.model.occ.getCenterOfMass(dim, tag)
+            d2 = ((cx - expect[0]) ** 2 + (cy - expect[1]) ** 2
+                  + (cz - expect[2]) ** 2)
+            if d2 < best_d:
+                best, best_d = tag, d2
+        if best is None or best_d > 1e-6:
+            raise RuntimeError(
+                f"port {n}: no surface at expected centroid {expect} "
+                f"(closest off by {best_d ** 0.5:.3g} mm)")
+        port_surfaces[n] = best
+
+    # copper sheets: match surfaces whose centroid sits at a sheet z AND
+    # inside that layer's copper polygon. A bare z + bbox test also captures
+    # the dielectric-air interface pieces OUTSIDE the copper footprint (the
+    # fragment splits that face along the sheet edges), which metallized the
+    # whole substrate top on the first bring-up (parallel-plate, not a line).
+    from shapely.geometry import Point
+    from shapely.geometry import Polygon as ShpPolygon
+
+    sheet_polys: dict[float, list] = {}
+    for c in geometry.copper:
+        z = geometry.stackup.copper_sheet_z_nm(c.layer_name) / NM
+        for poly in c.polygons:
+            sheet_polys.setdefault(z, []).append(ShpPolygon(
+                [(v[0] / NM, v[1] / NM) for v in poly.outline],
+                [[(v[0] / NM, v[1] / NM) for v in h] for h in poly.holes]))
+
     sibc_tags = []
     for dim, tag in gmsh.model.getEntities(2):
         cx, cy, cz = gmsh.model.occ.getCenterOfMass(dim, tag)
-        if any(abs(cz - z) < 1e-6 for z in sheet_zs) and \
-                x0 - 1e-6 <= cx <= x1 + 1e-6 and y0 - 1e-6 <= cy <= y1 + 1e-6:
-            sibc_tags.append(tag)
+        for z, polys in sheet_polys.items():
+            if abs(cz - z) < 1e-6 and any(
+                    p.buffer(1e-6).contains(Point(cx, cy)) for p in polys):
+                sibc_tags.append(tag)
+                break
     sibc_pg = gmsh.model.addPhysicalGroup(2, sibc_tags, idx)
     gmsh.model.setPhysicalName(2, sibc_pg, "copper_sibc")
     idx += 1
@@ -211,7 +248,10 @@ def emit(geometry: BoardGeometry, ports: Sequence[BoardPort], out_dir: Path,
     gmsh.model.mesh.generate(3)
 
     msh = out_dir / f"{name}.msh"
-    gmsh.option.setNumber("Mesh.MshFileVersion", 4.1)
+    # MFEM's Gmsh reader rejects 4.1 files with per-entity node blocks
+    # ("vertices indices are not unique"); dedupe and write MSH 2.2
+    gmsh.model.mesh.removeDuplicateNodes()
+    gmsh.option.setNumber("Mesh.MshFileVersion", 2.2)
     gmsh.write(str(msh))
 
     ntet = len(gmsh.model.mesh.getElements(3)[1][0]) if gmsh.model.mesh.getElements(3)[1] else 0
@@ -244,7 +284,8 @@ def emit(geometry: BoardGeometry, ports: Sequence[BoardPort], out_dir: Path,
                 "Conductivity": 5.8e7,
                 "Thickness": 35e-6,
             }],
-            "Absorbing": {"Attributes": [absorb_pg], "Order": 1},
+            **({"Absorbing": {"Attributes": [absorb_pg], "Order": 1}}
+               if absorbing else {}),  # else: outer boundary defaults to PEC
             "LumpedPort": [
                 {"Index": n, "Attributes": [ptag], "R": 50.0,
                  "Excitation": True if n == 1 else False,

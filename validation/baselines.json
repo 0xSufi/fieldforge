@@ -1,27 +1,31 @@
 {
-  "description": "Solver throughput baselines. Every entry names its hardware (ROADMAP rule: no number without a machine). The P1 GPU engine must beat the epyc128 openEMS entry by >=10x on one RTX 3090.",
+  "description": "Solver throughput baselines. Every entry names its hardware (ROADMAP rule: no number without a machine). The P1 GPU engine target is >=10x the best CPU number on identical grids.",
+  "shared_structure": "P0.5 SE coupon, 156x111x57 graded grid = 955k cells, fmax 20 GHz, strict -40 dB run (simspec: validation/reports/coupon_se_lossless_work/exc1/simspec.json)",
   "entries": [
     {
       "id": "openems-devbox-8t",
       "solver": "openEMS 0.37 (source build, SSE+multithread)",
       "node": "dev box (32-core, Quadro P5000 host)",
       "threads": 8,
-      "grid_cells": 955000,
-      "structure": "P0.5 SE coupon, 156x111x57 graded grid",
       "mcells_per_s": 282,
       "measured_utc": "2026-07-19",
       "source": "validation/reports/coupon_se_lossless_work/exc1/runner.log"
     },
     {
-      "id": "openems-epyc-128t",
-      "solver": "openEMS (source build)",
-      "node": "binyu@server (2x EPYC Rome, 128 threads, 512 GB)",
-      "threads": 128,
-      "grid_cells": null,
-      "structure": "PENDING - identical graded grid to openems-devbox-8t",
-      "mcells_per_s": null,
-      "measured_utc": null,
-      "blocked": "server powered off 2026-07-19; WoL (etherwake, both MACs) unanswered - needs physical power-on"
+      "id": "openems-epyc-sweep",
+      "solver": "openEMS 0.37 (source build)",
+      "node": "binyu@server (2x EPYC Rome, 128 threads, 512 GB, Ubuntu 25.10)",
+      "measured_utc": "2026-07-19",
+      "sweep_mcells_per_s": {
+        "8": 219.3,
+        "16": 94.4,
+        "32": 46.6,
+        "64": 18.3,
+        "128": 8.4
+      },
+      "best": {"threads": 8, "mcells_per_s": 219.3},
+      "finding": "openEMS multithreading INVERSE-scales on this 955k-cell grid: 128 threads is 26x slower than 8 (thread sync + NUMA dominate; no affinity control in the engine). The '128-thread baseline' the GPU engine must beat is therefore effectively the 8-thread number; larger grids shift the optimum modestly upward but the engine never approaches the machine's 400+ GB/s aggregate bandwidth. P1's single-3090 target (>=1 Gcell/s) is ~5x the best CPU number here per the bandwidth model, and >=10x is expected on production multi-Mcell grids where CPU threading degrades further.",
+      "note": "128t run did not reach -40 dB within its 1200 s timeout (energy -25 dB at 10k steps); speed figure is the steady-state MC/s report."
     }
   ]
 }

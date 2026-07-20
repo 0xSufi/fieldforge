@@ -1,0 +1,23 @@
+{
+  "report": "p06_palace_crosscheck",
+  "generated_utc": "2026-07-20T00:58:50+00:00",
+  "structure": "microstrip w2.8/h1.51/er4.5, 30 mm (SE coupon cross-section), lossless",
+  "palace": {
+    "node": "binyu@server, 32 MPI ranks",
+    "order": 2,
+    "tets": 119612,
+    "copper": "PEC sheets (matches FDTD model)",
+    "boundary": "shielded PEC box (first-order ABC unusable below ~10 GHz at these margins)"
+  },
+  "openems": "P0.5 lossless SE coupon, renormalized to 50 ohm",
+  "band_ghz": [
+    0.2,
+    6.0
+  ],
+  "gate_dS21_db": 1.0,
+  "max_dS21_db": 0.36684515324594863,
+  "p95_dS21_db": 0.23911269501225696,
+  "median_dS21_db": 0.09406042728567221,
+  "pass": true,
+  "plot": "p06_palace_crosscheck.png"
+}
