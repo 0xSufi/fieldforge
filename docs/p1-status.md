@@ -45,3 +45,25 @@ staggered invariant); PEC-cell controls are structurally different from
 sheet controls - match the control's structure; time-gate probes;
 band-thirds means beat correlation for trend gates; least-squares
 polish diverges on near-singular pole bases - equal weights win.
+
+# P1.2 status — ff-p12-ports lane (2026-07-20 01:30)
+
+| Item | Result |
+|---|---|
+| Honest CPU baseline (#1) | DONE. openEMS 53M-cell coupon thread sweep on the 128t EPYC: best 670 MC/s @48t (128t collapses to 295). `baselines.json` openems-epyc-53M-sweep |
+| Port calibration on boards (#2) | StickHub /U1D: honest FAIL, documented — CPW-environment traces (pour-adjacent) cannot be measured by in-line vertical-reference ports (pour return current threads the I-probe; Z0 reads 0.9-3.2 ohm). Jetson CSI0 chain in flight |
+| GPU ports + DFT (#4) | DONE 196b5f4/67d538f. Three stacked instrument defects found+fixed: (a) -x/-y feed columns sat one cell past the trace end = ~0.2 pF series contact gap -> terminations were opens; (b) H-loop legs used primal spacings + non-telescoping ranges -> rewritten as the EXACT discrete Ampere circulation (machine-checked 7e-15 vs stencil); (c) displacement term now eps*dA_dual-weighted, 0 on PEC. Gates: microstrip Z0 +0.01% vs H-J, stripline +(-1.36%) vs Wheeler-thick, power sums 1.000, S11 -28 dB, GPU-vs-openEMS on byte-identical mesh lines median dS21 0.009 dB (gate 0.5). `p12_ports.*` |
+| Dielectric loss (#5, kappa half) | DONE. tan(d) -> constant sigma at f0=fmax/2 (openEMS convention), kappa = w0_norm*tand*dt/2. Two-length attenuation gate passes vs constant-sigma reference at measured eps_eff (within 15%). SIBC half is ff-p12-main's lane (v2 face-split pending) |
+| Full-physics perf (#6) | DONE 602a587. 3090: 9986 MC/s on 114.1M graded cells with CPML10 x6 + materials + 2 ports + 401-freq DFT = 103.7% of bare naive (features cost < noise), 14.9x the 670 MC/s baseline (gates >=60% / >=10x). P5000 canary: 2037 = 77.9% of bare. Marginal-cost timing (T240-T40)/200. `p12_fullphys.json` |
+| Reports + CI (#7) | p12_ports + p12_fullphys generated+committed; gpu-solver CI tier (tests/test_cuda_ports.py, 8 gates); perf_guard FF_PERF_FULL=1 opt-in fullphys guard |
+
+Lessons this block: FDTD connectivity is through EDGES, not nodes — a
+column at cell i only bonds to copper if cell i itself is painted (cells
+span [line[i], line[i+1]], so -axis ports need a one-cell shift); the
+discrete Ampere circulation must telescope the E-update over an exact
+edge rectangle with DUAL leg weights or graded grids bias I by 10%+;
+b2/a1-phase eps_eff includes port-transition delay — only two-length
+differences are trustworthy; a node-based Laplace of the same grid is a
+5-second instrument for separating port errors from grid convergence
+(and its conductor model differs from Yee's edge skeleton by a half
+cell, so treat it as trend, not truth).
