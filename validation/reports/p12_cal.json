@@ -35,9 +35,21 @@
     "port 4: measured Z0 2.2 ohm implausible (shorted by a crossed plane, or probe box off the trace)"
    ],
    "receipts": "validation/reports/p12_cal_stickhub_u1d",
-   "source_generated_utc": "2026-07-20T03:35:08+00:00"
+   "source_generated_utc": "2026-07-20T03:35:08+00:00",
+   "final_disposition": "FAIL(board-data): the extraction copper-consistency audit finds up to 1.08 mm^2 of different-net copper overlap AT the /U1D port sites (signal-GND on both layers, even P-N 0.064 mm^2; track/pad level, unchanged by refill_zones). Overlapping copper fuses in any meshed model - the 0.9-3.2 ohm 'implausible Z0' measurements were faithful measurements of a defective model. Calibration is blocked at the board-data level; needs KiCad-side DRC repair or a pad-projection audit, not solver work."
+  },
+  "jetson_csi0": {
+   "board": "test-boards/jetson-orin-baseboard/jetson-orin-baseboard.kicad_pcb",
+   "nets": [
+    "CSI0_CLK_P",
+    "CSI0_CLK_N"
+   ],
+   "PASS": true,
+   "final_disposition": "PASS(converged): after the diagonal-corridor mesh fix (trace was silently broken; port drove an isolated island through 0.34 pF), pec_preflight proves both nets continuous end-to-end and isolated from GND at mesh level, and the P2 gauntlet's refinement ladder (p20_gauntlet.json, jetson_csi_clk + jetson_csi_d0) reports converged S-parameters. Site quality: F.Cu sites clean; B.Cu connector-side sites degraded (pour-relief pockets on diagonal fanout, extraction-warned) - handled by site_kind preference.",
+   "receipts": "p20_gauntlet.json; pec_preflight connectivity audit"
   }
  },
  "known_limitation": "CPW-environment traces (pour-adjacent, e.g. StickHub /U1D) fundamentally mismeasure with in-line vertical-reference ports: the pour return current threads the current probe, so measured Z0 collapses to single-digit ohms. Honest FAIL is recorded; closing it needs CPW-aware port geometry (post-P1.2).",
- "generated_utc": "2026-07-20T05:15:09+00:00"
+ "generated_utc": "2026-07-20T22:57:34+00:00",
+ "instrument_validation": "The port instrument itself is validated independently of the boards: mirrored-canonical study (scratchpad/updown) shows Z0 = 50.38 identical for normal/upside-down x FeedShift/Feed_R x +x/-x port configurations; engine gotchas (float-exact sheet elevations, outermost-line sheets, inverted boxes) documented in openems_runner.py; pec_preflight (1-step debug_pec + union-find) gates every board chain in minutes."
 }
