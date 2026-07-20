@@ -1,0 +1,278 @@
+# SPDX-License-Identifier: Apache-2.0
+"""ffdtd GPU board solver (ff-p12-ports lane): BoardGeometry -> S-parameters.
+
+Pipeline: grid tables (ffdtd_driver) -> material rasterization (dielectric
+slabs by z-span, copper sheets as one-cell PEC layers, per-port resistor
+columns) -> CPML -> lumped z-column ports with on-device V/I DFT
+(core/src/yee3d_ports.cu) -> a/b waves -> SolveResult objects compatible
+with pyff.touchstone.assemble_network.
+
+Port electrical model: R distributed over the gap column (kappa material),
+soft Ez source, V = line integral, I = mid-cell resistor current, so
+  a = (V + I R) / (2 sqrt R),   b = (V - I R) / (2 sqrt R)
+independent of source normalization. Note V/I == R by construction (the
+current is measured through the resistor): the measured-Z0 audit is
+meaningful for openEMS MSL ports but trivially R here - S-parameters carry
+the line information instead.
+"""
+
+from __future__ import annotations
+
+import ctypes
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+from .ffdtd_driver import C0_MM, GridTables, cpml_tables, grid_tables_from_lines
+from .model import BoardGeometry, LayerRole
+
+ETA0 = 376.730313668
+_LIB = None
+
+
+def _lib():
+    global _LIB
+    if _LIB is None:
+        so = Path(__file__).parent.parent.parent / "core" / "build" / "libffdtd.so"
+        L = ctypes.CDLL(str(so))
+        for fn in ("ff_yee3d_create", "ff_yee3d_set_dt", "ff_yee3d_set_graded",
+                   "ff_yee3d_set_materials", "ff_yee3d_set_cpml",
+                   "ff_ports_create", "ff_ports_add", "ff_ports_alloc_acc",
+                   "ff_ports_run", "ff_ports_get"):
+            getattr(L, fn).restype = ctypes.c_int
+        _LIB = L
+    return _LIB
+
+
+def _fp(a):
+    a = np.ascontiguousarray(a, dtype=np.float32)
+    return a, a.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+
+
+@dataclass
+class GpuPort:
+    number: int
+    x_mm: float
+    y_mm: float
+    z_lo_mm: float          # trace-side sheet z (may be above or below ref)
+    z_hi_mm: float          # reference sheet z
+    r_ohm: float = 50.0
+
+
+def rasterize_materials(geometry: BoardGeometry, t: GridTables,
+                        lx, ly, lz) -> tuple[np.ndarray, list, list]:
+    """Per-cell uint8 material array (x-fastest layout) + eps/kappa tables.
+
+    mat 0 = air; dielectric layers get materials 1..; copper cells use the
+    PEC marker (eps < 0). Port resistors are appended by the caller.
+    """
+    from matplotlib.path import Path as MplPath
+
+    nx, ny, nz = len(lx), len(ly), len(lz)
+    cx = 0.5 * (np.asarray(lx[:-1]) + np.asarray(lx[1:]))
+    cy = 0.5 * (np.asarray(ly[:-1]) + np.asarray(ly[1:]))
+    cz = 0.5 * (np.asarray(lz[:-1]) + np.asarray(lz[1:]))
+    # cell (i,j,k) for i<nx-1 etc.; grid arrays are node-sized - pad last
+    mat = np.zeros((nx, ny, nz), dtype=np.uint8)
+
+    eps: list[float] = [1.0]
+    kap: list[float] = [0.0]
+
+    NM = 1e6
+    for layer in geometry.stackup.layers:
+        if layer.role in (LayerRole.DIELECTRIC_CORE, LayerRole.DIELECTRIC_PREPREG) \
+                and layer.thickness_nm > 0:
+            zt, zb = (v / NM for v in geometry.stackup.z_span_nm(layer.name))
+            idx = len(eps)
+            eps.append(layer.epsilon_r or 1.0)
+            # kappa_norm placeholder 0; dielectric loss enters in item 5
+            kap.append(0.0)
+            kmask = (cz >= min(zt, zb)) & (cz < max(zt, zb))
+            mat[:, :, :-1][:, :, kmask] = idx
+
+    pec_idx = len(eps)
+    eps.append(-1.0)   # PEC marker
+    kap.append(0.0)
+
+    for c in geometry.copper:
+        z_sheet = geometry.stackup.copper_sheet_z_nm(c.layer_name) / NM
+        k = int(np.argmin(np.abs(np.asarray(lz) - z_sheet)))
+        k = min(k, nz - 2)
+        for poly in c.polygons:
+            pts = np.array([(v[0] / NM, v[1] / NM) for v in poly.outline])
+            path = MplPath(pts)
+            ii = np.where((cx >= pts[:, 0].min()) & (cx <= pts[:, 0].max()))[0]
+            jj = np.where((cy >= pts[:, 1].min()) & (cy <= pts[:, 1].max()))[0]
+            if not len(ii) or not len(jj):
+                continue
+            gx, gy = np.meshgrid(cx[ii], cy[jj], indexing="ij")
+            inside = path.contains_points(
+                np.column_stack([gx.ravel(), gy.ravel()])).reshape(gx.shape)
+            for h in poly.holes:
+                hp = MplPath(np.array([(v[0] / NM, v[1] / NM) for v in h]))
+                inside &= ~hp.contains_points(
+                    np.column_stack([gx.ravel(), gy.ravel()])).reshape(gx.shape)
+            sub = mat[np.ix_(ii, jj, [k])]
+            sub[inside[:, :, None]] = pec_idx
+            mat[np.ix_(ii, jj, [k])] = sub
+    return mat, eps, kap
+
+
+class FfdtdBoardSolver:
+    """One single-excitation GPU solve; mirrors run_openems's result shape."""
+
+    def __init__(self, geometry: BoardGeometry, lx, ly, lz,
+                 ports: list[GpuPort], fmax_hz: float,
+                 courant: float = 0.9, cpml_depth: int = 10,
+                 nrfreq: int = 401):
+        self.lib = _lib()
+        self.geometry = geometry
+        self.t = grid_tables_from_lines(lx, ly, lz, courant=courant)
+        self.lx = np.asarray(lx, float)
+        self.ly = np.asarray(ly, float)
+        self.lz = np.asarray(lz, float)
+        self.ports = ports
+        self.fmax_hz = fmax_hz
+        self.cpml_depth = cpml_depth
+        self.nrfreq = nrfreq
+
+    def solve(self, excite: int, nsteps: int = 40000) -> dict:
+        lib = self.lib
+        t = self.t
+        nx, ny, nz = len(self.lx), len(self.ly), len(self.lz)
+        ctx = ctypes.c_void_p()
+        assert lib.ff_yee3d_create(ctypes.byref(ctx), nx, ny, nz,
+                                   ctypes.c_float(0.9), 0, 0, 0) == 0
+        assert lib.ff_yee3d_set_dt(ctx, ctypes.c_float(t.dt_norm)) == 0
+        keep = []
+        arrs = [t.x.dual, t.y.dual, t.z.dual, t.x.primal, t.y.primal, t.z.primal]
+        ptrs = []
+        for a in arrs:
+            a, p = _fp(a)
+            keep.append(a)
+            ptrs.append(p)
+        assert lib.ff_yee3d_set_graded(ctx, *ptrs) == 0
+
+        # materials + port resistor columns
+        mat, eps, kap = rasterize_materials(self.geometry, t,
+                                            self.lx, self.ly, self.lz)
+        scale = t.scale_mm
+        port_cells = []
+        for gp in self.ports:
+            i = int(np.argmin(np.abs(self.lx - gp.x_mm)))
+            j = int(np.argmin(np.abs(self.ly - gp.y_mm)))
+            k_a = int(np.argmin(np.abs(self.lz - min(gp.z_lo_mm, gp.z_hi_mm))))
+            k_b = int(np.argmin(np.abs(self.lz - max(gp.z_lo_mm, gp.z_hi_mm))))
+            # the sheet CELLS at k_a and k_b are conductor - the port column
+            # occupies the Ez edges strictly between them
+            k_lo, k_hi = k_a + 1, k_b
+            gap = k_hi - k_lo
+            assert gap >= 2, f"port {gp.number}: gap {gap} cells too thin"
+            r_norm = gp.r_ohm / ETA0
+            # distributed resistor: each cell R_c = R/gap;
+            # sigma = dz_c / (R_c * dA); kappa_norm = sigma*dt/(2*eps0*epsr)
+            # (normalized eps0=1, cell eps_r from the local dielectric ~ use 1
+            # in the column; the resistor dominates)
+            midx = len(eps)
+            dz_cells = np.diff(self.lz)[k_lo:k_hi] / scale
+            dA = (np.diff(self.lx)[i] / scale) * (np.diff(self.ly)[j] / scale)
+            sig_cells = dz_cells * gap / (r_norm * dA)
+            sig_mid = float(sig_cells[gap // 2])
+            eps.append(1.0)
+            kap.append(float(np.mean(sig_cells)) * t.dt_norm / 2.0)
+            mat[i, j, k_lo:k_hi] = midx
+            port_cells.append((i, j, k_lo, k_hi, r_norm, dz_cells,
+                               sig_mid * dA))
+
+        mflat = np.ascontiguousarray(
+            mat.transpose(2, 1, 0).ravel())        # x-fastest layout
+        e_arr, e_p = _fp(np.asarray(eps))
+        k_arr, k_p = _fp(np.asarray(kap))
+        assert lib.ff_yee3d_set_materials(
+            ctx, mflat.ctypes.data_as(ctypes.c_char_p), e_p, k_p,
+            len(eps)) == 0
+
+        # CPML on all faces
+        d = self.cpml_depth
+        tabs = []
+        for n_ax, sp_e, sp_h in ((nx, t.x.dual, t.x.primal),
+                                 (ny, t.y.dual, t.y.primal),
+                                 (nz, t.z.dual, t.z.primal)):
+            ax = cpml_tables(n_ax, d, d, t.dt_norm, spacing_e=sp_e,
+                             spacing_h=sp_h)
+            for a in (ax.be, ax.ce, ax.bh, ax.ch):
+                a, p = _fp(a)
+                keep.append(a)
+                tabs.append(p)
+        assert lib.ff_yee3d_set_cpml(ctx, d, d, d, d, d, d, *tabs) == 0
+
+        # ports + DFT
+        freq = np.linspace(max(self.fmax_hz / self.nrfreq, 1e6),
+                           self.fmax_hz, self.nrfreq)
+        dt_s = t.dt_seconds
+        fps, fps_p = _fp(freq * dt_s)               # cycles per step
+        pctx = ctypes.c_void_p()
+        assert lib.ff_ports_create(ctypes.byref(pctx), ctx, self.nrfreq,
+                                   fps_p) == 0
+        for (i, j, k_lo, k_hi, r_norm, dz_cells, sdA), gp in zip(
+                port_cells, self.ports):
+            dz_arr, dz_p = _fp(dz_cells)
+            keep.append(dz_arr)
+            assert lib.ff_ports_add(pctx, i, j, k_lo, k_hi,
+                                    ctypes.c_float(r_norm), dz_p,
+                                    ctypes.c_float(sdA),
+                                    1 if gp.number == excite else 0) == 0
+        assert lib.ff_ports_alloc_acc(pctx) == 0
+
+        # DC-free excitation
+        tt = np.arange(nsteps)
+        f0 = 0.55 * self.fmax_hz * dt_s             # cycles/step
+        bw = 0.45 * self.fmax_hz * dt_s
+        t0 = 3.0 / bw
+        src = (np.sin(2 * np.pi * f0 * (tt - t0))
+               * np.exp(-((tt - t0) * bw * 2.0) ** 2)).astype(np.float32)
+        src_a, src_p = _fp(src)
+        assert lib.ff_ports_run(pctx, nsteps, src_p) == 0
+
+        n = len(self.ports) * self.nrfreq
+        v_re, v_re_p = _fp(np.zeros(n))
+        v_im, v_im_p = _fp(np.zeros(n))
+        i_re, i_re_p = _fp(np.zeros(n))
+        i_im, i_im_p = _fp(np.zeros(n))
+        assert lib.ff_ports_get(pctx, v_re_p, v_im_p, i_re_p, i_im_p) == 0
+        lib.ff_ports_destroy(pctx)
+        lib.ff_yee3d_destroy(ctx)
+
+        out = {"freq_hz": freq, "ports": {}}
+        for q, gp in enumerate(self.ports):
+            V = (v_re[q * self.nrfreq:(q + 1) * self.nrfreq]
+                 + 1j * v_im[q * self.nrfreq:(q + 1) * self.nrfreq])
+            # polarity: V integrated +z; flip when the trace sheet is the
+            # high-z side so 'into the line' is consistent across ports
+            if gp.z_lo_mm > gp.z_hi_mm:
+                V = -V
+            I = (i_re[q * self.nrfreq:(q + 1) * self.nrfreq]
+                 + 1j * i_im[q * self.nrfreq:(q + 1) * self.nrfreq])
+            if gp.z_lo_mm > gp.z_hi_mm:
+                I = -I
+            r = gp.r_ohm / ETA0
+            sr = np.sqrt(r)
+            a = (V + I * r) / (2 * sr)
+            b = (V - I * r) / (2 * sr)
+            out["ports"][gp.number] = {"V": V, "I": I, "a": a, "b": b,
+                                       "r_ohm": gp.r_ohm}
+        out["excited"] = excite
+        return out
+
+
+def s_matrix(results: list[dict]) -> tuple[np.ndarray, np.ndarray]:
+    """results[k] = solve with port k+1 excited -> (freq, S[f, i, j])."""
+    nport = len(results)
+    freq = results[0]["freq_hz"]
+    s = np.zeros((len(freq), nport, nport), dtype=complex)
+    for k, res in enumerate(results):
+        a_exc = res["ports"][res["excited"]]["a"]
+        for i in range(1, nport + 1):
+            s[:, i - 1, k] = res["ports"][i]["b"] / a_exc
+    return freq, s

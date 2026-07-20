@@ -622,4 +622,35 @@ double ff_yee3d_bench(int nx, int ny, int nz, int nsteps) {
     return mcps;
 }
 
+// ---- accessors for sibling modules (yee3d_ports.cu) -----------------------
+// Additive-only ABI (multi-session coordination): expose device field
+// pointers and grid metadata so the ports/DFT module can integrate without
+// touching the update-kernel code paths.
+
+int ff_yee3d_get_fields(ff3d_ctx* g, float** ex, float** ey, float** ez,
+                        float** hx, float** hy, float** hz) {
+    if (!g) return -1;
+    *ex = g->ex; *ey = g->ey; *ez = g->ez;
+    *hx = g->hx; *hy = g->hy; *hz = g->hz;
+    return 0;
+}
+
+int ff_yee3d_get_meta(ff3d_ctx* g, int* nx, int* ny, int* nz, float* dt) {
+    if (!g) return -1;
+    *nx = g->nx; *ny = g->ny; *nz = g->nz;
+    *dt = g->dt;
+    return 0;
+}
+
+// Device spacing tables (dt/d premultiplied; null when uniform). e_* are
+// dual spacings (E updates), h_* primal.
+int ff_yee3d_get_spacing_tables(ff3d_ctx* g,
+                                float** e_x, float** e_y, float** e_z,
+                                float** h_x, float** h_y, float** h_z) {
+    if (!g) return -1;
+    *e_x = g->e_x; *e_y = g->e_y; *e_z = g->e_z;
+    *h_x = g->h_x; *h_y = g->h_y; *h_z = g->h_z;
+    return 0;
+}
+
 }  // extern "C"
