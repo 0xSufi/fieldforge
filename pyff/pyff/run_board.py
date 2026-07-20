@@ -71,7 +71,10 @@ def run(board_path: Path, nets: list[str], out_dir: Path, fmax_hz: float,
                  * (len(spec.grid_z) - 1))
         progress(f"solving excitation {p.number}/{len(ports)} "
                  f"({cells / 1e3:.0f}k cells) ...")
-        res = run_openems(spec, out_dir / f"exc{p.number}", threads=threads)
+        # timeout scales with grid size: corridor-refined boards (diagonal
+        # routing) can be 10x the naive cell count
+        res = run_openems(spec, out_dir / f"exc{p.number}", threads=threads,
+                          timeout_s=max(3600.0, 3600.0 * cells / 4e6))
         results.append(res)
         # engine-side dropped primitives (sheet not exactly on a mesh line,
         # inverted box, off-grid via): silently missing copper - count them
