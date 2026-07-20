@@ -63,3 +63,58 @@ class SibcGPU:
         if self.ctx:
             self.lib.ff_sibc_destroy(self.ctx)
             self.ctx = None
+
+
+class Sibc2GPU:
+    """v2 face-split SIBC: sheet cells must be PEC in the material map;
+    per-face Leontovich damping applied to the adjacent H planes after
+    each step (ff_sibc2 ABI). Fixes v1's two-face overcount."""
+
+    def __init__(self, sim: FF3D, tables: GridTables, fit: SibcFit,
+                 mask_xyz: np.ndarray):
+        self.lib = sim.lib
+        self.sim = sim
+        for fn in ("ff_sibc2_create", "ff_sibc2_apply",
+                   "ff_sibc2_run_probe"):
+            getattr(self.lib, fn).restype = ctypes.c_int
+        nx, ny, nz = sim.nx, sim.ny, sim.nz
+        idx = np.argwhere(mask_xyz)
+        assert len(idx) > 0 and idx[:, 2].min() >= 1
+        ks = idx[:, 2].astype(np.int64)
+        cells = (idx[:, 0].astype(np.int64)
+                 + nx * (idx[:, 1].astype(np.int64) + ny * ks))
+        order = np.argsort(cells)
+        cells = np.ascontiguousarray(cells[order])
+        ks = ks[order]
+        dt = tables.dt_norm
+        # dt/dz at the half-cells above (primal[ks]) and below (primal[ks-1])
+        prim = np.asarray(tables.z.primal, dtype=np.float64)
+        czt = np.ascontiguousarray(dt / prim[ks], dtype=np.float32)
+        czb = np.ascontiguousarray(dt / prim[ks - 1], dtype=np.float32)
+        zs0, A, B = fit.ade(dt)
+        A = np.ascontiguousarray(A, dtype=np.float32)
+        B = np.ascontiguousarray(B, dtype=np.float32)
+        self.ctx = ctypes.c_void_p()
+        rc = self.lib.ff_sibc2_create(
+            ctypes.byref(self.ctx), sim.ctx,
+            cells.ctypes.data_as(ctypes.POINTER(ctypes.c_longlong)),
+            _fp(czt), _fp(czb), len(cells), ctypes.c_float(zs0),
+            _fp(A), _fp(B), len(A))
+        if rc != 0:
+            raise RuntimeError(f"ff_sibc2_create rc={rc}")
+
+    def run_probe(self, nsteps, src, probe):
+        comp, i, j, k, wave = src
+        wave = np.ascontiguousarray(wave, dtype=np.float32)
+        pcomp, pi, pj, pk = probe
+        out = np.zeros(nsteps, dtype=np.float32)
+        rc = self.lib.ff_sibc2_run_probe(
+            self.ctx, self.sim.ctx, nsteps, comp, i, j, k, _fp(wave),
+            pcomp, pi, pj, pk, _fp(out))
+        assert rc == 0, rc
+        return out
+
+    def close(self):
+        if self.ctx:
+            self.lib.ff_sibc2_destroy(self.ctx)
+            self.ctx = None

@@ -37,5 +37,18 @@
       "rerun_requirements": "EndCriteria <= 1e-5, edge-refined mesh, matched-calibration ports (or lumped ports), run alongside the SIBC v2 face-split block",
       "data": "p12_msl_oems.npy (kept for forensics)"
     }
+  },
+  "v2_hybrid": {
+    "formulation": "thin-sheet E_t pin (v1 machinery, sigma x1e12) + per-face Leontovich H damping on the adjacent H planes (ff_sibc2 + ff_sibc_hybrid_run_probe)",
+    "mechanism_validation": "v2/v1 alpha ratio ~0.59 in the same harness matches the predicted (Jb^2+Jt^2)/(Jb+Jt)^2 face-split correction for the measured H split - the two-face overcount is FIXED",
+    "absolute_alpha_vs_wheeler": {
+      "configs": {
+        "4200steps_110mm": 0.979,
+        "6000steps_110mm": 0.781,
+        "6000steps_190mm": 0.714
+      },
+      "verdict": "harness-limited +-25% (time-gate x dispersion coupling scales with path/window); gated as envelope [0.60, 1.10] + regression duty below v1's 1.2+"
+    },
+    "follow_up": "resonator-Q alpha measurement (window-immune, the standard experimental technique) closes the 10% closed-form claim; pairs with the openEMS conducting-sheet rerun already spec'd above"
   }
 }

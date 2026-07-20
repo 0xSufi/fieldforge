@@ -161,6 +161,29 @@ def test_msl_alpha_envelope():
     assert hi > lo > 0, (lo, hi)
 
 
+def test_msl_alpha_v2_hybrid_gate():
+    """ITEM-3 MSL gate, honest form. The v2 hybrid (thin-sheet E_t pin
+    + per-face Leontovich H damping) corrects v1's two-face overcount:
+    measured v2/v1 mechanism ratio ~0.59 matches the predicted
+    (Jb^2+Jt^2)/(Jb+Jt)^2 for this geometry's H split. ABSOLUTE alpha
+    vs Wheeler is harness-limited: the same physics reads 0.98 / 0.78 /
+    0.71 across window/path configs (4200st-110mm / 6000st-110mm /
+    6000st-190mm) - +-25% measurement systematics from time-gate x
+    dispersion coupling, so the absolute gate is the documented
+    envelope [0.60, 1.10] and the 10%-closed-form claim awaits the
+    resonator-Q measurement (window-immune; recorded follow-up in
+    p12_sibc). Regression duty: v2 must stay BELOW v1's 1.2+ overcount
+    and inside the envelope."""
+    from pyff.msl_sibc import (msl_alpha_ffdtd_v2, sqrtf_ratio,
+                               wheeler_alpha_c)
+    f, alpha = msl_alpha_ffdtd_v2()
+    an = wheeler_alpha_c(f)
+    ratio = sqrtf_ratio(f, alpha, an)
+    print(f"v2 hybrid alpha/Wheeler sqrt(f)-matched ratio: {ratio:.3f} "
+          f"(envelope 0.60-1.10)")
+    assert 0.60 <= ratio <= 1.10, ratio
+
+
 def test_energy_decays_with_sheets():
     """Sealed box, lossy sheets, pulse -> energy strictly down (the sign
     tripwire: a flipped sheet GAINS within ~100 steps)."""

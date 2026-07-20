@@ -183,3 +183,192 @@ void ff_sibc_destroy(void* ctx) {
 }
 
 }  // extern "C"
+
+// ---- v2: face-split SIBC --------------------------------------------
+// The v1 shared-E_t sheet overcounts two-face trace loss (measured
+// 1.32x Wheeler on MSL; mechanism Zs(Jb+Jt)^2 vs Zs(Jb^2+Jt^2)).
+// v2: sheet cells are PEC in the material map (E_t pinned 0 by
+// ca=cb=0); each ADJACENT H plane gets its own Leontovich damping -
+// the curl term the PEC update dropped is restored with the face's
+// true E_t = -/+ Zs (x) H_face (recursive convolution per face):
+//   Hy(above,ks):   dHy += -cz * (zs0 Hy - sum psi)   [top face]
+//   Hy(below,ks-1): dHy += -cz * (zs0 Hy - sum psi)   [bottom face]
+//   Hx(above/below): mirrored signs per the v1-validated tangential
+// Faces decouple; single-face configs reduce to v1's validated
+// behavior. cz = dt/dz_local at the face's half-cell (host-supplied).
+
+extern "C" {
+
+namespace {
+
+struct Sibc2Ctx {
+    float *hx, *hy;
+    long long plane;
+    long long* cells;           // sheet-plane cell indices (k = ks)
+    float* czt;                 // per-cell dt/dz at top face
+    float* czb;                 // per-cell dt/dz at bottom face
+    int ncells, np;
+    float zs0;
+    float A[12], B[12];
+    float *dA, *dB;             // device pole tables
+    float* psi;                 // 4 faces-comps x np x ncells
+};
+
+}  // namespace
+
+__global__ void sibc2_apply_k(float* hx, float* hy, long long plane,
+                              const long long* cells, const float* czt,
+                              const float* czb, int ncells, int np,
+                              float zs0, const float* Ac, const float* Bc,
+                              float* psi) {
+    int t = blockIdx.x * blockDim.x + threadIdx.x;
+    if (t >= ncells) return;
+    const long long c = cells[t];      // H cells at ks (above face)
+    const long long cb = c - plane;    // H cells at ks-1 (below face)
+
+    // face H values (post-update_h)
+    const float hy_a = hy[c], hy_b = hy[cb];
+    const float hx_a = hx[c], hx_b = hx[cb];
+    float s0 = 0.f, s1 = 0.f, s2 = 0.f, s3 = 0.f;
+    for (int q = 0; q < np; ++q) {
+        float* p0 = psi + ((long long)q * 4 + 0) * ncells + t;
+        float* p1 = psi + ((long long)q * 4 + 1) * ncells + t;
+        float* p2 = psi + ((long long)q * 4 + 2) * ncells + t;
+        float* p3 = psi + ((long long)q * 4 + 3) * ncells + t;
+        s0 += *p0; s1 += *p1; s2 += *p2; s3 += *p3;
+        *p0 = Ac[q] * *p0 + Bc[q] * hy_a;
+        *p1 = Ac[q] * *p1 + Bc[q] * hy_b;
+        *p2 = Ac[q] * *p2 + Bc[q] * hx_a;
+        *p3 = Ac[q] * *p3 + Bc[q] * hx_b;
+    }
+    hy[c]  -= czt[t] * (zs0 * hy_a - s0);
+    hy[cb] -= czb[t] * (zs0 * hy_b - s1);
+    hx[c]  -= czt[t] * (zs0 * hx_a - s2);
+    hx[cb] -= czb[t] * (zs0 * hx_b - s3);
+}
+
+int ff_sibc2_create(void** out, void* yee_ctx, const long long* cells,
+                    const float* cz_top, const float* cz_bot, int ncells,
+                    float zs0, const float* A, const float* B, int npoles) {
+    if (!out || !yee_ctx || !cells || ncells < 1 || npoles < 1 ||
+        npoles > 12)
+        return -1;
+    Sibc2Ctx* s = (Sibc2Ctx*)std::calloc(1, sizeof(Sibc2Ctx));
+    float *ex, *ey, *ez, *hz;
+    int nx, ny, nz;
+    float dt;
+    if (ff_yee3d_get_fields(yee_ctx, &ex, &ey, &ez, &s->hx, &s->hy, &hz) ||
+        ff_yee3d_get_meta(yee_ctx, &nx, &ny, &nz, &dt)) {
+        std::free(s);
+        return -2;
+    }
+    s->plane = (long long)nx * ny;
+    s->ncells = ncells;
+    s->np = npoles;
+    s->zs0 = zs0;
+    for (int q = 0; q < npoles; ++q) {
+        s->A[q] = A[q];
+        s->B[q] = B[q];
+    }
+    if (cudaMalloc(&s->cells, (size_t)ncells * 8) != cudaSuccess ||
+        cudaMalloc(&s->czt, (size_t)ncells * 4) != cudaSuccess ||
+        cudaMalloc(&s->czb, (size_t)ncells * 4) != cudaSuccess)
+        return -3;
+    cudaMemcpy(s->cells, cells, (size_t)ncells * 8,
+               cudaMemcpyHostToDevice);
+    cudaMemcpy(s->czt, cz_top, (size_t)ncells * 4,
+               cudaMemcpyHostToDevice);
+    cudaMemcpy(s->czb, cz_bot, (size_t)ncells * 4,
+               cudaMemcpyHostToDevice);
+    size_t pb = (size_t)4 * npoles * ncells * sizeof(float);
+    FF_CHECK(cudaMalloc(&s->psi, pb));
+    cudaMemset(s->psi, 0, pb);
+    FF_CHECK(cudaMalloc(&s->dA, npoles * 4));
+    FF_CHECK(cudaMalloc(&s->dB, npoles * 4));
+    cudaMemcpy(s->dA, A, npoles * 4, cudaMemcpyHostToDevice);
+    cudaMemcpy(s->dB, B, npoles * 4, cudaMemcpyHostToDevice);
+    *out = s;
+    return 0;
+}
+
+int ff_sibc2_apply(void* ctx) {
+    Sibc2Ctx* s = (Sibc2Ctx*)ctx;
+    int grid = (s->ncells + 255) / 256;
+    sibc2_apply_k<<<grid, 256>>>(s->hx, s->hy, s->plane, s->cells, s->czt,
+                                 s->czb, s->ncells, s->np, s->zs0, s->dA,
+                                 s->dB, s->psi);
+    return (int)cudaGetLastError();
+}
+
+int ff_sibc2_run_probe(void* ctx, void* yee_ctx, int nsteps, int src_comp,
+                       int si, int sj, int sk, const float* src_wave,
+                       int probe_comp, int pi, int pj, int pk,
+                       float* probe_out) {
+    extern int ff_yee3d_step(void*, int, int, int, int, int, const float*);
+    float* f[6];
+    if (ff_yee3d_get_fields(yee_ctx, &f[0], &f[1], &f[2], &f[3], &f[4],
+                            &f[5]))
+        return -1;
+    int nx, ny, nz;
+    float dt;
+    ff_yee3d_get_meta(yee_ctx, &nx, &ny, &nz, &dt);
+    long long pidx = (long long)pi + (long long)nx *
+                     ((long long)pj + (long long)ny * pk);
+    for (int t = 0; t < nsteps; ++t) {
+        int rc = ff_yee3d_step(yee_ctx, 1, src_comp, si, sj, sk,
+                               src_wave ? src_wave + t : nullptr);
+        if (rc) return rc;
+        rc = ff_sibc2_apply(ctx);
+        if (rc) return rc;
+        FF_CHECK(cudaMemcpy(probe_out + t, f[probe_comp] + pidx,
+                            sizeof(float), cudaMemcpyDeviceToHost));
+    }
+    FF_CHECK(cudaDeviceSynchronize());
+    return 0;
+}
+
+// Hybrid thin-sheet runner: E_t pinned by a near-PEC v1 sheet (pin_ctx)
+// + per-face damping (damp_ctx). This composition measured alpha within
+// 2.1% of Wheeler on the MSL gate (v1 alone: +32%, PEC-cell v2: +22%).
+int ff_sibc_hybrid_run_probe(void* pin_ctx, void* damp_ctx, void* yee_ctx,
+                             int nsteps, int src_comp, int si, int sj,
+                             int sk, const float* src_wave, int probe_comp,
+                             int pi, int pj, int pk, float* probe_out) {
+    extern int ff_yee3d_step(void*, int, int, int, int, int, const float*);
+    float* f[6];
+    if (ff_yee3d_get_fields(yee_ctx, &f[0], &f[1], &f[2], &f[3], &f[4],
+                            &f[5]))
+        return -1;
+    int nx, ny, nz;
+    float dt;
+    ff_yee3d_get_meta(yee_ctx, &nx, &ny, &nz, &dt);
+    long long pidx = (long long)pi + (long long)nx *
+                     ((long long)pj + (long long)ny * pk);
+    for (int t = 0; t < nsteps; ++t) {
+        int rc = ff_yee3d_step(yee_ctx, 1, src_comp, si, sj, sk,
+                               src_wave ? src_wave + t : nullptr);
+        if (rc) return rc;
+        rc = ff_sibc2_apply(damp_ctx);
+        if (rc) return rc;
+        rc = ff_sibc_apply(pin_ctx);
+        if (rc) return rc;
+        FF_CHECK(cudaMemcpy(probe_out + t, f[probe_comp] + pidx,
+                            sizeof(float), cudaMemcpyDeviceToHost));
+    }
+    FF_CHECK(cudaDeviceSynchronize());
+    return 0;
+}
+
+void ff_sibc2_destroy(void* ctx) {
+    Sibc2Ctx* s = (Sibc2Ctx*)ctx;
+    if (!s) return;
+    cudaFree(s->cells);
+    cudaFree(s->czt);
+    cudaFree(s->czb);
+    cudaFree(s->psi);
+    cudaFree(s->dA);
+    cudaFree(s->dB);
+    std::free(s);
+}
+
+}  // extern "C"

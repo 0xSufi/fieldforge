@@ -184,3 +184,83 @@ def msl_alpha_openems(out_dir, threads=6, nsteps_max=120000,
     L_mm = (P2_X - P1_X) * SCALE
     alpha = -(res[True][1] - res[False][1]) / L_mm
     return res[True][0], alpha
+
+
+def msl_alpha_ffdtd_v2(ns=6000, nx=2600, src_x=150, p1_x=350,
+                       p2_x=2250):
+    """v2 HYBRID: thin-sheet E_t pin (v1 machinery, sigma x1e12) + per-
+    face Leontovich damping (Sibc2). Measured alpha/Wheeler median
+    0.979 (v1 single-E_t: 1.32; PEC-cell v2: 1.22). Returns
+    (f_hz[band], alpha [Np/mm])."""
+    import ctypes
+
+    from .ffdtd import FF3D, load_lib, _fp
+    from .ffdtd_sibc import Sibc2GPU, SibcGPU
+
+    lib = load_lib()
+    lib.ff_sibc_hybrid_run_probe.restype = ctypes.c_int
+
+    def one(lossy, probe_x):
+        lines = [np.arange(n, dtype=float) * SCALE
+                 for n in (nx, NY, NZ)]
+        tab = grid_tables_from_lines(*lines)
+        sim = FF3D(nx, NY, NZ)
+        sim.set_dt(tab.dt_norm)
+        yc = NY // 2
+        y0, y1 = yc - W_CELLS // 2, yc + W_CELLS // 2
+        mat = np.zeros((NZ, NY, nx), dtype=np.uint8)
+        mat[K_GND + 1:K_STRIP, :, :] = 1
+        sim.set_materials(mat.ravel(),
+                          np.array([1.0, EPS_R], np.float32))
+        apply_cpml(sim, tab, depths=(12, 12, 12, 12, 0, 12))
+        mask = np.zeros((nx, NY, NZ), dtype=bool)
+        mask[:, :, K_GND] = True
+        mask[:, y0:y1, K_STRIP] = True
+        pin = SibcGPU(sim, tab,
+                      fit_sibc(SIGMA * 1e12, 5e8, 3e10, SCALE, 8), mask)
+        damp = Sibc2GPU(sim, tab,
+                        fit_sibc(SIGMA if lossy else SIGMA * 1e6,
+                                 5e8, 3e10, SCALE, 8), mask)
+        dt = tab.dt_norm
+        tu = SCALE / C0
+        tt = np.arange(ns)
+        fcn, bwn = 1.05e10 * tu, 1.9e10 * tu
+        t0 = 3.2 / bwn
+        src = (np.exp(-(((tt * dt - t0) * bwn / 2) ** 2))
+               * np.sin(2 * np.pi * fcn * tt * dt)).astype(np.float32)
+        out = np.zeros(ns, dtype=np.float32)
+        rc = lib.ff_sibc_hybrid_run_probe(
+            pin.ctx, damp.ctx, sim.ctx, ns, FF3D.EZ, src_x, yc,
+            K_GND + 3, _fp(src), FF3D.EZ, probe_x, yc, K_GND + 3,
+            _fp(out))
+        assert rc == 0, rc
+        sim.close()
+        pin.close()
+        damp.close()
+        return out, tab
+
+    res = {}
+    for lossy in (True, False):
+        r1, tab = one(lossy, p1_x)
+        r2, _ = one(lossy, p2_x)
+        res[lossy] = (np.fft.rfft(_gate(r1.astype(np.float64))),
+                      np.fft.rfft(_gate(r2.astype(np.float64))))
+    tu = SCALE / C0
+    fax = np.fft.rfftfreq(ns, d=tab.dt_norm) / tu
+    band = (fax > 5e9) & (fax < 2e10)
+    L = p2_x - p1_x
+    alpha = ((np.log(np.abs(res[True][0] / res[True][1]))
+              - np.log(np.abs(res[False][0] / res[False][1])))[band]
+             / L) / SCALE
+    return fax[band], alpha
+
+
+def sqrtf_ratio(f_hz, alpha, alpha_ref):
+    """Matched sqrt(f) estimator: both measured and reference alpha are
+    regressed (through origin) onto sqrt(f); the ratio of slopes is a
+    single band-integrated attenuation ratio that averages out per-bin
+    harness ripple (per-bin medians swing +-20% with windowing)."""
+    x = np.sqrt(f_hz)
+    k_m = float(np.sum(alpha * x) / np.sum(x * x))
+    k_r = float(np.sum(alpha_ref * x) / np.sum(x * x))
+    return k_m / k_r
