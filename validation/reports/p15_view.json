@@ -1,0 +1,19 @@
+{
+  "id": "p15_view",
+  "title": "P1.5 V1 field viewer - MSL pulse demo",
+  "frames": 20,
+  "cells": 4200000,
+  "wallclock_s": {
+    "solve+dump": 36.3,
+    "render": 16.3
+  },
+  "views": [
+    "Emag slice",
+    "Emag isosurface",
+    "Poynting streamlines",
+    "Js heatmap on strip+ground (SIBC)",
+    "time-scrub GIF"
+  ],
+  "one_command": "python3 -m pyff.ffview validation/reports/p15_view_demo/",
+  "all_pass": true
+}
