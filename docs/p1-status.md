@@ -157,14 +157,18 @@ passed + 1 skip (guards 99.9/99.9%).
 4. AUTO-CONVERGENCE LOOP: DONE 051e1ac - linear |S| metric, outer-grid
    stability, dt-matched steps; msl/lpf/coupled/patch ALL PASS
    (bounds 0.037-0.050) in minutes.
-5. MESH GAUNTLET v0: COMPLETE - 9/12 converged (75%, gate 80% RED).
-   All 3 failures are PORT-SITE defects, not meshing: 2x non-passive
-   pad-site ports (cp_main_pitch, hackrf_lna_c1) + 1x series-component
-   open (cp_exp_pulse, S21=0 all levels). Port-clean entries went 9/9
-   - the convergence harness did not miss once. Triage in
-   p20_gauntlet.json; fixes are the pad-site-ports (extraction tag +
-   filter) and component-bridging items, both already in the adopted
-   backlog. Bounds on converged entries 0.007-0.05 lin.
+5. MESH GAUNTLET v0.1: COMPLETE - 10/12 converged (83%, gate 80%
+   GREEN). v0 hit 75%: all 3 failures PORT-SITE class, 0 meshing
+   misses. v0.1 harness fixes recovered cp_main_pitch (delta 2.66 ->
+   0.009, bound 0.018): per-net farthest-apart port capping (branch
+   nets sprouted 6 stub ports -> near-singular B*A^-1), stale-
+   touchstone collector fix (silent re-read of a prior config's s4p -
+   exactly the silent-bad-result class the gauntlet exists to catch),
+   guarded L3=20.25 escalation for slow tails. Remaining 2 failures
+   stand with diagnostics: hackrf_lna_c1 non-passive pad-stub ports
+   (ports-lane physics backlog), cp_exp_pulse series-component open
+   (S21=0 all levels; lumped bridging, P2). Bounds on converged
+   entries 0.007-0.05 lin.
 6. NF2FF viz seed: ffdtd patch pattern shipped (6.25 dB peak);
    openEMS twin PARKED with findings (validation/reports/
    p15_nf2ff_PARKED.md) - resonance assumption needs verifying before

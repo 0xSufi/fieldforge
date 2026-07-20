@@ -11,6 +11,7 @@ Usage: python3 validation/gen_p20_gauntlet.py [--only NAME]
 """
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 import time
@@ -52,7 +53,10 @@ ROSTER = [
      ["Net-(C104-Pad1)"], 6e9),
 ]
 
-LEVELS = [6.0, 9.0, 13.5]      # metal_cells_per_w ladder (x1.5)
+LEVELS = [6.0, 9.0, 13.5, 20.25]   # metal_cells_per_w ladder (x1.5)
+ESCALATE_MAX = 3               # L3 only when the L2 delta is near-tol
+ESCALATE_IF_BELOW = 0.06       # 2x tol: slow tails escalate, garbage
+                               # (0.4, 2.7) and dead-throughs do not
 TOL_LIN = 0.03                 # linear |S| (converge v0.2 lesson)
 NSTEPS0 = 30000                # physical-time matched per level
 
@@ -66,7 +70,8 @@ def extract_specs(name, board, nets, fmax):
         geometry, rep = extract_geometry(b, nets + ["GND"],
                                          board_path=str(board))
     geometry = clip_geometry(geometry, nets, margin_mm=3.0)
-    ports = ports_from_geometry(geometry, ref_layer=None, nets=nets)
+    ports = ports_from_geometry(geometry, ref_layer=None, nets=nets,
+                            max_ports_per_net=2)   # v0.1: through path only
     if not ports:
         raise RuntimeError("no usable port sites on the selected nets "
                            "(diagnostic: endpoints on pads/vias only? "
@@ -110,12 +115,14 @@ def solve_on_rig(name, lvl, spec_path, nsteps):
     if r.returncode != 0:
         raise RuntimeError(f"rig solve failed: {r.stderr[-400:]}")
     loc = WORK / name / f"L{lvl}"
-    loc.mkdir(parents=True, exist_ok=True)
+    if loc.exists():
+        shutil.rmtree(loc)              # stale touchstones from prior
+    loc.mkdir(parents=True)             # configs must never be read
     subprocess.run(f"scp -q {RIG}:{rd}/*.s*p {loc}/", shell=True,
                    check=True, timeout=120)
-    s4p = list(loc.glob("*.s*p"))
+    s4p = sorted(loc.glob("*.s*p"), key=lambda q: q.stat().st_mtime)
     assert s4p, "no touchstone returned"
-    return s4p[0]
+    return s4p[-1]
 
 
 def slin_column(ts_path):
@@ -148,6 +155,9 @@ def run_entry(name, board, nets, fmax):
                          bound_lin=round(2 * rec["delta_lin"], 5),
                          wall_s=round(time.time() - t0, 1))
             return entry
+        if (lvl == ESCALATE_MAX - 1 and prev is not None
+                and rec["delta_lin"] >= ESCALATE_IF_BELOW):
+            break                       # deepest level is not worth it
         prev = slin
     entry.update(status="not_converged",
                  diagnostic=f"last delta "

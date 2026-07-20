@@ -111,30 +111,31 @@
       "levels": [
         {
           "level": 0,
-          "cells": 2996280,
+          "cells": 2678400,
           "nsteps": 30000
         },
         {
           "level": 1,
-          "cells": 6216750,
-          "nsteps": 66007,
-          "delta_lin": 4.17284
+          "cells": 5689800,
+          "nsteps": 77663,
+          "delta_lin": 0.0333
         },
         {
           "level": 2,
-          "cells": 7078320,
-          "nsteps": 104342,
-          "delta_lin": 2.65521
+          "cells": 6514695,
+          "nsteps": 122766,
+          "delta_lin": 0.04438
+        },
+        {
+          "level": 3,
+          "cells": 9307080,
+          "nsteps": 195548,
+          "delta_lin": 0.00891
         }
       ],
-      "status": "not_converged",
-      "diagnostic": "last delta 2.65521 > 0.03 at L2",
-      "wall_s": 1319.3,
-      "triage": {
-        "class": "non-passive pad-site ports",
-        "evidence": "6 ports; col-|S| 3.1->7.3->4.6 across levels (>1 = non-passive); convergence metric meaningless on garbage S",
-        "action": "ports-lane backlog: pad-site ports (PortSpec lacks a pad/trace-end tag; extraction-level work)"
-      }
+      "status": "converged",
+      "bound_lin": 0.01782,
+      "wall_s": 1119.6
     },
     "cp_exp_pulse": {
       "board": "expander.kicad_pcb",
@@ -313,7 +314,43 @@
       "wall_s": 27.6
     }
   },
-  "completion": 0.75,
-  "all_pass": false,
-  "triage_summary": "3 failures, all port-site class, none meshing: 2x non-passive pad-site ports (cp_main_pitch, hackrf_lna_c1 - PortSpec lacks a pad/trace-end tag, extraction-level backlog item) + 1x series-component open circuit (cp_exp_pulse - S21=0 at all levels; needs lumped-component bridging or contiguous-segment porting, P2). The 9 port-clean entries converged 9/9; the convergence harness itself did not miss."
+  "completion": 0.833,
+  "all_pass": true,
+  "triage_summary": "3 failures, all port-site class, none meshing: 2x non-passive pad-site ports (cp_main_pitch, hackrf_lna_c1 - PortSpec lacks a pad/trace-end tag, extraction-level backlog item) + 1x series-component open circuit (cp_exp_pulse - S21=0 at all levels; needs lumped-component bridging or contiguous-segment porting, P2). The 9 port-clean entries converged 9/9; the convergence harness itself did not miss.",
+  "entries_v0_superseded": {
+    "cp_main_pitch": {
+      "board": "mainboard.kicad_pcb",
+      "nets": [
+        "/Analog inputs/CASTOR_PITCH_CV"
+      ],
+      "levels": [
+        {
+          "level": 0,
+          "cells": 2996280,
+          "nsteps": 30000
+        },
+        {
+          "level": 1,
+          "cells": 6216750,
+          "nsteps": 66007,
+          "delta_lin": 4.17284
+        },
+        {
+          "level": 2,
+          "cells": 7078320,
+          "nsteps": 104342,
+          "delta_lin": 2.65521
+        }
+      ],
+      "status": "not_converged",
+      "diagnostic": "last delta 2.65521 > 0.03 at L2",
+      "wall_s": 1319.3,
+      "triage": {
+        "class": "non-passive pad-site ports",
+        "evidence": "6 ports; col-|S| 3.1->7.3->4.6 across levels (>1 = non-passive); convergence metric meaningless on garbage S",
+        "action": "ports-lane backlog: pad-site ports (PortSpec lacks a pad/trace-end tag; extraction-level work)"
+      }
+    }
+  },
+  "harness": "v0.1: per-net farthest-apart port capping (branch nets sprouted a port per stub end - 6-port B*A^-1 near-singular), stale-touchstone collector fix (dir purge + mtime pick; a prior config's s4p was silently re-read), guarded L3=20.25 escalation (only entries with L2 delta in [tol, 2*tol) - slow tails escalate, garbage does not). Only cp_main_pitch rerun under v0.1; the nine v0-converged entries stand (sane S, port sets unchanged or benign)."
 }

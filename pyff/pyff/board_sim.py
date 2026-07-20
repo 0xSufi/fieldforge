@@ -63,7 +63,8 @@ def _msl_port(p: BoardPort, geometry: BoardGeometry, excite: bool) -> MslPort:
 def ports_from_geometry(geometry: BoardGeometry, ref_layer: str | None = None,
                         nets: list[str] | None = None,
                         length_mm: float = 0.5,
-                        impedance_ohm: float = 50.0) -> list[BoardPort]:
+                        impedance_ohm: float = 50.0,
+                        max_ports_per_net: int | None = None) -> list[BoardPort]:
     """BoardPort list from the extraction's PortSpec sites (schema v2 ports
     carry direction and local width; sites missing either are skipped).
     `nets` restricts port synthesis to signal nets - plane nets like GND have
@@ -92,6 +93,23 @@ def ports_from_geometry(geometry: BoardGeometry, ref_layer: str | None = None,
     usable = [p for p in geometry.ports
               if p.direction is not None and p.width_nm
               and (nets is None or p.net in nets)]
+    if max_ports_per_net:
+        # branch nets sprout a port per stub endpoint; a 6-port B*A^-1
+        # over stub columns is near-singular (gauntlet cp_main_pitch:
+        # |S| to 7.3). Keep the through path: the farthest-apart sites.
+        kept = []
+        for net in {p.net for p in usable}:
+            sites = [p for p in usable if p.net == net]
+            while len(sites) > max_ports_per_net:
+                # drop the site closest to the centroid of the rest
+                def spread(drop):
+                    rest = [q for q in sites if q is not drop]
+                    return sum((a.x_nm - b.x_nm) ** 2 + (a.y_nm - b.y_nm) ** 2
+                               for i, a in enumerate(rest)
+                               for b in rest[i + 1:])
+                sites.remove(min(sites, key=lambda d: -spread(d)))
+            kept.extend(sites)
+        usable = [p for p in usable if p in kept]
     return [BoardPort(
         number=i, x_mm=p.x_nm / NM, y_mm=p.y_nm / NM,
         direction=p.direction, layer=p.layer_name,
