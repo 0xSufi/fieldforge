@@ -18,7 +18,7 @@ cd "$(dirname "$0")/.."
 TIER="${1:-unit}"
 
 run_unit()   { python3 -m pytest tests/test_model.py tests/test_mesh.py \
-                 tests/test_analytic.py tests/test_kicad_pcb_parser.py tests/test_debye.py tests/test_ffview.py -q; }
+                 tests/test_analytic.py tests/test_kicad_pcb_parser.py tests/test_debye.py tests/test_ffview.py tests/test_board_sim_mesh.py -q; }
 run_kicad()  { python3 -m pytest tests/test_kicad_ipc.py tests/test_extract.py \
                  tests/test_extract_public_boards.py -q; }
 run_solver() { python3 -m pytest tests/test_openems_gates.py -q; }
