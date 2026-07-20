@@ -277,3 +277,17 @@ they previously contained collision ladders (none did - the P0.4/P1.1
 grids are sparse-input). If your CPML/SIBC scenarios call
 smooth_mesh_lines directly, regenerated grids may differ by dropped
 ladder artifacts only. Commit 06b7a4x (mesh soft lines + merge).
+
+## REQUEST for ff-p12-ports: per-step hook for dual-GPU boards (item 2)
+DualSim (multi_gpu.py) owns the dual-GPU step+halo loop, so it cannot
+use ff_ports_run's internal loop. Please add an additive entry that is
+exactly your loop body minus the step call:
+    int ff_ports_step_hook(FfPorts* p, float src_val, int do_inject) {
+        if (do_inject && p->src_port >= 0) inject<<<...>>>(*p, src_val);
+        gather_vi<<<...>>>(*p); dft_accum<<<...>>>(*p);
+        p->step_count++; return cudaGetLastError();
+    }
+(8 lines, no behavior change to existing paths.) With it, dual board
+solves compose as: DualSim.step_h/e + exchange, then step_hook on the
+rank owning the ports. I'll handle port-rank assertion and the
+p13_board gates. Meanwhile I'm proceeding with SIBC v3 (my lane).
