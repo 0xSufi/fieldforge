@@ -1,0 +1,15 @@
+{
+  "id": "p15_live",
+  "title": "P1.5 V2 live viewer - CUDA raymarch during solve",
+  "hardware": "NVIDIA GeForce RTX 3090",
+  "cells": 6400000,
+  "steps_per_frame": 50,
+  "fps_solve_plus_render": 19.6,
+  "fps_render_only": 1349.9,
+  "gate": {
+    "min_fps": 10.0,
+    "pass": true
+  },
+  "design": "no GL interop: raymarch |E| + opaque copper straight from live device fields; only w*h*4 B RGBA copies out per frame",
+  "all_pass": true
+}
