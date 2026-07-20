@@ -1,0 +1,114 @@
+{
+  "report": "p11_bench",
+  "target_mcells_per_s": 2200.0,
+  "cpu_baseline_mcells_per_s": 219.3,
+  "bandwidth_model_bytes_per_cell": 36.0,
+  "nodes": {
+    "P5000 (sm_61) devbox": {
+      "label": "P5000 (sm_61) devbox",
+      "gpu": "Quadro P5000, 6.1, 16384 MiB",
+      "measured_utc": "2026-07-20T01:58:01+00:00",
+      "kernel": "naive grid-stride (update_h + update_e per step)",
+      "sizes": [
+        {
+          "n": 96,
+          "cells": 884736,
+          "mcells_per_s": 2892.3,
+          "eff_bytes_per_cell": null
+        },
+        {
+          "n": 128,
+          "cells": 2097152,
+          "mcells_per_s": 2726.4,
+          "eff_bytes_per_cell": null
+        },
+        {
+          "n": 192,
+          "cells": 7077888,
+          "mcells_per_s": 2872.2,
+          "eff_bytes_per_cell": null
+        },
+        {
+          "n": 256,
+          "cells": 16777216,
+          "mcells_per_s": 2800.7,
+          "eff_bytes_per_cell": null
+        },
+        {
+          "n": 384,
+          "cells": 56623104,
+          "mcells_per_s": 2733.0,
+          "eff_bytes_per_cell": null
+        },
+        {
+          "n": 512,
+          "cells": 134217728,
+          "mcells_per_s": 2718.7,
+          "eff_bytes_per_cell": null
+        }
+      ],
+      "graded": {
+        "n": 512,
+        "mcells_per_s": 2611.8,
+        "penalty_pct": 3.9
+      }
+    },
+    "RTX 3090 (sm_86) server": {
+      "label": "RTX 3090 (sm_86) server",
+      "gpu": "NVIDIA GeForce RTX 3090, 8.6, 24576 MiB",
+      "measured_utc": "2026-07-20T01:58:05+00:00",
+      "kernel": "naive grid-stride (update_h + update_e per step)",
+      "sizes": [
+        {
+          "n": 96,
+          "cells": 884736,
+          "mcells_per_s": 10848.8,
+          "eff_bytes_per_cell": null
+        },
+        {
+          "n": 128,
+          "cells": 2097152,
+          "mcells_per_s": 11394.9,
+          "eff_bytes_per_cell": null
+        },
+        {
+          "n": 192,
+          "cells": 7077888,
+          "mcells_per_s": 11491.6,
+          "eff_bytes_per_cell": null
+        },
+        {
+          "n": 256,
+          "cells": 16777216,
+          "mcells_per_s": 11252.0,
+          "eff_bytes_per_cell": null
+        },
+        {
+          "n": 384,
+          "cells": 56623104,
+          "mcells_per_s": 10136.7,
+          "eff_bytes_per_cell": null
+        },
+        {
+          "n": 512,
+          "cells": 134217728,
+          "mcells_per_s": 9623.9,
+          "eff_bytes_per_cell": null
+        }
+      ],
+      "graded": {
+        "n": 512,
+        "mcells_per_s": 9628.5,
+        "penalty_pct": -0.0
+      }
+    }
+  },
+  "verdict": {
+    "mcps_3090_100M": 9623.9,
+    "target_met_3090_100M": true,
+    "speedup_vs_cpu_baseline": 43.9,
+    "graded_penalty_le_20pct": true,
+    "pass": true,
+    "plot": "p11_bench.png"
+  }
+}

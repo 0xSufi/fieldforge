@@ -23,9 +23,29 @@
         "64": 18.3,
         "128": 8.4
       },
-      "best": {"threads": 8, "mcells_per_s": 219.3},
+      "best": {
+        "threads": 8,
+        "mcells_per_s": 219.3
+      },
       "finding": "openEMS multithreading INVERSE-scales on this 955k-cell grid: 128 threads is 26x slower than 8 (thread sync + NUMA dominate; no affinity control in the engine). The '128-thread baseline' the GPU engine must beat is therefore effectively the 8-thread number; larger grids shift the optimum modestly upward but the engine never approaches the machine's 400+ GB/s aggregate bandwidth. P1's single-3090 target (>=1 Gcell/s) is ~5x the best CPU number here per the bandwidth model, and >=10x is expected on production multi-Mcell grids where CPU threading degrades further.",
       "note": "128t run did not reach -40 dB within its 1200 s timeout (energy -25 dB at 10k steps); speed figure is the steady-state MC/s report."
+    },
+    {
+      "id": "ffdtd-naive-v0",
+      "solver": "ffdtd 3D Yee naive kernel (this repo, commit c3be650)",
+      "measured_utc": "2026-07-19",
+      "nodes": {
+        "RTX 3090 (sm_86, binyu@server)": {
+          "512^3_134M_mcells_per_s": 9624,
+          "graded_penalty_pct": 0.0
+        },
+        "Quadro P5000 (sm_61, dev box)": {
+          "512^3_134M_mcells_per_s": 2719,
+          "graded_penalty_pct": 3.9
+        }
+      },
+      "speedup_vs_openems_epyc_best": 43.9,
+      "note": "naive grid-stride kernel, ~97 B/cell effective traffic; z-march tiling headroom to ~26 Gc/s ceiling remains unexploited. Source: validation/reports/p11_bench.json"
     }
   ]
 }
