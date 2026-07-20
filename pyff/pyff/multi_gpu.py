@@ -154,3 +154,40 @@ class DualSim:
             _dev(d)
             _rt.cudaFree(p)
         self.bufs = []
+
+
+def _local_tables(lines_mm, lo, hi, global_dt):
+    """GridTables for a z-slice [lo, hi) of the global lines, with the
+    GLOBAL dt (CFL must be domain-wide, not per-rank)."""
+    from .ffdtd_driver import grid_tables_from_lines
+    t = grid_tables_from_lines(lines_mm[0], lines_mm[1],
+                               lines_mm[2][lo:hi])
+    t.dt_norm = global_dt
+    return t
+
+
+class DualSimCpml(DualSim):
+    """DualSim + CPML: each rank absorbs its OUTER z face only; x/y
+    faces on both ranks; ghost planes never inside a PML (asserted).
+    Rank-local psi state at ghost rows only ever touches ghost fields,
+    which the exchange overwrites - interiors match single-GPU."""
+
+    def apply_cpml_global(self, lines_mm, depths, params=None):
+        from .cpml import apply_cpml
+        from .ffdtd_driver import grid_tables_from_lines
+        dxl, dxh, dyl, dyh, dzl, dzh = depths
+        S = self.split
+        nz = self.nz
+        assert dzl < S - 1 and dzh < nz - S - 1, \
+            "z PML must not reach the seam ghosts"
+        g = grid_tables_from_lines(*lines_mm)
+        self.set_dt(g.dt_norm)
+        t0 = _local_tables(lines_mm, 0, S + 1, g.dt_norm)
+        t1 = _local_tables(lines_mm, S - 1, nz, g.dt_norm)
+        _dev(self.devices[0])
+        apply_cpml(self.s0, t0, depths=(dxl, dxh, dyl, dyh, dzl, 0),
+                   params=params)
+        _dev(self.devices[1])
+        apply_cpml(self.s1, t1, depths=(dxl, dxh, dyl, dyh, 0, dzh),
+                   params=params)
+        return g

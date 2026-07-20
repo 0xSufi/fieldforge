@@ -1,0 +1,16 @@
+{
+  "id": "p13_cpml",
+  "title": "P1.3 dual-GPU with CPML (each rank absorbs its outer z face; x/y both)",
+  "hardware": "2x NVIDIA GeForce RTX 3090 + NVLink",
+  "grid": "512^3 all-face CPML(12)",
+  "steps": 200,
+  "single_gcells_s": 8.22,
+  "dual_gcells_s": 15.5,
+  "scaling": 1.884,
+  "correctness": "dual vs single BIT-EXACT (worst rel 0.0, test_dual_cpml_matches_single); z-seam wave into both z-PMLs residual -173.5 dB (test_dual_cpml_z_reflection)",
+  "gates": {
+    "scaling_min": 1.7,
+    "pass": true
+  },
+  "all_pass": true
+}
