@@ -25,6 +25,17 @@
     "ffdtd_over_wheeler_median": 1.3185978643278449,
     "v1_limitation": "single-E_t sheet overcounts two-face trace loss: Zs(Jb+Jt)^2 vs correct Zs(Jb^2+Jt^2); measured H split predicts x1.4, measured x1.32. Single-face sheets (planes) exact - plate gates 5.6%.",
     "v2_design": "face-split SIBC: keep sheet E_t=0 (PEC-like) and insert per-face impedance corrections into the two ADJACENT H-plane updates (independent Leontovich per face, recursive convolution per face). Restores the 10%% closed-form gate; est. one focused block.",
-    "goal_gate_status": "10%% closed-form gate NOT MET by v1 (documented deviation per kill-criteria discipline); envelope 1.1-1.6x pinned by test_msl_alpha_envelope"
+    "goal_gate_status": "10%% closed-form gate NOT MET by v1 (documented deviation per kill-criteria discipline); envelope 1.1-1.6x pinned by test_msl_alpha_envelope",
+    "openems_twin": {
+      "status": "INCONCLUSIVE - not used as a gate",
+      "measured": "alpha 4.5x Wheeler and FALLING with f (10.3 -> 6.3 dB/m over 6-19 GHz); conductor loss must rise as sqrt(f), so the sheet-minus-PEC differencing captured a harness artifact, not conductor loss",
+      "suspects": [
+        "EndCriteria 1e-4 (-40 dB) truncation biases |S21| low-f-heavier in the higher-Q PEC run",
+        "MSL port calibration differs between PEC and ConductingSheet runs (port Z0/eps_eff shift) and does not cancel in the ratio",
+        "0.1 mm uniform grid: openEMS ConductingSheet accuracy wants edge-refined mesh (thirds rule) at the strip"
+      ],
+      "rerun_requirements": "EndCriteria <= 1e-5, edge-refined mesh, matched-calibration ports (or lumped ports), run alongside the SIBC v2 face-split block",
+      "data": "p12_msl_oems.npy (kept for forensics)"
+    }
   }
 }

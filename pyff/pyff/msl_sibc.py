@@ -131,7 +131,8 @@ def msl_alpha_ffdtd(ns=6000):
     return fax[band], alpha / SCALE  # Np/mm
 
 
-def msl_alpha_openems(out_dir, threads=6, nsteps_max=120000):
+def msl_alpha_openems(out_dir, threads=6, nsteps_max=120000,
+                      post_only=False):
     """openEMS twin: ConductingSheet vs Metal, MSL ports; returns
     (f_hz, alpha_cond [Np/mm]). Report-time only (minutes, CPU)."""
     from CSXCAD import ContinuousStructure
@@ -173,7 +174,8 @@ def msl_alpha_openems(out_dir, threads=6, nsteps_max=120000):
                 MeasPlaneShift=20 * SCALE, priority=5))
         d = Path(out_dir) / ("sheet" if lossy else "pec")
         d.mkdir(parents=True, exist_ok=True)
-        fdtd.Run(str(d), cleanup=True)
+        if not post_only:
+            fdtd.Run(str(d), cleanup=True)
         f = np.linspace(2e9, 2e10, 120)
         for p in ports:
             p.CalcPort(str(d), f)
