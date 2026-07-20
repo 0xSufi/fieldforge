@@ -20,13 +20,17 @@ import pytest
 CORE = Path(__file__).parent.parent / "core"
 BUILD = CORE / "build"
 
+_prebuilt = (CORE / "build" / "libffdtd.so").exists()
 needs_cuda = pytest.mark.skipif(
-    shutil.which("nvcc") is None or shutil.which("cmake") is None,
-    reason="needs nvcc + cmake",
+    (shutil.which("nvcc") is None or shutil.which("cmake") is None)
+    and not _prebuilt,
+    reason="needs nvcc + cmake (or a prebuilt libffdtd.so)",
 )
 
 
 def _build() -> Path:
+    if shutil.which("cmake") is None:
+        return BUILD / "libffdtd.so"    # prebuilt (guard checked)
     subprocess.run(["cmake", "-S", str(CORE), "-B", str(BUILD),
                     "-DCMAKE_BUILD_TYPE=Release"], check=True,
                    capture_output=True, text=True)

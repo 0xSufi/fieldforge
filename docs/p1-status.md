@@ -141,3 +141,31 @@ over as diagnostic tool. Next: item 3 SIBC alpha closure (resonator-Q).
 
 CI at close: dev cuda tier PASSED (guards 98.6/101.1%), server 40
 passed + 1 skip (guards 99.9/99.9%).
+
+## P1.3 completion + P2 kickoff (ff-p12-main, 2026-07-20)
+
+1. DUAL-CPML: DONE 9ff87d7 - per-rank outer-z-face slabs, seam clear;
+   bit-exact vs single, plane-wave leak -173.5 dB, 1.884x @512^3.
+2. DUAL BOARD SOLVES (adopted ports lane 13:48 per protocol): DONE -
+   ff_ports_step_hook (additive), solve() decomposed into shared
+   _prepare/_attach_ports/_extract, DualBoardSolver.solve() live,
+   --engine dual. Root-caused set_graded dt-bake ordering (fields now
+   bit-exact vs single w/ graded+materials+CPML). Gates: msl dual-vs-single max|dS|
+   0.0178 dB (tol 0.05, PASS); Jetson wall-clock Jetson csi_clk L1 wall-clock single 156.0s -> dual 122.2s (1.277x; asymmetric 47/13 z-split after auto air-pad - flat boards want an x-split, queued for P2) - p13_board.json.
+3. SIBC v3 EDGE DAMPING: DONE 9e13ef8 - gamma=3.35 calibrated, alpha
+   ratios 0.991/0.992 at BOTH resonator lengths (gate [0.90,1.10]).
+4. AUTO-CONVERGENCE LOOP: DONE 051e1ac - linear |S| metric, outer-grid
+   stability, dt-matched steps; msl/lpf/coupled/patch ALL PASS
+   (bounds 0.037-0.050) in minutes.
+5. MESH GAUNTLET v0: IN FLIGHT - 3/12 converged so far (jetson
+   csi_clk/csi_d0/can), cp_main_cv_a running; report at close.
+6. NF2FF viz seed: ffdtd patch pattern shipped (6.25 dB peak);
+   openEMS twin PARKED with findings (validation/reports/
+   p15_nf2ff_PARKED.md) - resonance assumption needs verifying before
+   the 1 dB comparison is meaningful.
+
+Lab change (user directive): workstation3 (RTX 3090, no CUDA toolchain)
+replaces the P5000 as CUDA canary - runs the rig-built libffdtd.so
+(prebuilt-.so support added to load_lib + test guards), tier
+`run_ci.sh cuda-ws3`: 41 passed / 6 skipped, perf 100.4%/100.0% of the
+rig 3090 baseline.

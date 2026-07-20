@@ -41,7 +41,13 @@ def load_lib(build: bool = True) -> ctypes.CDLL:
     if _lib_cache is not None:
         return _lib_cache
     if shutil.which("nvcc") is None or shutil.which("cmake") is None:
-        raise FfdtdUnavailable("needs nvcc + cmake")
+        # no toolchain: a prebuilt libffdtd.so (same-arch GPU, static
+        # cudart) is a first-class citizen - canary boxes ship it
+        if (BUILD / "libffdtd.so").exists():
+            build = False
+        else:
+            raise FfdtdUnavailable("needs nvcc + cmake (or a prebuilt "
+                                   f"libffdtd.so in {BUILD})")
     if build:
         for cmd in (["cmake", "-S", str(CORE), "-B", str(BUILD),
                      "-DCMAKE_BUILD_TYPE=Release"],

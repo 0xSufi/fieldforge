@@ -255,6 +255,24 @@ int ff_ports_run(FfPorts* p, int nsteps, const float* src_wave) {
     return 0;
 }
 
+// Per-step accumulation WITHOUT stepping (dual-GPU drivers own the
+// step+halo loop). Exactly the ff_ports_run body minus the step call.
+// Added under the COORDINATION.md adoption protocol (requested 12:01,
+// ports lane idle > 2h) - additive, no change to existing paths.
+int ff_ports_step_hook(FfPorts* p, float src_val, int do_inject) {
+    int vi_grid = (p->n_ports + 31) / 32;
+    int dft_total = p->n_ports * p->n_freq * 3;
+    int dft_grid = (dft_total + 127) / 128;
+    if (do_inject && p->src_port >= 0) {
+        const Port& pt = p->ports[p->src_port];
+        inject<<<(pt.k_hi - pt.k_lo + 63) / 64, 64>>>(*p, src_val);
+    }
+    gather_vi<<<vi_grid, 32>>>(*p);
+    dft_accum<<<dft_grid, 128>>>(*p);
+    p->step_count++;
+    return (int)cudaGetLastError();
+}
+
 int ff_ports_get(FfPorts* p, float* v_re, float* v_im, float* i_re,
                  float* i_im, float* fx_re, float* fx_im) {
     int n = p->n_ports * p->n_freq;

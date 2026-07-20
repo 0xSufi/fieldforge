@@ -21,16 +21,21 @@ import numpy as np
 import pytest
 
 CORE = Path(__file__).parent.parent / "core"
+BUILD = CORE / "build"
 NM = 1_000_000
 
+_prebuilt = (CORE / "build" / "libffdtd.so").exists()
 needs_cuda = pytest.mark.skipif(
-    shutil.which("nvcc") is None or shutil.which("cmake") is None,
-    reason="needs nvcc + cmake",
+    (shutil.which("nvcc") is None or shutil.which("cmake") is None)
+    and not _prebuilt,
+    reason="needs nvcc + cmake (or a prebuilt libffdtd.so)",
 )
 
 
 @pytest.fixture(scope="module")
 def built():
+    if shutil.which("cmake") is None:
+        return True                     # prebuilt (guard checked)
     subprocess.run(["cmake", "--build", str(CORE / "build"), "-j"],
                    check=True, capture_output=True, text=True)
     return True

@@ -152,23 +152,10 @@ class FfdtdBoardSolver:
         # dielectric-loss reference: kappa exact at band center
         self.loss_f0_hz = 0.5 * fmax_hz
 
-    def solve(self, excite: int, nsteps: int = 40000) -> dict:
-        lib = self.lib
+    def _prepare(self):
+        """Materials + port resistor columns + port cell descriptors -
+        ctx-independent (shared by single- and dual-GPU paths)."""
         t = self.t
-        nx, ny, nz = len(self.lx), len(self.ly), len(self.lz)
-        ctx = ctypes.c_void_p()
-        assert lib.ff_yee3d_create(ctypes.byref(ctx), nx, ny, nz,
-                                   ctypes.c_float(0.9), 0, 0, 0) == 0
-        assert lib.ff_yee3d_set_dt(ctx, ctypes.c_float(t.dt_norm)) == 0
-        keep = []
-        arrs = [t.x.dual, t.y.dual, t.z.dual, t.x.primal, t.y.primal, t.z.primal]
-        ptrs = []
-        for a in arrs:
-            a, p = _fp(a)
-            keep.append(a)
-            ptrs.append(p)
-        assert lib.ff_yee3d_set_graded(ctx, *ptrs) == 0
-
         # materials + port resistor columns
         mat, eps, kap = rasterize_materials(self.geometry, t,
                                             self.lx, self.ly, self.lz,
@@ -245,6 +232,93 @@ class FfdtdBoardSolver:
             sign = 1.0 if d in ("+x", "+y") else -1.0
             port_cells.append((mi, mj, i, j, k_lo, k_hi, r_norm, dz_cells,
                                flux_w, axis, a_loop, p0, p1, k0, k1, sign))
+        return mat, eps, kap, port_cells
+
+    def _attach_ports(self, lib, ctx, port_cells, excite, keep):
+        """ff_ports context on an existing engine ctx (shared paths)."""
+        freq = np.linspace(max(self.fmax_hz / self.nrfreq, 1e6),
+                           self.fmax_hz, self.nrfreq)
+        dt_s = self.t.dt_seconds
+        fps, fps_p = _fp(freq * dt_s)
+        keep.append(fps)
+        pctx = ctypes.c_void_p()
+        assert lib.ff_ports_create(ctypes.byref(pctx), ctx, self.nrfreq,
+                                   fps_p) == 0
+        for (mi, mj, fi, fj, k_lo, k_hi, r_norm, dz_cells, flux_w, axis,
+             a_loop, p0, p1, k0, k1, sign), gp in zip(port_cells,
+                                                      self.ports):
+            dz_arr, dz_p = _fp(dz_cells)
+            keep.append(dz_arr)
+            fw_arr, fw_p = _fp(flux_w.ravel())
+            keep.append(fw_arr)
+            assert lib.ff_ports_add(
+                pctx, mi, mj, fi, fj, k_lo, k_hi, ctypes.c_float(r_norm),
+                dz_p, fw_p, axis, a_loop, p0, p1, k0, k1,
+                ctypes.c_float(sign), 1 if gp.number == excite else 0) == 0
+        assert lib.ff_ports_alloc_acc(pctx) == 0
+        return pctx, freq
+
+    def _extract(self, lib, pctx, freq, excite):
+        """Fetch accumulators, assemble V/I/a/b per port (shared)."""
+        dt_s = self.t.dt_seconds
+        n = len(self.ports) * self.nrfreq
+        v_re, v_re_p = _fp(np.zeros(n))
+        v_im, v_im_p = _fp(np.zeros(n))
+        i_re, i_re_p = _fp(np.zeros(n))
+        i_im, i_im_p = _fp(np.zeros(n))
+        x_re, x_re_p = _fp(np.zeros(n))
+        x_im, x_im_p = _fp(np.zeros(n))
+        assert lib.ff_ports_get(pctx, v_re_p, v_im_p, i_re_p, i_im_p,
+                                x_re_p, x_im_p) == 0
+        out = {"freq_hz": freq, "ports": {}}
+        for q, gp in enumerate(self.ports):
+            V = (v_re[q * self.nrfreq:(q + 1) * self.nrfreq]
+                 + 1j * v_im[q * self.nrfreq:(q + 1) * self.nrfreq])
+            if gp.z_lo_mm > gp.z_hi_mm:
+                V = -V
+            I = (i_re[q * self.nrfreq:(q + 1) * self.nrfreq]
+                 + 1j * i_im[q * self.nrfreq:(q + 1) * self.nrfreq])
+            X = (x_re[q * self.nrfreq:(q + 1) * self.nrfreq]
+                 + 1j * x_im[q * self.nrfreq:(q + 1) * self.nrfreq])
+            omega_step = 2 * np.pi * freq * dt_s
+            I = I - 1j * (omega_step / self.t.dt_norm) * X
+            if gp.z_lo_mm > gp.z_hi_mm:
+                I = -I
+            r = gp.r_ohm / ETA0
+            sr = np.sqrt(r)
+            a = (V + I * r) / (2 * sr)
+            b = (V - I * r) / (2 * sr)
+            out["ports"][gp.number] = {"V": V, "I": I, "a": a, "b": b,
+                                       "r_ohm": gp.r_ohm}
+        out["excited"] = excite
+        return out
+
+    def make_excitation(self, nsteps):
+        dt_s = self.t.dt_seconds
+        tt = np.arange(nsteps)
+        f0 = 0.55 * self.fmax_hz * dt_s
+        bw = 0.45 * self.fmax_hz * dt_s
+        t0 = 3.0 / bw
+        return (np.sin(2 * np.pi * f0 * (tt - t0))
+                * np.exp(-((tt - t0) * bw * 2.0) ** 2)).astype(np.float32)
+
+    def solve(self, excite: int, nsteps: int = 40000) -> dict:
+        lib = self.lib
+        t = self.t
+        nx, ny, nz = len(self.lx), len(self.ly), len(self.lz)
+        ctx = ctypes.c_void_p()
+        assert lib.ff_yee3d_create(ctypes.byref(ctx), nx, ny, nz,
+                                   ctypes.c_float(0.9), 0, 0, 0) == 0
+        assert lib.ff_yee3d_set_dt(ctx, ctypes.c_float(t.dt_norm)) == 0
+        keep = []
+        arrs = [t.x.dual, t.y.dual, t.z.dual, t.x.primal, t.y.primal, t.z.primal]
+        ptrs = []
+        for a in arrs:
+            a, p = _fp(a)
+            keep.append(a)
+            ptrs.append(p)
+        assert lib.ff_yee3d_set_graded(ctx, *ptrs) == 0
+        mat, eps, kap, port_cells = self._prepare()
 
         mflat = np.ascontiguousarray(
             mat.transpose(2, 1, 0).ravel())        # x-fastest layout
@@ -270,74 +344,14 @@ class FfdtdBoardSolver:
         assert lib.ff_yee3d_set_cpml(ctx, d, d + 1, d, d + 1, d, d + 1,
                                      *tabs) == 0
 
-        # ports + DFT
-        freq = np.linspace(max(self.fmax_hz / self.nrfreq, 1e6),
-                           self.fmax_hz, self.nrfreq)
-        dt_s = t.dt_seconds
-        fps, fps_p = _fp(freq * dt_s)               # cycles per step
-        pctx = ctypes.c_void_p()
-        assert lib.ff_ports_create(ctypes.byref(pctx), ctx, self.nrfreq,
-                                   fps_p) == 0
-        for (mi, mj, fi, fj, k_lo, k_hi, r_norm, dz_cells, flux_w, axis,
-             a_loop, p0, p1, k0, k1, sign), gp in zip(port_cells, self.ports):
-            dz_arr, dz_p = _fp(dz_cells)
-            keep.append(dz_arr)
-            fw_arr, fw_p = _fp(flux_w.ravel())
-            keep.append(fw_arr)
-            assert lib.ff_ports_add(
-                pctx, mi, mj, fi, fj, k_lo, k_hi, ctypes.c_float(r_norm),
-                dz_p, fw_p, axis, a_loop, p0, p1, k0, k1,
-                ctypes.c_float(sign), 1 if gp.number == excite else 0) == 0
-        assert lib.ff_ports_alloc_acc(pctx) == 0
-
-        # DC-free excitation
-        tt = np.arange(nsteps)
-        f0 = 0.55 * self.fmax_hz * dt_s             # cycles/step
-        bw = 0.45 * self.fmax_hz * dt_s
-        t0 = 3.0 / bw
-        src = (np.sin(2 * np.pi * f0 * (tt - t0))
-               * np.exp(-((tt - t0) * bw * 2.0) ** 2)).astype(np.float32)
+        pctx, freq = self._attach_ports(lib, ctx, port_cells, excite,
+                                        keep)
+        src = self.make_excitation(nsteps)
         src_a, src_p = _fp(src)
         assert lib.ff_ports_run(pctx, nsteps, src_p) == 0
-
-        n = len(self.ports) * self.nrfreq
-        v_re, v_re_p = _fp(np.zeros(n))
-        v_im, v_im_p = _fp(np.zeros(n))
-        i_re, i_re_p = _fp(np.zeros(n))
-        i_im, i_im_p = _fp(np.zeros(n))
-        x_re, x_re_p = _fp(np.zeros(n))
-        x_im, x_im_p = _fp(np.zeros(n))
-        assert lib.ff_ports_get(pctx, v_re_p, v_im_p, i_re_p, i_im_p,
-                                x_re_p, x_im_p) == 0
+        out = self._extract(lib, pctx, freq, excite)
         lib.ff_ports_destroy(pctx)
         lib.ff_yee3d_destroy(ctx)
-
-        out = {"freq_hz": freq, "ports": {}}
-        for q, gp in enumerate(self.ports):
-            V = (v_re[q * self.nrfreq:(q + 1) * self.nrfreq]
-                 + 1j * v_im[q * self.nrfreq:(q + 1) * self.nrfreq])
-            # polarity: V integrated +z; flip when the trace sheet is the
-            # high-z side so 'into the line' is consistent across ports
-            if gp.z_lo_mm > gp.z_hi_mm:
-                V = -V
-            I = (i_re[q * self.nrfreq:(q + 1) * self.nrfreq]
-                 + 1j * i_im[q * self.nrfreq:(q + 1) * self.nrfreq])
-            # Ampere-Maxwell: conduction current = loop - jw * D-flux over
-            # the non-conductor part of the loop area (the loop legs sit a
-            # cell away from the sheet and miss that displacement current)
-            X = (x_re[q * self.nrfreq:(q + 1) * self.nrfreq]
-                 + 1j * x_im[q * self.nrfreq:(q + 1) * self.nrfreq])
-            omega_step = 2 * np.pi * freq * dt_s
-            I = I - 1j * (omega_step / self.t.dt_norm) * X
-            if gp.z_lo_mm > gp.z_hi_mm:
-                I = -I
-            r = gp.r_ohm / ETA0
-            sr = np.sqrt(r)
-            a = (V + I * r) / (2 * sr)
-            b = (V - I * r) / (2 * sr)
-            out["ports"][gp.number] = {"V": V, "I": I, "a": a, "b": b,
-                                       "r_ohm": gp.r_ohm}
-        out["excited"] = excite
         return out
 
 

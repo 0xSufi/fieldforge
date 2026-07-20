@@ -33,6 +33,26 @@ case "$TIER" in
   solver) run_unit; run_solver ;;
   cuda)   run_cuda ;;
   gpu-solver) run_gpu_solver ;;
+  cuda-ws3)
+    # canary box: no CUDA toolchain - tests run against the rig-built
+    # libffdtd.so (same sm_86 arch, static cudart)
+    WS=binyu@workstation3
+    RIG=binyu@192.168.1.252
+    for h in "$WS" "$RIG"; do
+      if ! ssh -o BatchMode=yes -o ConnectTimeout=8 "$h" true 2>/dev/null; then
+        echo "FATAL: $h unreachable (lab access)." >&2; exit 2
+      fi
+    done
+    rsync -aq --exclude .git --exclude "*_work" --exclude core/build \
+      --exclude core/build-march "$(pwd)" "$WS":~/
+    rsync -aq --exclude .git --exclude "*_work" --exclude core/build \
+      "$(pwd)" "$RIG":~/
+    ssh "$RIG" "cd ~/fieldforge/core && cmake -B build -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build build -j >/dev/null"
+    scp -q "$RIG":~/fieldforge/core/build/libffdtd.so /tmp/ffdtd-ws3.so
+    ssh "$WS" "mkdir -p ~/fieldforge/core/build"
+    scp -q /tmp/ffdtd-ws3.so "$WS":~/fieldforge/core/build/libffdtd.so
+    ssh "$WS" "cd ~/fieldforge && FFDTD_BUILD_DIR=\$HOME/fieldforge/core/build LD_LIBRARY_PATH=\$HOME/opt/lib ~/opt/ff-venv/bin/python -m pytest tests/test_cuda_1d.py tests/test_cuda_3d.py tests/test_cuda_cpml.py tests/test_cuda_march.py tests/test_cuda_debye.py tests/test_cuda_sibc.py tests/test_resonator_q.py tests/test_liveview.py tests/test_halo.py tests/test_dual_gpu.py tests/test_dual_board.py tests/test_ffdtd_driver.py -q && FFDTD_BUILD_DIR=\$HOME/fieldforge/core/build LD_LIBRARY_PATH=\$HOME/opt/lib ~/opt/ff-venv/bin/python ci/perf_guard.py"
+    ;;
   cuda-server)
     HOST=binyu@192.168.1.252
     if ! ssh -o BatchMode=yes -o ConnectTimeout=8 "$HOST" true 2>/dev/null; then
@@ -40,7 +60,7 @@ case "$TIER" in
     fi
     rsync -aq --exclude .git --exclude "*_work" --exclude core/build \
       "$(pwd)" "$HOST":~/
-    ssh "$HOST" "cd ~/fieldforge/core && cmake -B build -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build build -j >/dev/null && cd ~/fieldforge && ~/opt/ff-venv/bin/python -m pytest tests/test_cuda_1d.py tests/test_cuda_3d.py tests/test_cuda_cpml.py tests/test_cuda_march.py tests/test_cuda_debye.py tests/test_cuda_sibc.py tests/test_resonator_q.py tests/test_liveview.py tests/test_halo.py tests/test_dual_gpu.py tests/test_ffdtd_driver.py -q && ~/opt/ff-venv/bin/python ci/perf_guard.py"
+    ssh "$HOST" "cd ~/fieldforge/core && cmake -B build -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build build -j >/dev/null && cd ~/fieldforge && ~/opt/ff-venv/bin/python -m pytest tests/test_cuda_1d.py tests/test_cuda_3d.py tests/test_cuda_cpml.py tests/test_cuda_march.py tests/test_cuda_debye.py tests/test_cuda_sibc.py tests/test_resonator_q.py tests/test_liveview.py tests/test_halo.py tests/test_dual_gpu.py tests/test_dual_board.py tests/test_ffdtd_driver.py -q && ~/opt/ff-venv/bin/python ci/perf_guard.py"
     ;;
   all)    run_unit; run_kicad; run_solver; run_cuda; run_gpu_solver ;;
   server)

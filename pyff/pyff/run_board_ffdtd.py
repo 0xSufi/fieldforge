@@ -121,10 +121,11 @@ def compare_to_reference(freq, s, ref_s4p: Path, out_dir: Path,
 
 
 def run_from_simspec(spec_path: Path, out_dir: Path, nsteps=40000,
-                     progress=print) -> dict:
+                     progress=print, engine="single") -> dict:
     """Two-stage mode: KiCad extraction happens on the dev box (CPU),
     the solve runs wherever the GPU is (server) from the SimSpec JSON
-    (geometry + baked grids + ports are all embedded)."""
+    (geometry + baked grids + ports are all embedded).
+    engine="dual" runs DualBoardSolver (2 GPUs, z-split, NVLink)."""
     from .ffdtd_solver import FfdtdBoardSolver, s_matrix
     from .simspec import SimSpec
 
@@ -133,11 +134,17 @@ def run_from_simspec(spec_path: Path, out_dir: Path, nsteps=40000,
     cells = ((len(spec.grid_x) - 1) * (len(spec.grid_y) - 1)
              * (len(spec.grid_z) - 1))
     progress(f"simspec {spec.name}: {cells / 1e6:.2f} Mcells, "
-             f"{len(spec.ports)} ports")
-    solver = FfdtdBoardSolver(spec.geometry, list(spec.grid_x),
-                              list(spec.grid_y), list(spec.grid_z),
-                              gpu_ports_from_spec(spec),
-                              fmax_hz=spec.fmax_hz)
+             f"{len(spec.ports)} ports, engine {engine}")
+    gports = gpu_ports_from_spec(spec)
+    if engine == "dual":
+        from .dual_board import DualBoardSolver
+        solver = DualBoardSolver(spec.geometry, list(spec.grid_x),
+                                 list(spec.grid_y), list(spec.grid_z),
+                                 gports, fmax_hz=spec.fmax_hz)
+    else:
+        solver = FfdtdBoardSolver(spec.geometry, list(spec.grid_x),
+                                  list(spec.grid_y), list(spec.grid_z),
+                                  gports, fmax_hz=spec.fmax_hz)
     t0 = time.time()
     results = [solver.solve(excite=p.number, nsteps=nsteps)
                for p in spec.ports]
@@ -148,7 +155,8 @@ def run_from_simspec(spec_path: Path, out_dir: Path, nsteps=40000,
                        name=spec.name + "-ffdtd")
     ts = out_dir / f"{spec.name}-ffdtd.s{len(spec.ports)}p"
     net.write_touchstone(str(ts.with_suffix("")))
-    meta = {"engine": "ffdtd", "cells": cells, "nsteps": nsteps,
+    meta = {"engine": f"ffdtd-{engine}", "cells": cells,
+            "z_pad_planes": getattr(solver, "z_pad_planes", 0), "nsteps": nsteps,
             "ports": len(spec.ports), "wallclock_s": round(wall, 1),
             "touchstone": ts.name, "simspec": str(spec_path)}
     (out_dir / "report-ffdtd.json").write_text(json.dumps(meta, indent=2))
@@ -167,9 +175,12 @@ def main(argv=None) -> int:
     ap.add_argument("--compare-s4p", type=Path, default=None)
     ap.add_argument("--from-simspec", action="store_true",
                     help="BOARD is a simspec.json; solve only")
+    ap.add_argument("--engine", choices=("single", "dual"),
+                    default="single")
     a = ap.parse_args(argv)
     if a.from_simspec:
-        r = run_from_simspec(a.board, a.out, nsteps=a.nsteps)
+        r = run_from_simspec(a.board, a.out, nsteps=a.nsteps,
+                             engine=a.engine)
     else:
         r = run_ffdtd(a.board, a.nets, a.out, a.fmax, ref_layer=a.ref,
                       nsteps=a.nsteps)

@@ -179,7 +179,7 @@ def main():
         report["entries"][name] = e
         rp.write_text(json.dumps(report, indent=2))
         print(f"  {e['status']}: "
-              f"{e.get('bound_db', e.get('diagnostic', ''))}", flush=True)
+              f"{e.get('bound_lin', e.get('diagnostic', ''))}", flush=True)
     done = [e for e in report["entries"].values()]
     conv = [e for e in done if e["status"] == "converged"]
     report["completion"] = round(len(conv) / max(len(done), 1), 3)

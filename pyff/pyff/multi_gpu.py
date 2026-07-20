@@ -34,14 +34,15 @@ def _dev(d):
 
 
 class DualSim:
-    def __init__(self, nx, ny, nz, courant=0.98, devices=(0, 1)):
+    def __init__(self, nx, ny, nz, courant=0.98, devices=(0, 1),
+                 split=None):
         self.lib = load_lib()
         for fn in ("ff_yee3d_step_h", "ff_yee3d_step_e", "ff_yee3d_sync",
                    "ff_halo_pack", "ff_halo_unpack"):
             getattr(self.lib, fn).restype = ctypes.c_int
         self.nx, self.ny, self.nz = nx, ny, nz
         self.devices = devices
-        self.split = nz // 2                  # rank0 owns [0, split)
+        self.split = split if split is not None else nz // 2
         nz0 = self.split + 1                  # + ghost top
         nz1 = (nz - self.split) + 1           # + ghost bottom
         self.local_nz = (nz0, nz1)
@@ -171,6 +172,27 @@ class DualSimCpml(DualSim):
     faces on both ranks; ghost planes never inside a PML (asserted).
     Rank-local psi state at ghost rows only ever touches ghost fields,
     which the exchange overwrites - interiors match single-GPU."""
+
+    def set_graded_global(self, lines_mm):
+        """Per-rank graded spacing tables: global x/y, z = SLICES of the
+        GLOBAL z tables (mandatory for board grids). Recomputing tables
+        from sliced lines would edge-pad the seam-adjacent entries, and
+        the recomputed boundary H divides by exactly those - correct on
+        uniform grids by coincidence, wrong on graded ones."""
+        from .ffdtd_driver import grid_tables_from_lines
+        g = grid_tables_from_lines(*lines_mm)
+        # set_graded bakes CURRENT dt into the device tables (dt/dx) -
+        # the global dt must be in place first, not the ctor default
+        self.set_dt(g.dt_norm)
+        S = self.split
+        zd = np.asarray(g.z.dual, np.float32)
+        zp = np.asarray(g.z.primal, np.float32)
+        for d, s, sl in ((self.devices[0], self.s0, np.s_[:S + 1]),
+                         (self.devices[1], self.s1, np.s_[S - 1:])):
+            _dev(d)
+            s.set_graded(g.x.dual, g.y.dual, zd[sl],
+                         g.x.primal, g.y.primal, zp[sl])
+        return g
 
     def apply_cpml_global(self, lines_mm, depths, params=None):
         from .cpml import apply_cpml

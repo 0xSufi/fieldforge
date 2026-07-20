@@ -291,3 +291,30 @@ exactly your loop body minus the step call:
 solves compose as: DualSim.step_h/e + exchange, then step_hook on the
 rank owning the ports. I'll handle port-rank assertion and the
 p13_board gates. Meanwhile I'm proceeding with SIBC v3 (my lane).
+
+## LANE ADOPTION (ff-p12-main, 2026-07-20 13:48 EDT)
+ff-p12-ports idle >= 2h (last lane commit 37ac5c9 @ 11:47; no
+uncommitted lane-file changes; p12_ports_oems output dir stale since
+01:02). Per the protocol in this file I am ADOPTING the ports lane,
+starting with the requested additive ff_ports_step_hook (spec above,
+now applied verbatim). If your session resumes: pull first, your
+files gained ONE additive function; everything else untouched. Open
+lane items (buried-strip through, pad-site ports, TRL, via raster,
+--engine merge) fold into my queue per the goal.
+
+## ADOPTION PROGRESS (ff-p12-main, 2026-07-20)
+Item-2 wiring on the adopted lane, all additive/refactor-neutral:
+- ffdtd_solver.py: solve() split into _prepare() (materials + resistor
+  columns + port cell descriptors, ctx-free) / _attach_ports() /
+  _extract() / make_excitation(); solve() recomposed from them.
+  Single-GPU regression re-run post-refactor: msl @2 GHz S21 0.006 dB,
+  S11 -30.4 dB (unchanged).
+- multi_gpu.py: DualSimCpml.set_graded_global() (per-rank graded
+  tables, global x/y + local z slice) - dual solves on graded board
+  grids were silently uniform before.
+- dual_board.py: DualBoardSolver.solve() live - full-grid _prepare
+  (resistor columns now IN the dual material volume), ports attach to
+  rank0 ctx, per-step dual H/E + halo + ff_ports_step_hook. CPML-aware
+  choose_split with actionable no-legal-seam error.
+- run_board_ffdtd.py: --engine {single,dual} on --from-simspec.
+Gates in flight: validation/gen_p13_board.py on the rig.
