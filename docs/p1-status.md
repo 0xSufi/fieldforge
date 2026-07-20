@@ -115,3 +115,29 @@ heatmaps; MSL demo 20 frames, ALL PASS; unit tier 54 tests).
 Item 2 ports fixes: ff-p12-ports ACTIVE in-lane (openEMS primitive-drop
 forensics fe2a4e8/2bd6130, Jetson exc2 rerun in flight) - viewer handed
 over as diagnostic tool. Next: item 3 SIBC alpha closure (resonator-Q).
+
+## Post-P1.2 queue close-out (ff-p12-main)
+
+1. P1.5-V1 viewer: DONE 75c7644/ecf4c48 (dumps, ff-view, Js heatmaps,
+   MSL demo ALL PASS; handed to ports lane as diagnostic).
+2. Ports fixes: ff-p12-ports ACTIVE in-lane (primitive-drop forensics,
+   corridor-refine root-cause fix 2bd6130, Jetson rerun in flight).
+   Battery 6/6 + stripline + TRL band remain THEIR deliverables;
+   tracked in COORDINATION.md.
+3. SIBC alpha: resonator-Q instrument DONE 1115908 - window-immune,
+   control-subtracted; ratios 0.756/0.748 at two lengths reconcile the
+   transmission-harness spread and localize the v2 deficit to UNDAMPED
+   STRIP EDGE FACES (~25%). v3 edge-column damping is the remaining
+   physics, iterable in minutes with this instrument. openEMS twin
+   rerun still conventions-blocked (spec unchanged in p12_sibc.json).
+4. Cleanups: README ABI/composition contract DONE 08c06a4; via
+   rasterization + --engine merge = ports lane; CPML dedup blocked
+   while two sessions live.
+5. P1.5-V2 live viewer: DONE e8cf16b/0c81426 - CUDA raymarch from live
+   fields, 19.6 fps solve+render at 6.4 Mcells on the 3090 (gate 10).
+6. P1.3 prep: halo pack/unpack + roundtrip gate DONE a9050bb.
+   NVLink bridge install instruction DELIVERED - dual-GPU work waits
+   on physical install + user confirmation.
+
+CI at close: dev cuda tier PASSED (guards 98.6/101.1%), server 40
+passed + 1 skip (guards 99.9/99.9%).
