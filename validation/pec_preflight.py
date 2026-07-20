@@ -84,14 +84,20 @@ def components(pts, edges):
     return np.array([find(i) for i in range(len(pts))])
 
 
-def comp_at(pts, roots, x, y, z, tol_xy=0.25, tol_z=0.02):
+def comp_at(pts, roots, x, y, z, tol_xy=0.08, tol_z=0.02):
+    """Component of the PEC point NEAREST the probe site.
+
+    tol_xy must stay below half a trace width: with a generous window
+    the majority vote in a tight-CPW region returns the POUR's component
+    and every site reads 'shorted' (StickHub false alarm, 2026-07-20).
+    """
     d = (np.abs(pts[:, 0] - x) < tol_xy) & (np.abs(pts[:, 1] - y) < tol_xy) \
         & (np.abs(pts[:, 2] - z) < tol_z)
     idx = np.where(d)[0]
     if not len(idx):
         return None
-    vals, cnt = np.unique(roots[idx], return_counts=True)
-    return int(vals[np.argmax(cnt)])
+    dd = (pts[idx, 0] - x) ** 2 + (pts[idx, 1] - y) ** 2
+    return int(roots[idx[np.argmin(dd)]])
 
 
 def dump_pec(spec, workdir: Path) -> Path:

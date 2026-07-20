@@ -341,10 +341,35 @@ def extract_copper(board, nets: Sequence[str], stackup: Stackup,
     report.counts.update(tracks=n_tracks, zone_polygons=n_zone_polys, pad_shapes=n_pads)
 
     out = []
+    merged_by_key = {}
     for (layer_name, net), geoms in sorted(buckets.items()):
         merged = unary_union(geoms)
+        merged_by_key[(layer_name, net)] = merged
         out.append(CopperLayerGeometry(
             layer_name=layer_name, polygons=_shapely_to_model(merged), net=net))
+
+    # copper consistency audit: different-net copper overlapping on one
+    # layer means the model will FUSE those nets the moment it is meshed
+    # - no solver or mesh downstream can un-short it. Seen on StickHub:
+    # stale zone fills + THT-pad/track overlaps put up to 0.29 mm^2 of
+    # /U1D+ copper inside GND at the port sites (measured 0.9-3.2 ohm
+    # "calibration failures" that were really board-data defects).
+    NM2 = 1e12   # nm^2 per mm^2
+    layers = sorted({k[0] for k in merged_by_key})
+    for layer_name in layers:
+        nets_here = [n for (l, n) in merged_by_key if l == layer_name]
+        for i, a in enumerate(nets_here):
+            for b in nets_here[i + 1:]:
+                inter = merged_by_key[(layer_name, a)].intersection(
+                    merged_by_key[(layer_name, b)])
+                if inter.area > 1e6:   # > 0.001 mm^2
+                    c = inter.centroid
+                    report.warnings.append(
+                        f"copper-overlap: {a} and {b} share "
+                        f"{inter.area / NM2:.4f} mm^2 on {layer_name} near "
+                        f"({c.x / 1e6:.2f},{c.y / 1e6:.2f}) mm - nets WILL "
+                        f"fuse in the model (stale zone fill or DRC "
+                        f"violation in the board data)")
     return tuple(out)
 
 
