@@ -1,0 +1,22 @@
+{
+  "report": "p11_env",
+  "generated_utc": "2026-07-20T01:45:56+00:00",
+  "nodes": {
+    "devbox": {
+      "nvcc": "Build cuda_12.0.r12.0/compiler.32267302_0",
+      "gpu": "Quadro P5000, 6.1, 570.211.01",
+      "gates_1d": "5 passed (test_cuda_1d.py)"
+    },
+    "server": {
+      "nvcc": "Build cuda_12.4.r12.4/compiler.34097967_0",
+      "gpu": "NVIDIA GeForce RTX 3090, 8.6, 580.126.09",
+      "gcc_fallbacks": "/usr/bin/gcc-13 /usr/bin/gcc-14",
+      "gates_1d": "5 passed on RTX 3090 (sm_86 build)"
+    }
+  },
+  "arch_matrix": [
+    "sm_61 (P5000)",
+    "sm_86 (RTX 3090)"
+  ],
+  "ci_tier": "ci/run_ci.sh cuda-server (rsync + remote build + gates)"
+}

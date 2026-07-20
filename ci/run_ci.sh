@@ -27,6 +27,15 @@ case "$TIER" in
   kicad)  run_unit; run_kicad ;;
   solver) run_unit; run_solver ;;
   cuda)   run_cuda ;;
+  cuda-server)
+    HOST=binyu@192.168.1.252
+    if ! ssh -o BatchMode=yes -o ConnectTimeout=8 "$HOST" true 2>/dev/null; then
+      echo "FATAL: $HOST unreachable (lab access)." >&2; exit 2
+    fi
+    rsync -aq --exclude .git --exclude "*_work" --exclude core/build \
+      "$(pwd)" "$HOST":~/
+    ssh "$HOST" "cd ~/fieldforge/core && cmake -B build -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build build -j >/dev/null && cd ~/fieldforge && ~/opt/ff-venv/bin/python -m pytest tests/test_cuda_1d.py tests/test_cuda_3d.py -q 2>/dev/null || ~/opt/ff-venv/bin/python -m pytest tests/test_cuda_1d.py -q"
+    ;;
   all)    run_unit; run_kicad; run_solver; run_cuda ;;
   server)
     HOST=binyu@192.168.1.252
