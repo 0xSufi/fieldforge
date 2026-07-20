@@ -112,7 +112,24 @@ def rasterize_materials(geometry: BoardGeometry, t: GridTables,
     sheet_nets: dict[int, set] = {}    # plane k -> nets painted there
     net_idx = {"": 0}                  # net name -> small int (0 = none)
     net_id: dict[int, np.ndarray] = {} # plane k -> per-cell net owner
-    for c in geometry.copper:
+    # paint order: big-area nets (pours, guards) FIRST, thin signal
+    # nets LAST - a coarse cell can host both a signal trace and a
+    # nearby plane feature, and single-owner cells must go to the
+    # measured net (cp_exp_pulse's mid-route vanished under the GND
+    # overwrite)
+    def _net_area(net):
+        tot = 0.0
+        for cc in geometry.copper:
+            if cc.net != net:
+                continue
+            for q in cc.polygons:
+                pp = np.array(q.outline, float)
+                tot += 0.5 * abs(np.dot(pp[:, 0], np.roll(pp[:, 1], -1))
+                                 - np.dot(pp[:, 1], np.roll(pp[:, 0], -1)))
+        return tot
+    order = sorted(geometry.copper,
+                   key=lambda c: -_net_area(c.net))
+    for c in order:
         z_sheet = geometry.stackup.copper_sheet_z_nm(c.layer_name) / NM
         k = int(np.argmin(np.abs(np.asarray(lz) - z_sheet)))
         k = min(k, nz - 2)
@@ -128,12 +145,49 @@ def rasterize_materials(geometry: BoardGeometry, t: GridTables,
             if not len(ii) or not len(jj):
                 continue
             gx, gy = np.meshgrid(cx[ii], cy[jj], indexing="ij")
-            inside = path.contains_points(
-                np.column_stack([gx.ravel(), gy.ravel()])).reshape(gx.shape)
+            pts_flat = np.column_stack([gx.ravel(), gy.ravel()])
+            inside = path.contains_points(pts_flat).reshape(gx.shape)
+            # sub-cell features: a 0.25 mm trace between 1 mm cell
+            # centers paints NOTHING (cp_exp_pulse lost 73 mm of its
+            # run this way - an invisible trace, the exact silent-bad-
+            # mesh class). Second pass inflates the path by ~half the
+            # local cell so thin features always stamp a continuous
+            # row; the coarse-level widening is what the convergence
+            # ladder quantifies.
+            cell_here = max(float(np.max(np.diff(lx)[np.clip(ii, 0, nx - 2)])),
+                            float(np.max(np.diff(ly)[np.clip(jj, 0, ny - 2)])))
+            # ONLY thin features inflate: a pour is already many cells
+            # wide, and inflating its outline invades the clearance
+            # corridor around the very traces it surrounds (welds the
+            # net to the plane). Mean width = 2*area/perimeter.
+            x0, y0 = pts[:, 0], pts[:, 1]
+            area = 0.5 * abs(np.dot(x0, np.roll(y0, -1))
+                             - np.dot(y0, np.roll(x0, -1)))
+            per = float(np.sum(np.hypot(np.diff(np.append(x0, x0[0])),
+                                        np.diff(np.append(y0, y0[0])))))
+            mean_w = 2.0 * area / max(per, 1e-9)
+            if mean_w < 2.0 * cell_here:
+                # supersampled fill: mark a cell when ANY of a 4x4
+                # subsample grid falls inside the polygon. Winding- and
+                # library-quirk-independent, and cheap on thin-poly
+                # bounding boxes.
+                exl = np.asarray(lx)[np.clip(ii, 0, nx - 1)]
+                exh = np.asarray(lx)[np.clip(np.array(ii) + 1, 0, nx - 1)]
+                eyl = np.asarray(ly)[np.clip(jj, 0, ny - 1)]
+                eyh = np.asarray(ly)[np.clip(np.array(jj) + 1, 0, ny - 1)]
+                fr = (np.arange(4) + 0.5) / 4.0
+                sx = exl[:, None] + (exh - exl)[:, None] * fr[None, :]
+                sy = eyl[:, None] + (eyh - eyl)[:, None] * fr[None, :]
+                shape4 = (len(ii), len(jj), 4, 4)
+                SX = np.broadcast_to(sx[:, None, :, None], shape4)
+                SY = np.broadcast_to(sy[None, :, None, :], shape4)
+                sub_pts = np.column_stack([SX.ravel(), SY.ravel()])
+                hit = path.contains_points(sub_pts).reshape(
+                    len(ii), len(jj), 16).any(axis=2)
+                inside |= hit
             for h in poly.holes:
                 hp = MplPath(np.array([(v[0] / NM, v[1] / NM) for v in h]))
-                inside &= ~hp.contains_points(
-                    np.column_stack([gx.ravel(), gy.ravel()])).reshape(gx.shape)
+                inside &= ~hp.contains_points(pts_flat).reshape(gx.shape)
             sub = mat[np.ix_(ii, jj, [k])]
             sub[inside[:, :, None]] = pec_idx
             mat[np.ix_(ii, jj, [k])] = sub
@@ -146,30 +200,43 @@ def rasterize_materials(geometry: BoardGeometry, t: GridTables,
     # whole route to the plane - PEC is PEC regardless of net. Enforce
     # >= 1 air cell between nets by eroding the LARGER net (the pour
     # retreats, the signal survives), restoring the dielectric beneath.
-    for k, nid_plane in net_id.items():
-        nets_here = [n for n in np.unique(nid_plane) if n > 0]
-        if len(nets_here) < 2:
-            continue
-        counts = {n: int((nid_plane == n).sum()) for n in nets_here}
-        for a in nets_here:
-            for b in nets_here:
-                if a >= b:
-                    continue
-                small, big = (a, b) if counts[a] <= counts[b] else (b, a)
-                sm = nid_plane == small
-                grow = np.zeros_like(sm)
-                grow[1:, :] |= sm[:-1, :]
-                grow[:-1, :] |= sm[1:, :]
-                grow[:, 1:] |= sm[:, :-1]
-                grow[:, :-1] |= sm[:, 1:]
-                grow[1:, 1:] |= sm[:-1, :-1]
-                grow[:-1, :-1] |= sm[1:, 1:]
-                grow[1:, :-1] |= sm[:-1, 1:]
-                grow[:-1, 1:] |= sm[1:, :-1]
-                contact = (nid_plane == big) & grow
-                if contact.any():
-                    mat[:, :, k][contact] = base[:, :, k][contact]
-                    nid_plane[contact] = 0
+    # Runs again after via pads (they create fresh adjacencies).
+    def _enforce_clearance():
+      # victim choice by GLOBAL cell count: the plane/pour net always
+      # retreats, the (thin, refined, measured) signal survives - a
+      # per-plane count picked the wrong victim on F.Cu where the pour
+      # is locally smaller than the 80 mm signal run
+      gcounts = {}
+      for nid_plane_ in net_id.values():
+          for n_ in np.unique(nid_plane_):
+              if n_ > 0:
+                  gcounts[n_] = gcounts.get(n_, 0) + int((nid_plane_ == n_).sum())
+      for k, nid_plane in net_id.items():
+          nets_here = [n for n in np.unique(nid_plane) if n > 0]
+          if len(nets_here) < 2:
+              continue
+          counts = gcounts
+          for a in nets_here:
+              for b in nets_here:
+                  if a >= b:
+                      continue
+                  small, big = (a, b) if counts[a] <= counts[b] else (b, a)
+                  sm = nid_plane == small
+                  grow = np.zeros_like(sm)
+                  grow[1:, :] |= sm[:-1, :]
+                  grow[:-1, :] |= sm[1:, :]
+                  grow[:, 1:] |= sm[:, :-1]
+                  grow[:, :-1] |= sm[:, 1:]
+                  grow[1:, 1:] |= sm[:-1, :-1]
+                  grow[:-1, :-1] |= sm[1:, 1:]
+                  grow[1:, :-1] |= sm[:-1, 1:]
+                  grow[:-1, 1:] |= sm[1:, :-1]
+                  contact = (nid_plane == big) & grow
+                  if contact.any():
+                      mat[:, :, k][contact] = base[:, :, k][contact]
+                      nid_plane[contact] = 0
+
+    _enforce_clearance()
 
     # via barrels: PEC columns between the two copper sheets (P2 - the
     # gauntlet's cp_exp_pulse read S21=0 at every level because its one
@@ -211,10 +278,17 @@ def rasterize_materials(geometry: BoardGeometry, t: GridTables,
         ic = min(int(np.argmin(np.abs(cx - xv))), nx - 2)
         jc = min(int(np.argmin(np.abs(cy - yv))), ny - 2)
         cell = max(float(np.diff(lx)[ic]), float(np.diff(ly)[jc]))
-        pad_r = max(r, 1.1 * cell)
-        # the carve must clear a full cell RING beyond the endpoint pad,
-        # or the pad re-welds to the pour just outside the antipad
-        r_anti = max(0.5 * v.drill_nm / NM + ANTIPAD_MM, pad_r + cell)
+        # pad covers the center cell; the carve stays PHYSICAL - a
+        # cell-scaled carve at a coarse-region stitching via measured
+        # ~10 mm and erased the signal trace it passed. Re-weld
+        # prevention is the clearance erosion's job (re-run below).
+        # pad blob is only needed on FINE meshes (rounding can put the
+        # barrel and its trace in adjacent cells); on coarse cells the
+        # shared center cell is the contact, and an uncapped 0.6*cell
+        # pad at a tall-cell stitching via overwrote 11 mm of the
+        # signal trace it neighbored
+        pad_r = max(r, min(0.6 * cell, r + 0.3))
+        r_anti = 0.5 * v.drill_nm / NM + ANTIPAD_MM
         for k in range(k_a, k_b + 1):
             if k not in net_id:
                 continue
@@ -240,6 +314,7 @@ def rasterize_materials(geometry: BoardGeometry, t: GridTables,
                 nsub = net_id[k][np.ix_(pi, pj)]
                 nsub[pd] = vnid
                 net_id[k][np.ix_(pi, pj)] = nsub
+    _enforce_clearance()               # via pads made new adjacencies
     return mat, eps, kap
 
 
