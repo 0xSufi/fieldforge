@@ -24,7 +24,7 @@ from pathlib import Path
 def run(board_path: Path, nets: list[str], out_dir: Path, fmax_hz: float,
         ref_layer: str | None, threads: int, margin_mm: float = 3.0,
         end_criteria_db: float = -40.0, max_timesteps: int = 200_000,
-        progress=print) -> dict:
+        lossless: bool = False, progress=print) -> dict:
     from .board_sim import build_board_simspec, clip_geometry, ports_from_geometry
     from .extract import extract_geometry
     from .kicad_session import headless_board
@@ -39,6 +39,15 @@ def run(board_path: Path, nets: list[str], out_dir: Path, fmax_hz: float,
         geometry, report = extract_geometry(board, nets + extra,
                                             board_path=str(board_path))
     geometry = clip_geometry(geometry, nets, margin_mm=margin_mm)
+    if lossless:
+        from dataclasses import replace as _r
+
+        from .model import Stackup
+
+        geometry = _r(geometry, stackup=Stackup(layers=tuple(
+            _r(l, loss_tangent=0.0) if l.loss_tangent else l
+            for l in geometry.stackup.layers)))
+        progress("lossless mode: loss tangents zeroed (calibration audit)")
 
     ports = ports_from_geometry(geometry, ref_layer=ref_layer, nets=nets)
     ref = ref_layer or "auto(nearest plane)"
@@ -166,10 +175,13 @@ def main(argv=None) -> int:
     ap.add_argument("--end-db", type=float, default=-40.0,
                     help="energy end criteria (dB); -30 for quick looks")
     ap.add_argument("--max-ts", type=int, default=200_000)
+    ap.add_argument("--lossless", action="store_true",
+                    help="zero loss tangents (port calibration audits)")
     ap.add_argument("-o", "--out", type=Path, default=Path("ff_out"))
     args = ap.parse_args(argv)
     run(args.board, args.nets, args.out, args.fmax, args.ref, args.threads,
-        args.margin, end_criteria_db=args.end_db, max_timesteps=args.max_ts)
+        args.margin, end_criteria_db=args.end_db, max_timesteps=args.max_ts,
+        lossless=args.lossless)
     return 0
 
 

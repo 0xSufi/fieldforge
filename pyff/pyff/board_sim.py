@@ -84,13 +84,18 @@ def ports_from_geometry(geometry: BoardGeometry, ref_layer: str | None = None,
             return nearest
         return ref_layer
 
+    def plen(width_nm: int) -> float:
+        # adaptive in-line port length, matching extract.walk_to_port_site:
+        # >=3 trace widths, floor 0.25 mm, cap 0.5 mm
+        return min(0.5, max(3.0 * width_nm / NM, 0.25))
+
     usable = [p for p in geometry.ports
               if p.direction is not None and p.width_nm
               and (nets is None or p.net in nets)]
     return [BoardPort(
         number=i, x_mm=p.x_nm / NM, y_mm=p.y_nm / NM,
         direction=p.direction, layer=p.layer_name, ref_layer=ref_for(p.layer_name),
-        width_mm=p.width_nm / NM, length_mm=length_mm,
+        width_mm=p.width_nm / NM, length_mm=plen(p.width_nm),
         impedance_ohm=impedance_ohm)
         for i, p in enumerate(usable, start=1)]
 

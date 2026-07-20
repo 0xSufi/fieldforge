@@ -375,23 +375,98 @@ def extract_vias(board, nets: Sequence[str], stackup: Stackup,
 # ports: degree-1 endpoints of the net's track graph
 # ---------------------------------------------------------------------------
 
-def find_net_endpoints(board, net: str, stackup: Stackup,
-                       tol_nm: int = 1000) -> list[PortSpec]:
-    """Endpoints touched by exactly one track = natural port locations.
+class _Seg:
+    """Minimal track view used by the port-site walker (unit-testable)."""
 
-    Each port records the direction INTO its track (axis-snapped) and the
-    local track width, so port synthesis downstream is fully automatic.
+    __slots__ = ("sx", "sy", "ex", "ey", "layer", "width")
+
+    def __init__(self, sx, sy, ex, ey, layer, width):
+        self.sx, self.sy, self.ex, self.ey = sx, sy, ex, ey
+        self.layer, self.width = layer, width
+
+
+def _axis_dir(dx: float, dy: float, ratio: float = 20.0):
+    """Axis-snapped unit direction, or None for oblique segments."""
+    if abs(dx) >= ratio * max(abs(dy), 1e-9):
+        return ("+x", 1, 0) if dx > 0 else ("-x", -1, 0)
+    if abs(dy) >= ratio * max(abs(dx), 1e-9):
+        return ("+y", 0, 1) if dy > 0 else ("-y", 0, -1)
+    return None
+
+
+def walk_to_port_site(segs: list, start_xy: tuple, tol_nm: int,
+                      max_hops: int = 12):
+    """From a degree-1 endpoint, walk inward along the track chain to the
+    first axis-aligned segment long enough to host an in-line port cleanly.
+
+    Port length adapts to trace width: max(3w, 250um) capped at 500um; the
+    hosting segment must offer port_len + 3w of straight run, and the port
+    is set back 1.5w from the chain-near end (clear of the pad/joint).
+
+    Returns (site_x, site_y, direction, width_nm, port_len_nm, setback_nm)
+    or None when no clean site exists within max_hops (caller warns).
+    """
+    import math
+
+    def near(ax, ay, bx, by):
+        return abs(ax - bx) <= tol_nm and abs(ay - by) <= tol_nm
+
+    cur = start_xy
+    prev = None
+    for _ in range(max_hops):
+        seg = None
+        for s in segs:
+            if s is prev:
+                continue
+            if near(s.sx, s.sy, *cur) or near(s.ex, s.ey, *cur):
+                seg = s
+                break
+        if seg is None:
+            return None
+        if near(seg.sx, seg.sy, *cur):
+            fx, fy = seg.ex, seg.ey
+        else:
+            fx, fy = seg.sx, seg.sy
+        dx, dy = fx - cur[0], fy - cur[1]
+        seg_len = math.hypot(dx, dy)
+        w = seg.width
+        port_len = min(500_000.0, max(3.0 * w, 250_000.0))
+        setback = 1.5 * w
+        ad = _axis_dir(dx, dy)
+        if ad is not None and seg_len >= port_len + 3.0 * w:
+            direction, ux, uy = ad
+            site = (int(round(cur[0] + ux * setback)),
+                    int(round(cur[1] + uy * setback)))
+            return (site[0], site[1], direction, int(w),
+                    int(port_len), int(setback))
+        prev = seg
+        cur = (fx, fy)
+    return None
+
+
+def find_net_endpoints(board, net: str, stackup: Stackup,
+                       tol_nm: int = 1000,
+                       warnings: Optional[list] = None) -> list[PortSpec]:
+    """Port sites for a net: degree-1 track endpoints, each walked back
+    onto a clean straight trace run (P1.2 port calibration - ports that
+    sit ON pads/branches measure garbage V/I; see docs/p0-status.md).
+
+    Falls back to the raw endpoint (with a warning) when no straight run
+    exists within the walk budget.
     """
     by_id = _layer_names_by_id(stackup)
-    # x, y, layer_id, (dx, dy) into the track, width
+    segs_by_layer: dict[int, list[_Seg]] = {}
     pts: list[tuple[int, int, int, tuple[float, float], int]] = []
     for t in board.get_tracks():
         if t.net.name != net:
             continue
         s, e = t.start, t.end
+        segs_by_layer.setdefault(t.layer, []).append(
+            _Seg(s.x, s.y, e.x, e.y, t.layer, t.width))
         pts.append((s.x, s.y, t.layer, (e.x - s.x, e.y - s.y), t.width))
         pts.append((e.x, e.y, t.layer, (s.x - e.x, s.y - e.y), t.width))
 
+    all_segs = [s for ss in segs_by_layer.values() for s in ss]
     ports = []
     used = [False] * len(pts)
     for i, (x, y, lid, into, width) in enumerate(pts):
@@ -402,18 +477,32 @@ def find_net_endpoints(board, net: str, stackup: Stackup,
             if i != j and abs(x - x2) <= tol_nm and abs(y - y2) <= tol_nm:
                 degree += 1
                 used[j] = True
-        if degree == 0:
-            name = by_id.get(lid)
-            if name is not None:
-                dx, dy = into
-                if abs(dx) >= abs(dy):
-                    direction = "+x" if dx >= 0 else "-x"
-                else:
-                    direction = "+y" if dy >= 0 else "-y"
-                ports.append(PortSpec(
-                    name=f"P{len(ports) + 1}", x_nm=x, y_nm=y,
-                    layer_name=name, net=net,
-                    direction=direction, width_nm=width))
+        if degree != 0:
+            continue
+        name = by_id.get(lid)
+        if name is None:
+            continue
+        site = walk_to_port_site(all_segs, (x, y), tol_nm)
+        if site is not None:
+            sx, sy, direction, w, _plen, _sb = site
+            # the walk may cross layer changes; resolve the hosting layer
+            # from the segment under the site (same layer as endpoint v0)
+            ports.append(PortSpec(
+                name=f"P{len(ports) + 1}", x_nm=sx, y_nm=sy,
+                layer_name=name, net=net, direction=direction, width_nm=w))
+        else:
+            dx, dy = into
+            if abs(dx) >= abs(dy):
+                direction = "+x" if dx >= 0 else "-x"
+            else:
+                direction = "+y" if dy >= 0 else "-y"
+            if warnings is not None:
+                warnings.append(
+                    f"{net}: no straight run near endpoint ({x},{y}); "
+                    f"port at raw endpoint - calibration unreliable")
+            ports.append(PortSpec(
+                name=f"P{len(ports) + 1}", x_nm=x, y_nm=y,
+                layer_name=name, net=net, direction=direction, width_nm=width))
     return ports
 
 
@@ -434,7 +523,8 @@ def extract_geometry(board, nets: Sequence[str],
         from dataclasses import replace as _replace
 
         for net in nets:
-            ports.extend(find_net_endpoints(board, net, stackup))
+            ports.extend(find_net_endpoints(board, net, stackup,
+                                            warnings=report.warnings))
         # unique names across nets, all other fields preserved
         ports = [_replace(p, name=f"P{i + 1}") for i, p in enumerate(ports)]
 
