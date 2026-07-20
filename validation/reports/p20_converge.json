@@ -1,0 +1,211 @@
+{
+  "id": "p20_converge",
+  "title": "P2 auto-convergence loop on the canonical battery",
+  "hardware": "NVIDIA GeForce RTX 3090",
+  "tolerance_lin": 0.03,
+  "bound_convention": "2x last level-to-level delta",
+  "cases": {
+    "msl_through": {
+      "converged": true,
+      "levels": [
+        {
+          "level": 0,
+          "res_scale": 1.0,
+          "grid": [
+            63,
+            56,
+            31
+          ],
+          "cells": 109368,
+          "nsteps": 40000,
+          "wall_s": 5.7
+        },
+        {
+          "level": 1,
+          "res_scale": 1.5,
+          "grid": [
+            75,
+            70,
+            31
+          ],
+          "cells": 162750,
+          "nsteps": 55814,
+          "wall_s": 9.2,
+          "delta_lin": 0.0186
+        }
+      ],
+      "bound_lin": 0.0372,
+      "tol_lin": 0.03,
+      "total_wall_s": 14.9
+    },
+    "coupled_msl": {
+      "converged": true,
+      "levels": [
+        {
+          "level": 0,
+          "res_scale": 1.0,
+          "grid": [
+            83,
+            91,
+            31
+          ],
+          "cells": 234143,
+          "nsteps": 40000,
+          "wall_s": 16.0
+        },
+        {
+          "level": 1,
+          "res_scale": 1.5,
+          "grid": [
+            96,
+            107,
+            31
+          ],
+          "cells": 318432,
+          "nsteps": 59425,
+          "wall_s": 29.0,
+          "delta_lin": 0.03404
+        },
+        {
+          "level": 2,
+          "res_scale": 2.25,
+          "grid": [
+            114,
+            125,
+            31
+          ],
+          "cells": 441750,
+          "nsteps": 88751,
+          "wall_s": 54.7,
+          "delta_lin": 0.04244
+        },
+        {
+          "level": 3,
+          "res_scale": 3.375,
+          "grid": [
+            134,
+            149,
+            31
+          ],
+          "cells": 618946,
+          "nsteps": 132869,
+          "wall_s": 101.2,
+          "delta_lin": 0.02445
+        }
+      ],
+      "bound_lin": 0.0489,
+      "tol_lin": 0.03,
+      "total_wall_s": 200.8
+    },
+    "stepped_lpf": {
+      "converged": true,
+      "levels": [
+        {
+          "level": 0,
+          "res_scale": 1.0,
+          "grid": [
+            164,
+            151,
+            31
+          ],
+          "cells": 767684,
+          "nsteps": 40000,
+          "wall_s": 19.9
+        },
+        {
+          "level": 1,
+          "res_scale": 1.5,
+          "grid": [
+            182,
+            169,
+            31
+          ],
+          "cells": 953498,
+          "nsteps": 59672,
+          "wall_s": 34.1,
+          "delta_lin": 0.03683
+        },
+        {
+          "level": 2,
+          "res_scale": 2.25,
+          "grid": [
+            207,
+            191,
+            31
+          ],
+          "cells": 1225647,
+          "nsteps": 89289,
+          "wall_s": 60.7,
+          "delta_lin": 0.01837
+        }
+      ],
+      "bound_lin": 0.03674,
+      "tol_lin": 0.03,
+      "total_wall_s": 114.7
+    },
+    "patch": {
+      "converged": true,
+      "levels": [
+        {
+          "level": 0,
+          "res_scale": 1.0,
+          "grid": [
+            136,
+            129,
+            31
+          ],
+          "cells": 543864,
+          "nsteps": 60000,
+          "wall_s": 9.6
+        },
+        {
+          "level": 1,
+          "res_scale": 1.5,
+          "grid": [
+            166,
+            155,
+            31
+          ],
+          "cells": 797630,
+          "nsteps": 83720,
+          "wall_s": 17.6,
+          "delta_lin": 0.18577
+        },
+        {
+          "level": 2,
+          "res_scale": 2.25,
+          "grid": [
+            198,
+            179,
+            31
+          ],
+          "cells": 1098702,
+          "nsteps": 121159,
+          "wall_s": 32.0,
+          "delta_lin": 0.08922
+        },
+        {
+          "level": 3,
+          "res_scale": 3.375,
+          "grid": [
+            240,
+            208,
+            31
+          ],
+          "cells": 1547520,
+          "nsteps": 178712,
+          "wall_s": 59.8,
+          "delta_lin": 0.0251
+        }
+      ],
+      "bound_lin": 0.0502,
+      "tol_lin": 0.03,
+      "total_wall_s": 119.1
+    }
+  },
+  "excluded": {
+    "stripline_through": "ffdtd buried-strip through defect open (ports lane) - converging a broken quantity is meaningless",
+    "via_transition": "rasterizer lacks vias"
+  },
+  "all_pass": true
+}
