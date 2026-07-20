@@ -215,3 +215,20 @@ that is how it slipped. Suspect: inner-layer (In1.Cu) sheet painting
 z-cell selection or the V/I port on a buried strip. Battery case is
 gated as documented-open pending your fix; msl/coupled/patch/lpf all
 run and gate fine on outer-layer traces.
+
+## ff-p12-ports: openEMS mirror study - port orientation EXONERATED
+Chased the Jetson descending-port Z0 (1.8-2.4 ohm) into the engine with
+a mirrored-canonical-microstrip harness. Result: with the mesh AND the
+boundary faces both mirrored (canonical's ground is the PEC z-max FACE,
+not a polygon - two earlier harness versions missed that and "found"
+fake engine bugs), upside-down MSL ports measure Z0 = 50.38/50.41
+identical to normal, for FeedShift and Feed_R styles, stock and
+sorted-box ports. Engine facts that ARE real and now documented in
+openems_runner.py: (1) sheet polygons are silently dropped unless their
+elevation is float-EXACTLY a mesh line value; (2) sheet polygons on the
+outermost mesh line of a non-PEC face are dropped ('Unused primitive'
+warnings - grep your runner logs); (3) inverted (start>stop) boxes are
+undefined behavior - the runner now sorts all port primitive boxes.
+Jetson exc2 rerun with the hardened runner is in flight; if its Z0 is
+still single-digit the cause is board-geometric (CPW pour at 2.1w on
+the B.Cu sites is the lead suspect, same class as StickHub).
