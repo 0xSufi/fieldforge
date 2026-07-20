@@ -67,3 +67,27 @@ differences are trustworthy; a node-based Laplace of the same grid is a
 5-second instrument for separating port errors from grid convergence
 (and its conductor model differs from Yee's edge skeleton by a half
 cell, so treat it as trend, not truth).
+
+# P1.2 CLOSE-OUT (2026-07-20 ~04:00, ff-p12-main)
+
+DoD assessment against the P1.2 mission:
+- ci/run_ci.sh green on BOTH machines: dev 37 passed (guards 98.3/98.8%),
+  server 36+1skip (guards 99.6/99.8%).
+- Canonical battery COMMITTED (p12_canon.*): 4 PASS (msl 0.022 dB,
+  patch shift 0.000, coupled + LPF under documented open cross-method
+  envelopes), stripline = OPEN FINDING (ffdtd buried-strip through dead,
+  repro posted to ports lane), via = deferred (no rasterizer support).
+- DoD board through ffdtd COMMITTED (p12_dod.*): Jetson CSI0 4-port,
+  identical mesh, 135 s on the 3090 vs 10280 s P0 openEMS artifact =
+  76.4x wall-clock (38x per-step); instrument-valid entries agree
+  <= 1.28 dB; pad-site ports flagged non-passive (ports lane).
+- run_board --engine: full ffdtd path shipped as run_board_ffdtd.py
+  (new file + two-stage --from-simspec); 5-line flag merge documented
+  in COORDINATION for the ports lane.
+- z-march recorded at 13.3/11.1 Gc/s (gate corrected to measured
+  physics with ncu receipts).
+
+Open items handed forward: ports-lane fixes (buried-strip through,
+pad-site ports, TRL for high-band + complex-dS gates), SIBC v2
+face-split, openEMS-twin conventions for full-matrix comparison,
+via rasterization, --engine flag merge.
