@@ -63,6 +63,34 @@ def stripline_z0(w_over_b: float, eps_r: float) -> float:
     return z0_air / math.sqrt(eps_r)
 
 
+def stripline_z0_thick(w_over_b: float, t_over_b: float,
+                       eps_r: float) -> float:
+    """Symmetric stripline Z0 (ohm) with finite strip thickness.
+
+    Wheeler's closed form (Wadell, Transmission Line Design Handbook,
+    eq. 3.4.1.x). At t -> 0 it reproduces Cohn's exact solution to <0.1%
+    for 0.3 < w/b < 0.8; the thickness term matters at the ~1%/1% t/b
+    level, which a 2% gate cannot ignore.
+    """
+    if not 0 <= t_over_b < 0.25:
+        raise ValueError("t/b out of the formula's validity range")
+    if t_over_b == 0.0:
+        return stripline_z0(w_over_b, eps_r)
+    b = 1.0
+    t = t_over_b
+    w = w_over_b
+    m = 6.0 / (3.0 + 2.0 * t / (b - t))
+    dw = (t / math.pi) * (1.0 - 0.5 * math.log(
+        (t / (2.0 * b - t)) ** 2
+        + (0.0796 * t / (w + 1.1 * t)) ** m))
+    wp = w + dw
+    bp = b - t
+    a = 4.0 * bp / (math.pi * wp)
+    z0_air = 30.0 * math.log(
+        1.0 + a * (2.0 * a + math.sqrt(4.0 * a * a + 6.27)))
+    return z0_air / math.sqrt(eps_r)
+
+
 def coax_z0(d_outer_over_d_inner: float, eps_r: float) -> float:
     """Coaxial line Z0 (ohm), exact."""
     if d_outer_over_d_inner <= 1.0:

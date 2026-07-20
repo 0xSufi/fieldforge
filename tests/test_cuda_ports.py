@@ -1,11 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
 """P1.2 GPU ports + DFT gates (ff-p12-ports lane).
 
-Mirror of the P0.4 openEMS Z0 gate, solved entirely by ffdtd on the GPU:
-microstrip 2-port -> S-matrix -> line Z0 via the uniform-line inversion
-  Z0^2 = R^2 ((1+S11)^2 - S21^2) / ((1-S11)^2 - S21^2)
-Gate: within 2% of Hammerstad-Jensen. Plus internal consistency checks
-(passive-port incident wave ~ 0, reciprocity).
+END-FED topology: the trace terminates AT the port columns, the real-board
+pattern. Mid-line-fed ports in open (CPML) domains launch a strip+ground
+common mode and are NOT used (root-caused in COORDINATION.md; so were the
+feed-column contact gap and the primal-vs-dual Ampere leg weights).
+
+Gates, solved entirely by ffdtd on the GPU:
+  microstrip + stripline -> S-matrix -> line Z0 via the uniform-line
+  inversion  Z0^2 = R^2 ((1+S11)^2 - S21^2) / ((1-S11)^2 - S21^2)
+  within 2% of the analytic references (Hammerstad-Jensen / Cohn), plus
+  passivity (lossless power sum ~ 1), reciprocity, and passive-port
+  incident-wave consistency.
 """
 import shutil
 import subprocess
@@ -15,6 +21,7 @@ import numpy as np
 import pytest
 
 CORE = Path(__file__).parent.parent / "core"
+NM = 1_000_000
 
 needs_cuda = pytest.mark.skipif(
     shutil.which("nvcc") is None or shutil.which("cmake") is None,
@@ -29,44 +36,135 @@ def built():
     return True
 
 
-def microstrip_setup(fmax_hz=6e9):
-    from pyff.canonical import LineSpec, microstrip_spec
-    from pyff.ffdtd_solver import FfdtdBoardSolver, GpuPort
+def _rect(x0, y0, x1, y1):
+    from pyff.model import Polygon
+    return Polygon(outline=(
+        (int(x0 * NM), int(y0 * NM)), (int(x1 * NM), int(y0 * NM)),
+        (int(x1 * NM), int(y1 * NM)), (int(x0 * NM), int(y1 * NM))))
 
-    spec = microstrip_spec(LineSpec(w_mm=3.0, h_mm=1.6, eps_r=4.3,
-                                    length_mm=40, fmax_hz=fmax_hz,
-                                    metal_cells_per_w=8, lambda_cells=25))
-    g = spec.geometry
-    z_strip = g.stackup.copper_sheet_z_nm("F.Cu") / 1e6
-    z_gnd = g.stackup.copper_sheet_z_nm("B.Cu") / 1e6
-    # ports INSIDE the CPML-free interior; the line continues past them
-    # into the absorber (openEMS feed-line pattern). 10-cell CPML at
-    # ~1.2 mm cells eats ~12 mm per side of the 40 mm domain.
-    ports = [GpuPort(1, -7.0, 0.0, z_strip, z_gnd, direction="+x", width_mm=3.0),
-             GpuPort(2, 7.0, 0.0, z_strip, z_gnd, direction="-x", width_mm=3.0)]
-    solver = FfdtdBoardSolver(g, spec.grid_x, spec.grid_y, spec.grid_z,
-                              ports, fmax_hz=fmax_hz)
-    return solver
+
+def endfed_microstrip(w=3.0, h=1.6, er=4.3, L=14.0, fmax_hz=6e9):
+    """w/h=1.875 microstrip, trace ends at the ports; 7 mm CPML margin."""
+    from pyff.ffdtd_solver import FfdtdBoardSolver, GpuPort
+    from pyff.mesh import GridBuilder, GridSpec, smooth_mesh_lines
+    from pyff.model import (BoardGeometry, CopperLayerGeometry, LayerRole,
+                            Stackup, StackupLayer)
+
+    t_cu, W = 0.035, L / 2 + 7
+    stack = Stackup(layers=(
+        StackupLayer("F.Cu", LayerRole.COPPER, int(t_cu * NM), kicad_layer=0),
+        StackupLayer("core", LayerRole.DIELECTRIC_CORE, int(h * NM),
+                     epsilon_r=er, loss_tangent=0.0, material="gate"),
+        StackupLayer("B.Cu", LayerRole.COPPER, int(t_cu * NM),
+                     kicad_layer=34)))
+    g = BoardGeometry(
+        source="gate://msl-endfed", stackup=stack,
+        copper=(CopperLayerGeometry("F.Cu",
+                                    (_rect(-L / 2, -w / 2, L / 2, w / 2),),
+                                    net="SIG"),
+                CopperLayerGeometry("B.Cu", (_rect(-W, -10, W, 10),),
+                                    net="GND")),
+        nets=("SIG", "GND"))
+    z_s, z_g = t_cu, t_cu + h
+    gb = GridBuilder(GridSpec(metal_res=w / 10, max_res=1.0))
+    gb.add_polygon([(-L / 2, -w / 2), (L / 2, -w / 2),
+                    (L / 2, w / 2), (-L / 2, w / 2)])
+    gb.add_fixed(0, -W, W)
+    gb.add_fixed(1, -10, 10)
+    for z in (z_s, z_s + 0.1, z_g, z_s - 5.0, z_g + 5.0):
+        gb.add_fixed(2, z)
+    lx = list(gb.bake_axis(0))
+    ly = list(gb.bake_axis(1))
+    zl = smooth_mesh_lines([z_s, z_s + 0.1, z_g], max_res=h / 12)
+    lz = list(smooth_mesh_lines(list(zl) + [z_s - 5.0, z_g + 5.0],
+                                max_res=1.0))
+    ports = [GpuPort(1, -L / 2, 0.0, z_s, z_g, direction="+x", width_mm=w),
+             GpuPort(2, L / 2, 0.0, z_s, z_g, direction="-x", width_mm=w)]
+    return FfdtdBoardSolver(g, lx, ly, lz, ports, fmax_hz=fmax_hz)
+
+
+def endfed_stripline(w=0.6, gap=0.6, er=4.3, L=20.0, fmax_hz=6e9):
+    """Symmetric stripline, 5 um strip so Cohn's t=0 solution applies.
+
+    Painted one-cell sheets extend one z line UP from the sheet z, so the
+    fixed lines are placed to yield exactly symmetric clear gaps:
+      F.Cu cell [t, 2t] / strip [gap+t, gap+2t] / B.Cu [2 gap + t + 2t, ..]
+    -> clear gap (gap - t) on both sides. Returns (solver, w_over_b).
+    """
+    from pyff.ffdtd_solver import FfdtdBoardSolver, GpuPort
+    from pyff.mesh import GridBuilder, GridSpec, smooth_mesh_lines
+    from pyff.model import (BoardGeometry, CopperLayerGeometry, LayerRole,
+                            Stackup, StackupLayer)
+
+    t = 0.005
+    W = L / 2 + 6
+    stack = Stackup(layers=(
+        StackupLayer("F.Cu", LayerRole.COPPER, int(t * NM), kicad_layer=0),
+        StackupLayer("core1", LayerRole.DIELECTRIC_CORE, int(gap * NM),
+                     epsilon_r=er, loss_tangent=0.0, material="c1"),
+        StackupLayer("In1.Cu", LayerRole.COPPER, int(t * NM), kicad_layer=1),
+        StackupLayer("core2", LayerRole.DIELECTRIC_CORE,
+                     int((gap - t) * NM), epsilon_r=er, loss_tangent=0.0,
+                     material="c2"),
+        StackupLayer("B.Cu", LayerRole.COPPER, int(t * NM), kicad_layer=34)))
+    g = BoardGeometry(
+        source="gate://stripline-endfed", stackup=stack,
+        copper=(CopperLayerGeometry("F.Cu", (_rect(-W, -4, W, 4),),
+                                    net="GND"),
+                CopperLayerGeometry("In1.Cu",
+                                    (_rect(-L / 2, -w / 2, L / 2, w / 2),),
+                                    net="SIG"),
+                CopperLayerGeometry("B.Cu", (_rect(-W, -4, W, 4),),
+                                    net="GND")),
+        nets=("SIG", "GND"))
+    # sheet z's (probed convention: core-facing face, cell extends +z)
+    z_plane_lo = stack.copper_sheet_z_nm("F.Cu") / NM       # t
+    z_strip = stack.copper_sheet_z_nm("In1.Cu") / NM        # gap + t
+    z_plane_hi = stack.copper_sheet_z_nm("B.Cu") / NM       # 2 gap + t
+    b = z_plane_hi - (z_plane_lo + t)   # clear span between painted faces
+    gb = GridBuilder(GridSpec(metal_res=w / 10, max_res=0.5))
+    gb.add_polygon([(-L / 2, -w / 2), (L / 2, -w / 2),
+                    (L / 2, w / 2), (-L / 2, w / 2)])
+    gb.add_fixed(0, -W, W)
+    gb.add_fixed(1, -4, 4)
+    zl = smooth_mesh_lines(
+        [z_plane_lo, z_plane_lo + t, z_strip, z_strip + t,
+         z_plane_hi, z_plane_hi + t], max_res=gap / 8)
+    lz = list(smooth_mesh_lines(list(zl) + [z_plane_lo - 0.4,
+                                            z_plane_hi + t + 0.4],
+                                max_res=0.2))
+    ports = [GpuPort(1, -L / 2, 0.0, z_strip, z_plane_hi, direction="+x",
+                     width_mm=w),
+             GpuPort(2, L / 2, 0.0, z_strip, z_plane_hi, direction="-x",
+                     width_mm=w)]
+    solver = FfdtdBoardSolver(g, list(gb.bake_axis(0)), list(gb.bake_axis(1)),
+                              lz, ports, fmax_hz=fmax_hz)
+    return solver, w / b, t / b
+
+
+def _z0_from_s(freq, s, r=50.0, f_lo=1e9, f_hi=3e9):
+    band = (freq >= f_lo) & (freq <= f_hi)
+    s11, s21 = s[band, 0, 0], s[band, 1, 0]
+    z0sq = r * r * ((1 + s11) ** 2 - s21 ** 2) / ((1 - s11) ** 2 - s21 ** 2)
+    z0 = np.sqrt(z0sq)
+    z0 = np.where(z0.real < 0, -z0, z0)
+    return float(np.median(z0.real))
 
 
 @needs_cuda
 class TestGpuPorts:
     @pytest.fixture(scope="class")
-    def two_port(self, built):
+    def msl(self, built):
         from pyff.ffdtd_solver import s_matrix
 
-        solver = microstrip_setup()
-        results = [solver.solve(excite=1, nsteps=30000),
-                   solver.solve(excite=2, nsteps=30000)]
+        solver = endfed_microstrip()
+        results = [solver.solve(excite=1, nsteps=40000),
+                   solver.solve(excite=2, nsteps=40000)]
         freq, s = s_matrix(results)
-        return solver, results, freq, s
+        return results, freq, s
 
-    @pytest.mark.xfail(reason="P1.2: mid-line-fed topology launches a common mode "
-                       "in open domains (root-caused); end-fed works: "
-                       "S11 -21 dB, Z0 +6.2% (loop displacement sliver). "
-                       "Gate closes via corrected loop or multiline TRL", strict=False)
-    def test_passive_port_incident_is_small(self, two_port):
-        _, results, freq, _ = two_port
+    def test_passive_port_incident_is_small(self, msl):
+        results, freq, _ = msl
         band = (freq >= 1e9) & (freq <= 3e9)
         r = results[0]
         a1 = np.abs(r["ports"][1]["a"][band])
@@ -74,33 +172,59 @@ class TestGpuPorts:
         assert np.median(a2) < 0.1 * np.median(a1), \
             "passive port sees large incident wave - a/b decomposition broken"
 
-    def test_reciprocity(self, two_port):
-        _, _, freq, s = two_port
+    def test_reciprocity(self, msl):
+        _, freq, s = msl
         band = (freq >= 1e9) & (freq <= 3e9)
         d = np.abs(s[band, 1, 0] - s[band, 0, 1])
         assert float(np.median(d)) < 0.05
 
-    @pytest.mark.xfail(reason="same open issue as passive-incident", strict=False)
-    def test_microstrip_z0_within_2pct_on_gpu(self, two_port):
+    def test_power_sum_lossless(self, msl):
+        _, freq, s = msl
+        band = (freq >= 1e9) & (freq <= 3e9)
+        p = np.abs(s[band, 0, 0]) ** 2 + np.abs(s[band, 1, 0]) ** 2
+        assert 0.97 < float(np.median(p)) < 1.03, \
+            "lossless 2-port power sum off unity - instrument not trustworthy"
+
+    def test_microstrip_z0_within_2pct_on_gpu(self, msl):
         from pyff.analytic import microstrip_z0
 
-        _, _, freq, s = two_port
-        band = (freq >= 1e9) & (freq <= 3e9)
-        s11 = s[band, 0, 0]
-        s21 = s[band, 1, 0]
-        r = 50.0
-        z0sq = r * r * ((1 + s11) ** 2 - s21 ** 2) / ((1 - s11) ** 2 - s21 ** 2)
-        z0 = np.sqrt(z0sq)
-        z0 = np.where(z0.real < 0, -z0, z0)
-        z0_med = float(np.median(z0.real))
+        _, freq, s = msl
+        z0_med = _z0_from_s(freq, s)
         ref = microstrip_z0(3.0 / 1.6, 4.3)
         assert z0_med == pytest.approx(ref, rel=0.02), \
-            f"GPU Z0 {z0_med:.2f} vs analytic {ref:.2f}"
+            f"GPU microstrip Z0 {z0_med:.2f} vs analytic {ref:.2f}"
 
-    @pytest.mark.xfail(reason="same open issue as passive-incident", strict=False)
-    def test_transmission_is_sane(self, two_port):
-        _, _, freq, s = two_port
+    def test_transmission_is_sane(self, msl):
+        _, freq, s = msl
         band = (freq >= 1e9) & (freq <= 3e9)
         s21_db = 20 * np.log10(np.abs(s[band, 1, 0]) + 1e-15)
-        assert float(np.median(s21_db)) > -2.0
+        assert float(np.median(s21_db)) > -1.0
         assert float(np.max(s21_db)) < 0.5
+
+    @pytest.fixture(scope="class")
+    def spl(self, built):
+        from pyff.ffdtd_solver import s_matrix
+
+        solver, w_over_b, t_over_b = endfed_stripline()
+        # 5 um min cell -> small dt; size the window in physical time
+        nsteps = int(3e-9 / solver.t.dt_seconds)
+        results = [solver.solve(excite=1, nsteps=nsteps),
+                   solver.solve(excite=2, nsteps=nsteps)]
+        freq, s = s_matrix(results)
+        return w_over_b, t_over_b, freq, s
+
+    def test_stripline_z0_within_2pct_on_gpu(self, spl):
+        from pyff.analytic import stripline_z0_thick
+
+        w_over_b, t_over_b, freq, s = spl
+        z0_med = _z0_from_s(freq, s)
+        ref = stripline_z0_thick(w_over_b, t_over_b, 4.3)
+        assert z0_med == pytest.approx(ref, rel=0.02), \
+            f"GPU stripline Z0 {z0_med:.2f} vs Wheeler(t) {ref:.2f} " \
+            f"(w/b={w_over_b:.3f}, t/b={t_over_b:.4f})"
+
+    def test_stripline_power_sum_lossless(self, spl):
+        _, _, freq, s = spl
+        band = (freq >= 1e9) & (freq <= 3e9)
+        p = np.abs(s[band, 0, 0]) ** 2 + np.abs(s[band, 1, 0]) ** 2
+        assert 0.97 < float(np.median(p)) < 1.03
