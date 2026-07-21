@@ -347,9 +347,68 @@
       "status": "converged",
       "bound_lin": 0.01638,
       "wall_s": 27.6
+    },
+    "hackrf_lna_bridged": {
+      "board": "LNA915.kicad_pcb",
+      "nets": [
+        "Net-(C1-Pad1)",
+        "Net-(C1-Pad2)"
+      ],
+      "levels": [
+        {
+          "level": 0,
+          "wall_s": 28.7,
+          "cells": 850080,
+          "nsteps": 58072
+        },
+        {
+          "level": 1,
+          "wall_s": 44.4,
+          "cells": 1124130,
+          "nsteps": 75992,
+          "delta_lin": 0.02873
+        }
+      ],
+      "wall_s": 74.8,
+      "port_audit": [
+        {
+          "port": 1,
+          "ok": true,
+          "checks": {
+            "feed_on_trace": true,
+            "reference_present": true,
+            "loop_encloses_trace": true,
+            "meas_on_trace": true,
+            "resistor_column_intact": true
+          },
+          "notes": []
+        },
+        {
+          "port": 2,
+          "ok": true,
+          "checks": {
+            "feed_on_trace": true,
+            "reference_present": true,
+            "loop_encloses_trace": true,
+            "meas_on_trace": true,
+            "resistor_column_intact": true
+          },
+          "notes": []
+        },
+        {
+          "port": "time_budget",
+          "ok": false,
+          "checks": {},
+          "notes": [
+            "TIME-STARVED: 30000 steps = 3.1 transits of the 14 mm span; need >= 38558 steps (4 transits) or far ports read zero"
+          ]
+        }
+      ],
+      "status": "converged",
+      "bound_lin": 0.05746
     }
   },
-  "completion": 0.833,
+  "completion": 0.846,
   "all_pass": true,
   "triage_summary": "3 failures, all port-site class, none meshing: 2x non-passive pad-site ports (cp_main_pitch, hackrf_lna_c1 - PortSpec lacks a pad/trace-end tag, extraction-level backlog item) + 1x series-component open circuit (cp_exp_pulse - S21=0 at all levels; needs lumped-component bridging or contiguous-segment porting, P2). The 9 port-clean entries converged 9/9; the convergence harness itself did not miss.",
   "entries_v0_superseded": {

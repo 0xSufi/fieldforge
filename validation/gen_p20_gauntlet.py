@@ -45,6 +45,8 @@ ROSTER = [
      ["ADC_1A"], 3e9),
     ("hackrf_lna_c1", TB / "hackrf/hardware/LNA915/LNA915.kicad_pcb",
      ["Net-(C1-Pad1)"], 6e9),
+    ("hackrf_lna_bridged", TB / "hackrf/hardware/LNA915/LNA915.kicad_pcb",
+     ["Net-(C1-Pad1)", "Net-(C1-Pad2)"], 6e9),
     ("hackrf_cake_c10", TB / "hackrf/hardware/operacake/operacake.kicad_pcb",
      ["Net-(C10-Pad1)"], 6e9),
     ("hackrf_marzipan", TB / "hackrf/hardware/marzipan/marzipan.kicad_pcb",
@@ -70,8 +72,12 @@ def extract_specs(name, board, nets, fmax):
         geometry, rep = extract_geometry(b, nets + ["GND"],
                                          board_path=str(board))
     geometry = clip_geometry(geometry, nets, margin_mm=3.0)
+    joined = [nets] if len(nets) > 1 and any(
+        b.kind == "C" and {b.net_a, b.net_b} <= set(nets)
+        for b in geometry.bridges) else None
     ports = ports_from_geometry(geometry, ref_layer=None, nets=nets,
-                            max_ports_per_net=2)   # v0.1: through path only
+                                max_ports_per_net=2,   # through path
+                                joined_nets=joined)    # bridged nets
     if not ports:
         raise RuntimeError("no usable port sites on the selected nets "
                            "(diagnostic: endpoints on pads/vias only? "
