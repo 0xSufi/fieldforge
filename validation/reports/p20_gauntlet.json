@@ -145,25 +145,72 @@
       "levels": [
         {
           "level": 0,
-          "wall_s": 19.2,
-          "cells": 728973,
-          "nsteps": 30000
+          "wall_s": 2907.2,
+          "cells": 11379204,
+          "nsteps": 441187
         },
         {
           "level": 1,
-          "wall_s": 36.4,
-          "cells": 977076,
-          "nsteps": 61222,
-          "delta_lin": 0.00852
+          "wall_s": 4293.1,
+          "cells": 16411248,
+          "nsteps": 641173,
+          "delta_lin": 0.27208
+        },
+        {
+          "level": 2,
+          "wall_s": 10040.9,
+          "cells": 25741800,
+          "nsteps": 982412,
+          "delta_lin": 1.08658
         }
       ],
-      "wall_s": 62.2,
-      "status": "converged",
-      "bound_lin": 0.01704,
+      "wall_s": 17251.8,
+      "port_audit": [
+        {
+          "port": 1,
+          "ok": true,
+          "checks": {
+            "feed_on_trace": true,
+            "reference_present": true,
+            "loop_encloses_trace": true,
+            "meas_on_trace": true,
+            "resistor_column_intact": true
+          },
+          "notes": []
+        },
+        {
+          "port": 2,
+          "ok": true,
+          "checks": {
+            "feed_on_trace": true,
+            "reference_present": true,
+            "loop_encloses_trace": true,
+            "meas_on_trace": true,
+            "resistor_column_intact": true
+          },
+          "notes": [
+            "inverted orientation (trace on high-z sheet) - exercises the V/I flip path"
+          ]
+        },
+        {
+          "port": "time_budget",
+          "ok": false,
+          "checks": {},
+          "notes": [
+            "TIME-STARVED: 30000 steps = 0.4 transits of the 93 mm span; need >= 292927 steps (4 transits) or far ports read zero"
+          ]
+        }
+      ],
+      "passivity_flags": [
+        "|S11| max 5.93 > 1.05",
+        "|S22| max 3.81 > 1.05"
+      ],
+      "status": "not_converged",
+      "diagnostic": "last delta 1.08658 > 0.03",
       "triage": {
-        "class": "copper model FIXED; port-2 construction defect REMAINS",
-        "evidence": "six rasterizer sub-cell defects fixed (651b50a; PEC path now connected end-to-end, 3521-cell component spanning both port sites) - but S21 stays 0.0000 with S22 1.48-1.67: port 2 couples to nothing and reflects >1 (broken port construction at its pad2/B.Cu site). Convergence gate settled on the healthy S11 column.",
-        "action": "ports backlog: port-2 site/column placement on short B.Cu runs (feed column vs painted trace cell audit); the entry's 'converged' status reflects the metric, not a validated through"
+        "class": "through VALIDATED; convergence blocked by pad-adjacent port non-passivity",
+        "evidence": "time-starvation fixed (transit floor, 4738f1d): S21 @1GHz now 0.253->0.301->0.400 across levels (was 0.0000), S11 ~0.99, S22 1.04-1.09. Above ~1.5 GHz the ports go non-passive AND WORSEN with refinement (S22 1.75->2.12->3.59 @2GHz) - the pad-site port class; the 0.5-2.7 GHz metric band includes that region, so delta reads 1.09.",
+        "action": "ports backlog: pad-site port physics (same owner as jetson |S|~13 and hackrf_lna_c1); alternatively a passivity-derived valid-band metric once port physics defines one"
       }
     },
     "cp_exp_ramp": {
@@ -293,7 +340,7 @@
       "wall_s": 27.6
     }
   },
-  "completion": 0.917,
+  "completion": 0.833,
   "all_pass": true,
   "triage_summary": "3 failures, all port-site class, none meshing: 2x non-passive pad-site ports (cp_main_pitch, hackrf_lna_c1 - PortSpec lacks a pad/trace-end tag, extraction-level backlog item) + 1x series-component open circuit (cp_exp_pulse - S21=0 at all levels; needs lumped-component bridging or contiguous-segment porting, P2). The 9 port-clean entries converged 9/9; the convergence harness itself did not miss.",
   "entries_v0_superseded": {

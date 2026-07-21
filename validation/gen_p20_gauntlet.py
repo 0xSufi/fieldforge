@@ -129,12 +129,20 @@ def solve_on_rig(name, lvl, spec_path, nsteps):
                    timeout=30)
     subprocess.run(["scp", "-q", str(spec_path), f"{RIG}:{rd}/spec.json"],
                    check=True, timeout=120)
+    # timeout scales with work: transit-floored electrically-long nets
+    # legitimately need 400k+ steps (a fixed 3600 s cut L1 off mid-run)
+    import json as _j
+    d = _j.loads(Path(spec_path).read_text())
+    cells = (len(d["grid_x"]) * len(d["grid_y"]) * len(d["grid_z"]))
+    nports = len(d["ports"])
+    est_s = cells * nsteps * nports / 1.5e9   # ~1.5 Gc/s worst case
+    tmo = max(3600, int(3 * est_s))
     r = subprocess.run(
         ["ssh", RIG,
          f"cd ~/fieldforge/pyff && ~/opt/ff-venv/bin/python -m "
          f"pyff.run_board_ffdtd {rd}/spec.json --from-simspec "
          f"--out {rd} --nsteps {nsteps}"],
-        capture_output=True, text=True, timeout=3600)
+        capture_output=True, text=True, timeout=tmo)
     if r.returncode != 0:
         raise RuntimeError(f"rig solve failed: {r.stderr[-400:]}")
     loc = WORK / name / f"L{lvl}"
