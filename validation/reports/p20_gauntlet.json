@@ -28,7 +28,16 @@
       ],
       "status": "converged",
       "bound_lin": 0.00242,
-      "wall_s": 1099.2
+      "wall_s": 1099.2,
+      "port_audit_diagnoses": [
+        "port 1: geometric checks pass",
+        "port 2: inverted orientation (trace on high-z sheet) - exercises the V/I flip path",
+        "port 3: geometric checks pass",
+        "port 4: inverted orientation (trace on high-z sheet) - exercises the V/I flip path",
+        "time-budget: TIME-STARVED: 12000 steps = 0.3 transits of the 33 mm span; need >= 191312 steps (4 transits) or far ports read zero",
+        "port 2: non-passive |S22| max 12.8 (pad-site class)",
+        "port 4: non-passive |S44| max 12.8 (pad-site class)"
+      ]
     },
     "jetson_csi_d0": {
       "board": "jetson-orin-baseboard.kicad_pcb",
