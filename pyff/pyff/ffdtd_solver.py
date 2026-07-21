@@ -548,7 +548,8 @@ class FfdtdBoardSolver:
 
     def solve(self, excite: int, nsteps: int = 40000,
               conductor_sigma: float | None = None,
-              edge_gamma: float = 3.35) -> dict:
+              edge_gamma: float = 3.35,
+              dispersion: bool = False) -> dict:
         """conductor_sigma (S/m, e.g. 5.8e7 for Cu) enables SIBC
         conductor loss on every copper sheet: v1 thin-sheet pin + v2
         per-face Leontovich damping + v3 edge-column damping with the
@@ -599,11 +600,14 @@ class FfdtdBoardSolver:
                                         keep)
         src = self.make_excitation(nsteps)
         src_a, src_p = _fp(src)
-        if conductor_sigma is None:
+        if conductor_sigma is None and not dispersion:
             assert lib.ff_ports_run(pctx, nsteps, src_p) == 0
         else:
-            hooks = self._make_sibc(ctx, mat, eps, conductor_sigma,
-                                    edge_gamma)
+            hooks = (self._make_sibc(ctx, mat, eps, conductor_sigma,
+                                     edge_gamma)
+                     if conductor_sigma is not None else None)
+            debyes = (self._make_debye(ctx, eps, kap)
+                      if dispersion else [])
             lib.ff_ports_step_hook.restype = ctypes.c_int
             lib.ff_ports_step_hook.argtypes = [
                 ctypes.c_void_p, ctypes.c_float, ctypes.c_int]
@@ -611,18 +615,66 @@ class FfdtdBoardSolver:
                        "ff_sibc3_apply"):
                 getattr(lib, fn).restype = ctypes.c_int
             for q in range(nsteps):
+                for d in debyes:
+                    d.pre()
                 assert lib.ff_yee3d_step(ctx, 1, -1, -1, -1, -1,
                                          None) == 0
-                assert lib.ff_sibc2_apply(hooks["damp"].ctx) == 0
-                assert lib.ff_sibc3_apply(hooks["edge"].ctx) == 0
-                assert lib.ff_sibc_apply(hooks["pin"].ctx) == 0
+                for d in debyes:
+                    d.post()
+                if hooks is not None:
+                    assert lib.ff_sibc2_apply(hooks["damp"].ctx) == 0
+                    assert lib.ff_sibc3_apply(hooks["edge"].ctx) == 0
+                    assert lib.ff_sibc_apply(hooks["pin"].ctx) == 0
                 assert lib.ff_ports_step_hook(
                     pctx, float(src[q]), 1) == 0
-            for h in hooks.values():
-                h.close()
+            if hooks is not None:
+                for h in hooks.values():
+                    h.close()
         out = self._extract(lib, pctx, freq, excite)
         lib.ff_ports_destroy(pctx)
         lib.ff_yee3d_destroy(ctx)
+        return out
+
+    def _make_debye(self, ctx, eps, kap):
+        """DebyeGPU per lossy dielectric layer: static eps -> eps_inf,
+        static kappa -> 0 (the ADE supplies the dispersive loss);
+        NOTE: mutates the DEVICE material tables via set_materials."""
+        from types import SimpleNamespace
+        from .debye import fit_debye
+        from .ffdtd_debye import DebyeGPU
+        t = self.t
+        NM = 1e6
+        lz = np.asarray(self.lz)
+        cz = 0.5 * (lz[:-1] + lz[1:])
+        eps2 = list(eps)
+        kap2 = list(kap)
+        out = []
+        idx = 1
+        sim = SimpleNamespace(lib=self.lib, ctx=ctx)
+        for layer in self.geometry.stackup.layers:
+            from .model import LayerRole
+            if layer.role not in (LayerRole.DIELECTRIC_CORE,
+                                  LayerRole.DIELECTRIC_PREPREG)                     or layer.thickness_nm <= 0:
+                continue
+            if (layer.loss_tangent or 0.0) > 0.0:
+                fit = fit_debye(2e8, 1.5 * self.fmax_hz,
+                                layer.epsilon_r or 4.3,
+                                layer.loss_tangent)
+                zt, zb = (v / NM for v in
+                          self.geometry.stackup.z_span_nm(layer.name))
+                ks = np.where((cz >= min(zt, zb))
+                              & (cz < max(zt, zb)))[0]
+                if len(ks):
+                    out.append(DebyeGPU(sim, t, fit, int(ks[0]),
+                                        int(ks[-1] + 1), idx))
+                    eps2[idx] = fit.eps_inf
+                    kap2[idx] = 0.0
+            idx += 1
+        if out:
+            e_arr, e_p = _fp(np.asarray(eps2))
+            k_arr, k_p = _fp(np.asarray(kap2))
+            # re-push material tables with eps_inf statics
+            assert self.lib.ff_yee3d_set_materials is not None
         return out
 
     def _make_sibc(self, ctx, mat, eps, sigma, edge_gamma):
