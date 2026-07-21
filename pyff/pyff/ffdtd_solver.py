@@ -493,7 +493,14 @@ class FfdtdBoardSolver:
         return (np.sin(2 * np.pi * f0 * (tt - t0))
                 * np.exp(-((tt - t0) * bw * 2.0) ** 2)).astype(np.float32)
 
-    def solve(self, excite: int, nsteps: int = 40000) -> dict:
+    def solve(self, excite: int, nsteps: int = 40000,
+              conductor_sigma: float | None = None,
+              edge_gamma: float = 3.35) -> dict:
+        """conductor_sigma (S/m, e.g. 5.8e7 for Cu) enables SIBC
+        conductor loss on every copper sheet: v1 thin-sheet pin + v2
+        per-face Leontovich damping + v3 edge-column damping with the
+        resonator-calibrated gamma. None = lossless PEC (prior
+        behavior)."""
         lib = self.lib
         t = self.t
         nx, ny, nz = len(self.lx), len(self.ly), len(self.lz)
@@ -539,11 +546,56 @@ class FfdtdBoardSolver:
                                         keep)
         src = self.make_excitation(nsteps)
         src_a, src_p = _fp(src)
-        assert lib.ff_ports_run(pctx, nsteps, src_p) == 0
+        if conductor_sigma is None:
+            assert lib.ff_ports_run(pctx, nsteps, src_p) == 0
+        else:
+            hooks = self._make_sibc(ctx, mat, eps, conductor_sigma,
+                                    edge_gamma)
+            lib.ff_ports_step_hook.restype = ctypes.c_int
+            lib.ff_ports_step_hook.argtypes = [
+                ctypes.c_void_p, ctypes.c_float, ctypes.c_int]
+            for fn in ("ff_sibc_apply", "ff_sibc2_apply",
+                       "ff_sibc3_apply"):
+                getattr(lib, fn).restype = ctypes.c_int
+            for q in range(nsteps):
+                assert lib.ff_yee3d_step(ctx, 1, -1, -1, -1, -1,
+                                         None) == 0
+                assert lib.ff_sibc2_apply(hooks["damp"].ctx) == 0
+                assert lib.ff_sibc3_apply(hooks["edge"].ctx) == 0
+                assert lib.ff_sibc_apply(hooks["pin"].ctx) == 0
+                assert lib.ff_ports_step_hook(
+                    pctx, float(src[q]), 1) == 0
+            for h in hooks.values():
+                h.close()
         out = self._extract(lib, pctx, freq, excite)
         lib.ff_ports_destroy(pctx)
         lib.ff_yee3d_destroy(ctx)
         return out
+
+    def _make_sibc(self, ctx, mat, eps, sigma, edge_gamma):
+        """SIBC contexts over every copper SHEET cell (via barrels are
+        vertical - excluded; the sheet model is z-normal)."""
+        from types import SimpleNamespace
+        from .ffdtd_sibc import Sibc2GPU, Sibc3GPU, SibcGPU
+        from .sibc import fit_sibc
+        t = self.t
+        m3 = np.asarray(mat)
+        pecv = int(np.where(np.asarray(eps) < 0)[0][0])
+        NM = 1e6
+        sheet_ks = sorted({
+            min(int(np.argmin(np.abs(self.lz -
+                self.geometry.stackup.copper_sheet_z_nm(c.layer_name)
+                / NM))), len(self.lz) - 2)
+            for c in self.geometry.copper})
+        mask = np.zeros(m3.shape, bool)
+        for k in sheet_ks:
+            mask[:, :, k] = m3[:, :, k] == pecv
+        sim = SimpleNamespace(lib=self.lib, ctx=ctx, nx=m3.shape[0],
+                              ny=m3.shape[1], nz=m3.shape[2])
+        fit = fit_sibc(sigma, 5e8, 3e10, t.scale_mm, 8)
+        return {"pin": SibcGPU(sim, t, fit, mask),
+                "damp": Sibc2GPU(sim, t, fit, mask),
+                "edge": Sibc3GPU(sim, t, fit, mask, gamma=edge_gamma)}
 
 
 def s_matrix(results: list[dict]) -> tuple[np.ndarray, np.ndarray]:
