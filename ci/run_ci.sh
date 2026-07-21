@@ -51,7 +51,11 @@ case "$TIER" in
     scp -q "$RIG":~/fieldforge/core/build/libffdtd.so /tmp/ffdtd-ws3.so
     ssh "$WS" "mkdir -p ~/fieldforge/core/build"
     scp -q /tmp/ffdtd-ws3.so "$WS":~/fieldforge/core/build/libffdtd.so
-    ssh "$WS" "cd ~/fieldforge && FFDTD_BUILD_DIR=\$HOME/fieldforge/core/build LD_LIBRARY_PATH=\$HOME/opt/lib ~/opt/ff-venv/bin/python -m pytest tests/test_cuda_1d.py tests/test_cuda_3d.py tests/test_cuda_cpml.py tests/test_cuda_march.py tests/test_cuda_debye.py tests/test_cuda_sibc.py tests/test_resonator_q.py tests/test_liveview.py tests/test_halo.py tests/test_dual_gpu.py tests/test_dual_board.py tests/test_ffdtd_driver.py -q && FFDTD_BUILD_DIR=\$HOME/fieldforge/core/build LD_LIBRARY_PATH=\$HOME/opt/lib ~/opt/ff-venv/bin/python ci/perf_guard.py"
+    # ws3 heat-soaks under sustained load (clocks collapse ~10 min in);
+    # perf-sensitive checks run AFTER a cooldown, per the lab protocol
+    ssh "$WS" "cd ~/fieldforge && FFDTD_BUILD_DIR=\$HOME/fieldforge/core/build LD_LIBRARY_PATH=\$HOME/opt/lib ~/opt/ff-venv/bin/python -m pytest tests/test_cuda_1d.py tests/test_cuda_3d.py tests/test_cuda_cpml.py tests/test_cuda_march.py tests/test_cuda_debye.py tests/test_cuda_sibc.py tests/test_resonator_q.py tests/test_liveview.py tests/test_halo.py tests/test_dual_gpu.py tests/test_dual_board.py tests/test_ffdtd_driver.py -q --deselect tests/test_cuda_march.py::test_march_throughput"
+    ssh "$WS" "until [ \$(nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits) -le 55 ]; do sleep 30; done"
+    ssh "$WS" "cd ~/fieldforge && FFDTD_BUILD_DIR=\$HOME/fieldforge/core/build LD_LIBRARY_PATH=\$HOME/opt/lib ~/opt/ff-venv/bin/python -m pytest tests/test_cuda_march.py::test_march_throughput -q && FFDTD_BUILD_DIR=\$HOME/fieldforge/core/build LD_LIBRARY_PATH=\$HOME/opt/lib ~/opt/ff-venv/bin/python ci/perf_guard.py"
     ;;
   cuda-server)
     HOST=binyu@192.168.1.252
