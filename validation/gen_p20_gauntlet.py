@@ -57,8 +57,12 @@ ROSTER = [
 
 LEVELS = [6.0, 9.0, 13.5, 20.25]   # metal_cells_per_w ladder (x1.5)
 ESCALATE_MAX = 3               # L3 only when the L2 delta is near-tol
-ESCALATE_IF_BELOW = 0.06       # 2x tol: slow tails escalate, garbage
-                               # (0.4, 2.7) and dead-throughs do not
+ESCALATE_IF_BELOW = 0.20       # escalation window: the port audit
+                               # pre-screens garbage BEFORE any solve
+                               # now, so escalation only ever spends
+                               # compute on passivity-clean slow tails
+                               # (was 0.06 when refinement-worsening
+                               # garbage had to be starved out)
 TOL_LIN = 0.03                 # linear |S| (converge v0.2 lesson)
 NSTEPS0 = 30000                # physical-time matched per level
 
