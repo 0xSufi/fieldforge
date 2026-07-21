@@ -18,3 +18,9 @@ validation/reports/*_work/
 *-backups/
 ~*.lck
 fp-info-cache
+# openEMS crosscheck raw outputs (numbers live in p12_ports.json)
+validation/reports/p12_ports_oems/
+# fused-kernel build tree (core/build is the canonical one)
+core/build-march/
+# KiCad per-user session state written by headless opens
+*.kicad_prl
