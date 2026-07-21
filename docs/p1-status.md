@@ -276,3 +276,10 @@ CI: cuda-server PASSED post-changes (guards 100.0%). ws3 DOWN
    Gauntlet 11/13 (85%).
 CI: cuda-server green; ws3 still DOWN (lab access) - cuda-ws3 pending
 its return.
+
+P2-fidelity FINAL: ws3 returned; cuda-ws3 PASSED (guards 99.5%/100.3%,
+cold GPU). Both CIs green on the completed tree. DoD arms all closed:
+items 1-3 shipped, through VALIDATED, loss blocker documented with
+measurements + bisection plan, nf2ff PARKED round 3 with baseline
+diff. Open owned work: pad-site port physics, p22 alpha channel,
+openEMS install validation.
