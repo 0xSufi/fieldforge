@@ -593,7 +593,12 @@ class FfdtdBoardSolver:
         sim = SimpleNamespace(lib=self.lib, ctx=ctx, nx=m3.shape[0],
                               ny=m3.shape[1], nz=m3.shape[2])
         fit = fit_sibc(sigma, 5e8, 3e10, t.scale_mm, 8)
-        return {"pin": SibcGPU(sim, t, fit, mask),
+        # pin is ALWAYS the near-PEC sheet enforcement (canonical
+        # instrument convention); loss comes from damp + edge only -
+        # a lossy-fit pin inverted the control comparison (control Q
+        # read BELOW lossy Q on the p22 gate)
+        pin_fit = fit_sibc(sigma * 1e12, 5e8, 3e10, t.scale_mm, 8)
+        return {"pin": SibcGPU(sim, t, pin_fit, mask),
                 "damp": Sibc2GPU(sim, t, fit, mask),
                 "edge": Sibc3GPU(sim, t, fit, mask, gamma=edge_gamma)}
 

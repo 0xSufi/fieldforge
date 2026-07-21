@@ -1,0 +1,22 @@
+{
+  "id": "p22_loss",
+  "status": "BLOCKED - measurements recorded",
+  "working": "SIBC in board solves (07a9d00): msl S21 @2GHz PEC +0.0067 -> Cu -0.0052 dB (right order vs Wheeler)",
+  "blocker": {
+    "gate": "alpha/Wheeler in [0.90,1.10] at both resonator lengths via the board-path _make_sibc",
+    "measured": {
+      "L250": {
+        "q_lossy": 3718,
+        "q_control": 3651,
+        "f_res_ghz": 3.14
+      },
+      "L350": {
+        "q_lossy": 1762,
+        "q_control": 1731,
+        "f_res_ghz": 2.22
+      }
+    },
+    "analysis": "lossy/control separation only ~1.8% and INVERTED - a shared non-conductor loss channel dominates the board-path sealed-resonator construction (canonical instrument separates cleanly, ratios 0.99). Suspects, in order: (1) sheet z-snapping puts the strip one cell low (F.Cu sheet z = t_sub+52um vs line pitch 0.25mm) changing the cavity; (2) edge context covers the full ground plane borders (canonical: strip_only); (3) probe/fit differences vs the canonical box. Pin near-PEC convention already fixed in _make_sibc.",
+    "next": "reproduce canonical Q first: same masks via board path on the EXACT canonical grid (no stackup snapping), then reintroduce stackup-derived geometry one difference at a time"
+  }
+}

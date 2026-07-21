@@ -1,0 +1,149 @@
+# SPDX-License-Identifier: Apache-2.0
+"""P2-fidelity item 2 gate: BOARD-LEVEL conductor loss vs Wheeler.
+
+The resonator-Q instrument (window-immune, control-subtracted) run
+against SIBC contexts built by the BOARD pathway's mask construction
+(FfdtdBoardSolver._make_sibc over a rasterized BoardGeometry) instead
+of hand-built masks. Gate: alpha/Wheeler in [0.90, 1.10] at BOTH
+resonator lengths. Runs on the rig.
+"""
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pyff"))
+R = Path(__file__).resolve().parent / "reports"
+
+# msl_sibc canonical cross-section (matches the calibration)
+import pyff.msl_sibc as MM
+from pyff.resonator_q import q_from_ringdown, alpha_from_q, ring_down
+from pyff.msl_sibc import wheeler_alpha_c  # closed form
+
+
+def board_path_ring_down(l_cells, sigma, nsteps):
+    """ring_down but with pin/damp/edge built via the BOARD pathway:
+    a strip-resonator BoardGeometry -> rasterize -> _make_sibc."""
+    import ctypes
+    from pyff.ffdtd import FF3D, load_lib
+    from pyff.ffdtd_solver import _fp
+    from pyff.ffdtd_driver import grid_tables_from_lines
+    from pyff.ffdtd_solver import FfdtdBoardSolver, GpuPort
+
+    lib = load_lib()
+    nx = l_cells + 120
+    SC = MM.SCALE
+    lx = np.arange(nx) * SC
+    ly = np.arange(MM.NY) * SC
+    lz = (np.arange(MM.NZ) - MM.K_GND) * SC   # stackup z=0 at k=K_GND
+    x0 = (nx - l_cells) // 2
+    # BoardGeometry: ground plane full extent + open strip at K_STRIP
+    from pyff.model import (BoardGeometry, CopperLayerGeometry, LayerRole,
+                            Polygon, Stackup, StackupLayer)
+    NM = 1_000_000
+    t_sub = (MM.K_STRIP - MM.K_GND - 1) * SC
+    st = Stackup(layers=(
+        StackupLayer("B.Cu", LayerRole.COPPER, 35_000, kicad_layer=34),
+        StackupLayer("core", LayerRole.DIELECTRIC_CORE,
+                     int(t_sub * NM), epsilon_r=MM.EPS_R),
+        StackupLayer("F.Cu", LayerRole.COPPER, 35_000, kicad_layer=3),
+    ))
+    yc = MM.NY // 2
+    w2 = MM.W_CELLS // 2
+
+    def rect(xa, ya, xb, yb):
+        return Polygon(outline=(
+            (int(xa * NM), int(ya * NM)), (int(xb * NM), int(ya * NM)),
+            (int(xb * NM), int(yb * NM)), (int(xa * NM), int(yb * NM))))
+    g = BoardGeometry(
+        source="synthetic://p22-resonator", stackup=st,
+        copper=(
+            CopperLayerGeometry("B.Cu", (rect(lx[0], ly[0], lx[-1],
+                                              ly[-1]),), net="GND"),
+            CopperLayerGeometry("F.Cu", (rect(lx[x0], ly[yc - w2],
+                                              lx[x0 + l_cells],
+                                              ly[yc + w2]),), net="SIG"),
+        ), nets=("SIG", "GND"))
+    ports = [GpuPort(1, float(lx[x0 + 2]), float(ly[yc]),
+                     st.copper_sheet_z_nm("F.Cu") / NM,
+                     st.copper_sheet_z_nm("B.Cu") / NM)]
+    sv = FfdtdBoardSolver(g, lx, ly, lz, ports, fmax_hz=2e10)
+    mat, eps, kap, _pcs = sv._prepare()
+
+    # sealed ctx: graded + materials, NO cpml
+    t = sv.t
+    ctx = ctypes.c_void_p()
+    assert lib.ff_yee3d_create(ctypes.byref(ctx), nx, MM.NY, MM.NZ,
+                               ctypes.c_float(0.9), 0, 0, 0) == 0
+    assert lib.ff_yee3d_set_dt(ctx, ctypes.c_float(t.dt_norm)) == 0
+    keep = []
+    ptrs = []
+    for a in (t.x.dual, t.y.dual, t.z.dual, t.x.primal, t.y.primal,
+              t.z.primal):
+        a, p = _fp(a)
+        keep.append(a)
+        ptrs.append(p)
+    assert lib.ff_yee3d_set_graded(ctx, *ptrs) == 0
+    m3 = np.asarray(mat, np.uint8)
+    mflat = np.ascontiguousarray(m3.transpose(2, 1, 0)).ravel()
+    e_arr, e_p = _fp(np.asarray(eps))
+    k_arr, k_p = _fp(np.asarray(kap))
+    assert lib.ff_yee3d_set_materials(
+        ctx, mflat.ctypes.data_as(ctypes.c_char_p), e_p, k_p,
+        len(eps)) == 0
+
+    hooks = sv._make_sibc(ctx, mat, eps, sigma, 3.35)
+    dt_s = t.dt_seconds
+    from pyff.analytic import microstrip_eps_eff
+    eeff = microstrip_eps_eff(MM.W_CELLS / (MM.K_STRIP - MM.K_GND - 1),
+                              MM.EPS_R)
+    f0 = 3e11 / (2.0 * l_cells * SC * np.sqrt(eeff))   # Hz-ish (mm/s)
+    tt = np.arange(nsteps)
+    fn = f0 * dt_s
+    bw = 0.25 * fn
+    t0 = 3.2 / bw
+    src = np.zeros(nsteps, np.float32)
+    n_src = 4000
+    src[:n_src] = (np.exp(-(((tt[:n_src] - t0) * bw / 2) ** 2))
+                   * np.sin(2 * np.pi * fn * tt[:n_src]))
+    out = np.zeros(nsteps, np.float32)
+    lib.ff_sibc_hybrid3_run_probe.restype = ctypes.c_int
+    src_a, src_p = _fp(src)
+    out_a, out_p = _fp(out)
+    rc = lib.ff_sibc_hybrid3_run_probe(
+        hooks["pin"].ctx, hooks["damp"].ctx, hooks["edge"].ctx, ctx,
+        nsteps, 2, x0 + l_cells // 4, yc, MM.K_GND + 3, src_p,
+        2, x0 + l_cells // 3, yc, MM.K_GND + 3, out_p)
+    assert rc == 0, rc
+    for h in hooks.values():
+        h.close()
+    lib.ff_yee3d_destroy(ctx)
+    return np.asarray(out_a), dt_s, f0
+
+
+def main():
+    rep = {"id": "p22_loss", "lengths": {}}
+    ok = True
+    for L in (250, 350):
+        tr, dt_s, f0 = board_path_ring_down(L, 5.8e7, 120000)
+        trc, _, _ = board_path_ring_down(L, 5.8e7 * 1e6, 120000)
+        ql, fr = q_from_ringdown(tr, dt_s, f0)
+        qc, _ = q_from_ringdown(trc, dt_s, f0)
+        a_sim = alpha_from_q(L, ql, qc)
+        a_wh = float(wheeler_alpha_c(np.array([fr]))[0])
+        ratio = a_sim / a_wh
+        rep["lengths"][L] = {"q": round(ql), "q_ctrl": round(qc),
+                             "f_res_ghz": round(fr / 1e9, 3),
+                             "ratio": round(ratio, 3)}
+        ok &= 0.90 <= ratio <= 1.10
+        print(f"L={L}: Q {ql:.0f}/{qc:.0f} fr {fr/1e9:.2f}GHz "
+              f"ratio {ratio:.3f}", flush=True)
+    rep["all_pass"] = bool(ok)
+    (R / "p22_loss.json").write_text(json.dumps(rep, indent=2))
+    print("PASS" if ok else "FAIL")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
