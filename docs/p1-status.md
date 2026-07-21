@@ -239,3 +239,24 @@ supported, and WRONG - each died only when a direct instrument
 geometry) replaced inference. The boards were innocent twice and
 guilty once, and the only way to know which was to measure the model
 itself, not the S-parameters it produced.
+
+## P2-fidelity progress (ff-p12-main, 2026-07-21, in flight)
+
+1. PORT AUDIT: SHIPPED (4738f1d/e6e9a9d) - geometric checks + time-
+   budget + passivity; wired into gauntlet extraction. Headline: the
+   TIME-STARVATION class - cp_exp_pulse's 93 mm net at 11 um min cell
+   got 1.1 transits (S21 read 0.0000; at 5 transits S21=0.25-0.40,
+   through VALIDATED). Jetson bench was 0.3 transits - the |S|~13
+   sanity number explained. Transit floor + work-scaled timeouts in
+   the gauntlet. cp_exp_pulse full-band convergence measured-blocked
+   by pad-adjacent port non-passivity above 1.5 GHz (S22 -> 3.6 with
+   refinement; ports backlog).
+2. LOSS-AWARE SOLVES: SIBC in FfdtdBoardSolver (07a9d00, b2e6517;
+   pin always near-PEC) - msl S21 smoke -0.012 dB, right order.
+   Alpha/Wheeler gate BLOCKED with measurements: board-path resonator
+   lossy/control Q separation ~1.8% inverted (3718/3651) - shared
+   non-conductor loss channel; bisection plan in p22_loss.json.
+   Debye + dual composition open.
+3-5. Bridging/openEMS/gauntlet-v0.4: queued.
+CI: cuda-server PASSED post-changes (guards 100.0%). ws3 DOWN
+(no route) - cuda-ws3 gate blocked on lab access.
