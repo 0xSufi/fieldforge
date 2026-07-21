@@ -1,0 +1,10 @@
+{
+  "id": "p15_nf2ff",
+  "f_res_ghz": 3.3927,
+  "ffdtd_dmax_db": 6.02,
+  "oems_dmax_db": 6.71,
+  "dmax_delta_db": 0.69,
+  "main_lobe_mean_delta_db": 0.98,
+  "main_lobe_p90_delta_db": 1.83,
+  "gate_1db": true
+}
