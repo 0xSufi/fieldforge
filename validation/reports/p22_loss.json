@@ -18,5 +18,14 @@
     },
     "analysis": "lossy/control separation only ~1.8% and INVERTED - a shared non-conductor loss channel dominates the board-path sealed-resonator construction (canonical instrument separates cleanly, ratios 0.99). Suspects, in order: (1) sheet z-snapping puts the strip one cell low (F.Cu sheet z = t_sub+52um vs line pitch 0.25mm) changing the cavity; (2) edge context covers the full ground plane borders (canonical: strip_only); (3) probe/fit differences vs the canonical box. Pin near-PEC convention already fixed in _make_sibc.",
     "next": "reproduce canonical Q first: same masks via board path on the EXACT canonical grid (no stackup snapping), then reintroduce stackup-derived geometry one difference at a time"
+  },
+  "debye": {
+    "status": "SHIPPED (73667b9)",
+    "smoke": "msl S21 @2GHz: static-kappa -0.136 dB vs debye -0.232 dB (DS exceeds the f0-exact constant-kappa above reference - correct direction)",
+    "eps_eff_trend": {
+      "measured_group_proxy": "4.617 @1.1GHz -> 4.718 @3.2GHz (RISING, +0.101)",
+      "ds_material_component": "4.435 -> 4.376 (FALLING, -0.059)",
+      "verdict": "CONSISTENT: microstrip GEOMETRIC dispersion (rising, ~+0.16 for w/h~1.2 eps_r 4.5 over this band) dominates and opposes the DS material term; the net measured +0.10 rise matches the superposition. A strict DS-only comparison needs geometric de-embedding (Kirschning-Jansen) - noted as the refinement, not attempted in v0."
+    }
   }
 }
