@@ -1,28 +1,32 @@
-# Item: NF2FF vs openEMS on the patch case — PARKED (round 2), findings
+# NF2FF vs openEMS — PARKED round 3: baseline-diff table
 
-Gate: patterns within 1 dB on a shared (theta, phi) grid.
+Gate: patterns within 1 dB at f_res = 3.3927 GHz (measured, ring-down
+FFT). ffdtd side DONE at f_res (6.09 dB @ theta 90 phi 90).
+openEMS twin: NF2FF fields ~1e-12 at ANY excitation frequency.
 
-## Established this round (P2-hardening session)
-- **True patch resonance: 3.3927 GHz** (ring-down FFT on ws3, 60k-step
-  broadband drive, cavity probe; top peaks 3.39/3.26/3.53 GHz). Both
-  prior twins were driven at an assumed 2.75 GHz — off-peak.
-- **ffdtd pattern at f_res** (FaceDumper -> pyff.nf2ff, 50k steps):
-  Dmax 6.09 dB at theta 90, phi 90 (+y horizon, feed side) —
-  `p15_patch_fres_ffdtd.npz` on ws3:~/fieldforge/. Horizon-dominance at
-  resonance still needs independent confirmation (finite-ground edge
-  radiation vs a convention bug in far_field).
-- **openEMS twin is dead at BOTH 2.75 and 3.393 GHz**: NF2FF Emax
-  ~1.2e-12, Dmax -160 dB — an excitation/model defect, NOT frequency.
-  Line lumped port (zero cross-section) between the sheets couples
-  ~nothing (peak sim energy 5.7e-15); its current probe also reads 0.
+## Lead results (P2-fidelity round)
+1. et/ht time dumps: NONE WRITTEN (dirs empty - the twin never added a
+   field dump box; only the nf2ff recording boxes wrote, capturing
+   noise-level fields).
+2. Stock baseline: only the MATLAB tutorial ships locally
+   (share/openEMS/matlab/Tutorials/Simple_Patch_Antenna.m). Line-level
+   diff vs our twin:
 
-## Resume leads (in order)
-1. Inspect the et/ht time dumps in scratchpad oems_patch3/ - is there
-   ANY field near the port? If not, the excitation never fires.
-2. Run the stock openEMS Simple_Patch_Antenna example VERBATIM on this
-   box to establish a known-good baseline, then diff our twin against
-   it one construction step at a time (grid units? SetGaussExcite vs
-   port excite? priority interactions?).
-3. Alternative cross-check that avoids lumped ports entirely: drive
-   the openEMS model with the same soft point E-source as the ffdtd
-   run (Excitation primitive), compare patterns only.
+| aspect | stock (.m) | our twin | delta |
+|---|---|---|---|
+| patch/gnd priority | 10 / 10 | 10 / 10 | same |
+| port | AddLumpedPort(5, 1, R, [feed 0 0]->[feed 0 h], [0 0 1], true) | AddLumpedPort(1, 50, [fx fy z_patch]->[fx fy z_gnd], 'z', 1.0) | same pattern; ours inverted stackup (patch LOW z) |
+| substrate z mesh | EXPLICIT: linspace(0, h, cells+1) added to mesh.z | from ffdtd spec grid (13 cells across gap) | both discretized |
+| excite | SetGaussExcite(f0, fc), f0=center fc=20dB corner | SetGaussExcite(f0, 0.6 f0) | comparable |
+| sim box | SimBox + AddAirBox margins | spec grid extents | ours tighter |
+| boundaries | MUR or PML_8 | PML_8 | same |
+
+No single smoking gun. Remaining hypotheses (test order):
+a) Run the stock .m via octave locally for a KNOWN-GOOD result on this
+   box (validates the openEMS INSTALL itself - fields 1e-12 could be a
+   broken build, never verified here).
+b) Python-rebuild the stock example 1:1 (same dims/mesh), NOT our
+   geometry - if it also reads ~0, the python binding/install is the
+   defect, not our construction.
+c) Only then re-derive our twin from the working example one change at
+   a time (stackup inversion last - it is the least standard part).
