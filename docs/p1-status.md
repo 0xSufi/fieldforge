@@ -283,3 +283,30 @@ items 1-3 shipped, through VALIDATED, loss blocker documented with
 measurements + bisection plan, nf2ff PARKED round 3 with baseline
 diff. Open owned work: pad-site port physics, p22 alpha channel,
 openEMS install validation.
+
+## P2-trust progress (ff-p12-main, 2026-07-21)
+
+1. PORT PHYSICS: root cause found + fixed (0db5019) - the "pad-site"
+   class was an inverted-port V/I DOUBLE-FLIP (b/a invariant under
+   flipping both => inverted ports were never corrected; every bad
+   port in every dataset was inverted, every sane one normal). Gates:
+   synthetic sweep PASS (|b/a| <= 0.11, was 16, all ratios x levels);
+   jetson passivity PASS (all four ports <= 0.81, was ~12.8 on the
+   inverted pair). cp_exp_pulse now FULLY PASSIVE at every level
+   (max|S| 0.92-0.96, was 3.6; S21 0.30->0.45); final full-band ladder
+   BLOCKED by hardware (below). Stub truncation + escalation window
+   0.20 also landed (c8f8d1a).
+2. OPENEMS ANCHORS: stages A-D ALL GREEN (3a5cd16, db01867, 79ea6c1).
+   Install validated (stock patch: S11 -18.4 dB @2.44 GHz, broadside
+   6.74 dB); OUR patch pattern matches openEMS within 0.98 dB main-
+   lobe at the measured 3.3927 GHz resonance (isolation chain: feed
+   eliminated at 0.06 dB Dmax; transform exonerated by analytic x/z
+   dipoles; nf2ff BOX had sliced the substrate - extended-z fixed).
+   Stage D bonus: msl S21 openEMS-vs-ffdtd within 0.025 dB max.
+   TWO independent cross-checks now stand.
+3. LAB HARDWARE (halt condition, user action pending): rig GPU1
+   (0000:A1:00.0) faults idle and wedges the whole CUDA driver -
+   needs physical removal/disable; GPU0 healthy. ws3 dies under
+   sustained GPU load (2x, ~30+ min; PSU/VRM suspect) - CI-burst duty
+   only. Remaining for DoD: cp_exp_pulse final ladder (~2-3 h on any
+   working GPU) + both CI passes.
