@@ -1,0 +1,17 @@
+{
+  "id": "p23_xcheck_stageAB",
+  "stageA": {
+    "engine": "openEMS v0.37.0-rc1-2-g7b051bb runs; octave absent (no sudo) - engine banner + python binding used instead",
+    "verdict": "install functional"
+  },
+  "stageB": {
+    "stock_patch_python": {
+      "s11_min_db": -18.4,
+      "f_res_ghz": 2.44,
+      "dmax_db": 6.74,
+      "peak_theta_deg": 0,
+      "e_norm_max": 1.609e-11
+    },
+    "verdict": "INSTALL + BINDING FULLY FUNCTIONAL - textbook patch result. Our twin's defect is construction, shortlist: (a) no AddEdges2Grid metal-edge mesh snapping, (b) no SmoothMeshLines, (c) inverted stackup. ALSO: healthy E_norm is ~1e-11 - the earlier 'dead fields' judgment used a wrongly-calibrated absolute threshold; the twin's Dmax=-160dB (incoherent), not its magnitude, is the symptom."
+  }
+}
