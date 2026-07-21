@@ -260,6 +260,59 @@ def rasterize_materials(geometry: BoardGeometry, t: GridTables,
               int(np.argmin(np.abs(cy[jj] - yv)))] = True
         return ii, jj, d
 
+    # COMPONENT BRIDGES (P2 v0): C-kind 2-pad passives become thin PEC
+    # paths between their pads (in-band |Z| < 3 ohm for RF-path caps -
+    # documented approximation on the Bridge dataclass). The bridged
+    # nets are ALIASED for the clearance erosion - they are one
+    # galvanic island in-band, and without aliasing the erosion would
+    # sever the bridge from one side.
+    for br in getattr(geometry, "bridges", ()):
+        if br.kind != "C":
+            continue
+        z_sheet = geometry.stackup.copper_sheet_z_nm(br.layer_name) / NM
+        kb = min(int(np.argmin(np.abs(np.asarray(lz) - z_sheet))), nz - 2)
+        na = net_idx.get(br.net_a)
+        nb = net_idx.get(br.net_b)
+        if na and nb and na != nb:
+            for nid_plane in net_id.values():
+                nid_plane[nid_plane == nb] = na
+        x0, y0 = br.x0_nm / NM, br.y0_nm / NM
+        x1, y1 = br.x1_nm / NM, br.y1_nm / NM
+        # thin rect between pads, width 0.3 mm, supersampled stamp
+        dxv, dyv = x1 - x0, y1 - y0
+        ln = max(np.hypot(dxv, dyv), 1e-6)
+        ux, uy = -dyv / ln * 0.15, dxv / ln * 0.15
+        pts_b = np.array([[x0 + ux, y0 + uy], [x1 + ux, y1 + uy],
+                          [x1 - ux, y1 - uy], [x0 - ux, y0 - uy]])
+        from matplotlib.path import Path as _MP
+        pb = _MP(pts_b)
+        ii = list(np.where((cx >= pts_b[:, 0].min() - 0.3)
+                           & (cx <= pts_b[:, 0].max() + 0.3))[0])
+        jj = list(np.where((cy >= pts_b[:, 1].min() - 0.3)
+                           & (cy <= pts_b[:, 1].max() + 0.3))[0])
+        if not ii or not jj:
+            continue
+        exl = np.asarray(lx)[np.clip(ii, 0, nx - 1)]
+        exh = np.asarray(lx)[np.clip(np.array(ii) + 1, 0, nx - 1)]
+        eyl = np.asarray(ly)[np.clip(jj, 0, ny - 1)]
+        eyh = np.asarray(ly)[np.clip(np.array(jj) + 1, 0, ny - 1)]
+        fr4 = (np.arange(4) + 0.5) / 4.0
+        sx = exl[:, None] + (exh - exl)[:, None] * fr4[None, :]
+        sy = eyl[:, None] + (eyh - eyl)[:, None] * fr4[None, :]
+        sh4 = (len(ii), len(jj), 4, 4)
+        SX = np.broadcast_to(sx[:, None, :, None], sh4)
+        SY = np.broadcast_to(sy[None, :, None, :], sh4)
+        hit = pb.contains_points(np.column_stack(
+            [SX.ravel(), SY.ravel()])).reshape(len(ii), len(jj),
+                                               16).any(axis=2)
+        sub = mat[np.ix_(ii, jj, [kb])]
+        sub[hit[:, :, None]] = pec_idx
+        mat[np.ix_(ii, jj, [kb])] = sub
+        if kb in net_id and na:
+            nsub = net_id[kb][np.ix_(ii, jj)]
+            nsub[hit] = na
+            net_id[kb][np.ix_(ii, jj)] = nsub
+
     ANTIPAD_MM = 0.25              # typical clearance when sub-cell
     for v in geometry.vias:
         za = geometry.stackup.copper_sheet_z_nm(v.from_layer) / NM

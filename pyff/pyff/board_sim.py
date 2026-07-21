@@ -64,7 +64,9 @@ def ports_from_geometry(geometry: BoardGeometry, ref_layer: str | None = None,
                         nets: list[str] | None = None,
                         length_mm: float = 0.5,
                         impedance_ohm: float = 50.0,
-                        max_ports_per_net: int | None = None) -> list[BoardPort]:
+                        max_ports_per_net: int | None = None,
+                        joined_nets: list[list[str]] | None = None
+                        ) -> list[BoardPort]:
     """BoardPort list from the extraction's PortSpec sites (schema v2 ports
     carry direction and local width; sites missing either are skipped).
     `nets` restricts port synthesis to signal nets - plane nets like GND have
@@ -93,24 +95,35 @@ def ports_from_geometry(geometry: BoardGeometry, ref_layer: str | None = None,
     usable = [p for p in geometry.ports
               if p.direction is not None and p.width_nm
               and (nets is None or p.net in nets)]
+    # bridged nets are ONE galvanic island: alias them for capping and
+    # the overlap guard (P2 item 3)
+    alias = {}
+    for group in (joined_nets or []):
+        key = group[0]
+        for n in group:
+            alias[n] = key
+
+    def _net(p):
+        return alias.get(p.net, p.net)
+
     # site-kind preference (P2 item 2): when a net has >= 2 walked-clean
     # sites, raw fallbacks ("calibration unreliable") are dropped. Nets
     # with ONLY raw sites keep them - gauntlet data: marzipan/neapolitan
     # are raw-only yet converge with sane S; walk failure alone does not
     # predict port quality.
-    for net in {p.net for p in usable}:
-        clean = [p for p in usable if p.net == net
+    for net in {_net(p) for p in usable}:
+        clean = [p for p in usable if _net(p) == net
                  and p.site_kind == "trace_end"]
         if len(clean) >= 2:
             usable = [p for p in usable
-                      if p.net != net or p.site_kind == "trace_end"]
+                      if _net(p) != net or p.site_kind == "trace_end"]
     if max_ports_per_net:
         # branch nets sprout a port per stub endpoint; a 6-port B*A^-1
         # over stub columns is near-singular (gauntlet cp_main_pitch:
         # |S| to 7.3). Keep the through path: the farthest-apart sites.
         kept = []
-        for net in {p.net for p in usable}:
-            sites = [p for p in usable if p.net == net]
+        for net in {_net(p) for p in usable}:
+            sites = [p for p in usable if _net(p) == net]
             while len(sites) > max_ports_per_net:
                 # drop the site closest to the centroid of the rest
                 def spread(drop):
@@ -127,7 +140,7 @@ def ports_from_geometry(geometry: BoardGeometry, ref_layer: str | None = None,
     # non-passive garbage; healthy nets measure >= 3x the structure sum.
     by_net: dict[str, list] = {}
     for p in usable:
-        by_net.setdefault(p.net, []).append(p)
+        by_net.setdefault(_net(p), []).append(p)
     for net, sites in by_net.items():
         for qa in range(len(sites)):
             for qb in range(qa + 1, len(sites)):

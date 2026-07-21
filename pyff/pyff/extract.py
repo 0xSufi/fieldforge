@@ -717,6 +717,7 @@ def extract_geometry(board, nets: Sequence[str],
     stackup = extract_stackup(board, report, board_path=board_path)
     copper = extract_copper(board, nets, stackup, report)
     vias = extract_vias(board, nets, stackup, report)
+    bridges = extract_bridges(board, nets, stackup, report)
     ports: list[PortSpec] = []
     if with_ports:
         from dataclasses import replace as _replace
@@ -733,6 +734,7 @@ def extract_geometry(board, nets: Sequence[str],
         stackup=stackup,
         copper=copper,
         vias=vias,
+        bridges=bridges,
         ports=tuple(ports),
         nets=tuple(nets),
     )
