@@ -23,7 +23,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Optional
 
-SCHEMA_VERSION = 4  # v4: PortSpec.site_kind; v3: ref_layer; v2: direction/width
+SCHEMA_VERSION = 5  # v5: BoardGeometry.bridges; v4: site_kind; v3: ref_layer
 
 NM_PER_MM = 1_000_000
 
@@ -176,6 +176,30 @@ class PortSpec:
 
 
 @dataclass(frozen=True)
+class Bridge:
+    """A 2-pad passive joining two nets (P2 component bridging v0).
+
+    v0 electrical model, documented approximations:
+    - C: in-band |Z| of typical RF-path capacitors (>= 100 pF above
+      0.5 GHz) is < 3 ohm -> bridged as a SHORT (thin PEC path).
+    - R: distributed-kappa lumped cells mid-path (port-resistor
+      pattern).
+    - L / other: NOT bridged (recorded, skipped with a warning).
+    """
+
+    ref: str                       # e.g. "C1"
+    value_str: str                 # e.g. "100pF" (as-authored)
+    kind: str                      # "C" | "R" | "L" | "?"
+    x0_nm: int
+    y0_nm: int
+    x1_nm: int
+    y1_nm: int
+    layer_name: str                # copper layer of the pads
+    net_a: str
+    net_b: str
+
+
+@dataclass(frozen=True)
 class BoardGeometry:
     """Extraction result for one simulation: nets of interest on a stackup."""
 
@@ -183,6 +207,7 @@ class BoardGeometry:
     stackup: Stackup
     copper: tuple[CopperLayerGeometry, ...]
     vias: tuple[Via, ...] = ()
+    bridges: tuple["Bridge", ...] = ()
     ports: tuple[PortSpec, ...] = ()
     nets: tuple[str, ...] = ()     # nets included in `copper`/`vias`
     outline: Optional[Polygon] = None    # board edge (Edge.Cuts), if extracted
@@ -203,7 +228,7 @@ class BoardGeometry:
     @staticmethod
     def from_dict(d: dict) -> "BoardGeometry":
         version = d.get("schema_version")
-        if version not in (1, 2, 3, SCHEMA_VERSION):
+        if version not in (1, 2, 3, 4, SCHEMA_VERSION):
             raise ValueError(
                 f"unsupported schema_version {version!r} (reader supports 1..{SCHEMA_VERSION})"
             )
@@ -237,6 +262,7 @@ class BoardGeometry:
             for c in d["copper"]
         )
         vias = tuple(Via(**v) for v in d.get("vias", ()))
+        bridges = tuple(Bridge(**b) for b in d.get("bridges", ()))
         ports = tuple(PortSpec(**p) for p in d.get("ports", ()))
         outline = _poly(d["outline"]) if d.get("outline") else None
         return BoardGeometry(
@@ -244,6 +270,7 @@ class BoardGeometry:
             stackup=stackup,
             copper=copper,
             vias=vias,
+            bridges=bridges,
             ports=ports,
             nets=tuple(d.get("nets", ())),
             outline=outline,

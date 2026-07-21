@@ -1,0 +1,196 @@
+{
+ "bridges": [],
+ "copper": [
+  {
+   "layer_name": "F.Cu",
+   "net": "SIG",
+   "polygons": [
+    {
+     "holes": [],
+     "outline": [
+      [
+       0,
+       0
+      ],
+      [
+       10000000,
+       0
+      ],
+      [
+       10000000,
+       300000
+      ],
+      [
+       0,
+       300000
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "layer_name": "In1.Cu",
+   "net": "GND",
+   "polygons": [
+    {
+     "holes": [
+      [
+       [
+        4000000,
+        100000
+       ],
+       [
+        4600000,
+        100000
+       ],
+       [
+        4600000,
+        500000
+       ],
+       [
+        4000000,
+        500000
+       ]
+      ]
+     ],
+     "outline": [
+      [
+       -1000000,
+       -1000000
+      ],
+      [
+       11000000,
+       -1000000
+      ],
+      [
+       11000000,
+       1300000
+      ],
+      [
+       -1000000,
+       1300000
+      ]
+     ]
+    }
+   ]
+  }
+ ],
+ "nets": [
+  "SIG",
+  "GND"
+ ],
+ "outline": null,
+ "ports": [
+  {
+   "direction": null,
+   "impedance_ohm": 50.0,
+   "layer_name": "F.Cu",
+   "name": "P1",
+   "net": "SIG",
+   "ref_layer": null,
+   "reference": "nearest_plane",
+   "site_kind": null,
+   "width_nm": null,
+   "x_nm": 0,
+   "y_nm": 150000
+  }
+ ],
+ "schema_version": 5,
+ "source": "synthetic://four-layer-msl",
+ "stackup": {
+  "layers": [
+   {
+    "epsilon_r": 3.3,
+    "kicad_layer": null,
+    "loss_tangent": null,
+    "material": "",
+    "name": "F.Mask",
+    "role": "soldermask",
+    "thickness_nm": 10000
+   },
+   {
+    "epsilon_r": null,
+    "kicad_layer": 3,
+    "loss_tangent": null,
+    "material": "",
+    "name": "F.Cu",
+    "role": "copper",
+    "thickness_nm": 35000
+   },
+   {
+    "epsilon_r": 4.4,
+    "kicad_layer": null,
+    "loss_tangent": 0.02,
+    "material": "FR4",
+    "name": "prepreg 1",
+    "role": "prepreg",
+    "thickness_nm": 200000
+   },
+   {
+    "epsilon_r": null,
+    "kicad_layer": 5,
+    "loss_tangent": null,
+    "material": "",
+    "name": "In1.Cu",
+    "role": "copper",
+    "thickness_nm": 35000
+   },
+   {
+    "epsilon_r": 4.6,
+    "kicad_layer": null,
+    "loss_tangent": 0.02,
+    "material": "FR4",
+    "name": "core",
+    "role": "core",
+    "thickness_nm": 1065000
+   },
+   {
+    "epsilon_r": null,
+    "kicad_layer": 7,
+    "loss_tangent": null,
+    "material": "",
+    "name": "In2.Cu",
+    "role": "copper",
+    "thickness_nm": 35000
+   },
+   {
+    "epsilon_r": 4.4,
+    "kicad_layer": null,
+    "loss_tangent": 0.02,
+    "material": "FR4",
+    "name": "prepreg 2",
+    "role": "prepreg",
+    "thickness_nm": 200000
+   },
+   {
+    "epsilon_r": null,
+    "kicad_layer": 34,
+    "loss_tangent": null,
+    "material": "",
+    "name": "B.Cu",
+    "role": "copper",
+    "thickness_nm": 35000
+   },
+   {
+    "epsilon_r": 3.3,
+    "kicad_layer": null,
+    "loss_tangent": null,
+    "material": "",
+    "name": "B.Mask",
+    "role": "soldermask",
+    "thickness_nm": 10000
+   }
+  ]
+ },
+ "vias": [
+  {
+   "diameter_nm": 600000,
+   "drill_nm": 300000,
+   "from_layer": "F.Cu",
+   "net": "GND",
+   "to_layer": "In1.Cu",
+   "x_nm": 500000,
+   "y_nm": 150000
+  }
+ ]
+}
