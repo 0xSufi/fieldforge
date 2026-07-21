@@ -471,6 +471,40 @@ class FfdtdBoardSolver:
             sign = 1.0 if d in ("+x", "+y") else -1.0
             port_cells.append((mi, mj, i, j, k_lo, k_hi, r_norm, dz_cells,
                                flux_w, axis, a_loop, p0, p1, k0, k1, sign))
+
+            # STUB TRUNCATION (P2-trust p23): the walk-back leaves open
+            # copper BEHIND the feed plane (pad + 1.5w of trace); the
+            # controlled sweep measured |b/a| up to 16 WORSENING with
+            # refinement from that stub - even with NO pad at all. The
+            # port replaces the component: clear the trace-sheet copper
+            # behind the plane within a bounded corridor (3 mm deep,
+            # 3x port width wide).
+            k_tr = int(np.argmin(np.abs(self.lz - gp.z_lo_mm)))
+            wc = max(3, int(3.0 * gp.width_mm / max(
+                float(np.diff(self.ly)[min(j, len(self.ly) - 2)]), 1e-6)))
+            depth_mm = 3.0
+            if axis == 0:
+                step_b = -1 if d in ("+x",) else 1
+                ib = i + step_b
+                cxs = 0.5 * (self.lx[:-1] + self.lx[1:])
+                sel_i = np.where(np.abs(cxs - cxs[min(ib, len(cxs) - 1)])
+                                 <= depth_mm)[0]
+                sel_i = sel_i[(sel_i - i) * step_b > 0]
+                jlo, jhi = max(0, j - wc), min(len(self.ly) - 1, j + wc)
+                if len(sel_i):
+                    mat[np.ix_(sel_i, np.arange(jlo, jhi + 1),
+                               [k_tr])] = 0
+            else:
+                step_b = -1 if d in ("+y",) else 1
+                jb = j + step_b
+                cys = 0.5 * (self.ly[:-1] + self.ly[1:])
+                sel_j = np.where(np.abs(cys - cys[min(jb, len(cys) - 1)])
+                                 <= depth_mm)[0]
+                sel_j = sel_j[(sel_j - j) * step_b > 0]
+                ilo, ihi = max(0, i - wc), min(len(self.lx) - 1, i + wc)
+                if len(sel_j):
+                    mat[np.ix_(np.arange(ilo, ihi + 1), sel_j,
+                               [k_tr])] = 0
         return mat, eps, kap, port_cells
 
     def _attach_ports(self, lib, ctx, port_cells, excite, keep,
@@ -526,8 +560,14 @@ class FfdtdBoardSolver:
                  + 1j * x_im[q * self.nrfreq:(q + 1) * self.nrfreq])
             omega_step = 2 * np.pi * freq * dt_s
             I = I - 1j * (omega_step / self.t.dt_norm) * X
-            if gp.z_lo_mm > gp.z_hi_mm:
-                I = -I
+            # INVERTED ports (trace on the high-z sheet): flip exactly
+            # ONE of V/I. Flipping BOTH (the old code: V=-V above AND
+            # I=-I here) leaves b/a INVARIANT - inverted ports were
+            # never corrected at all, reading a flat |b/a|~13 (V ~
+            # -1.17 I R) on every inverted port in every dataset
+            # (synthetic sweep, cp_exp_pulse port 2, jetson 2/4) while
+            # every normal port was sane. V's flip above stands; I
+            # keeps the loop sign.
             r = gp.r_ohm / ETA0
             sr = np.sqrt(r)
             a = (V + I * r) / (2 * sr)
