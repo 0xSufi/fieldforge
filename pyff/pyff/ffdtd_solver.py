@@ -677,7 +677,8 @@ class FfdtdBoardSolver:
             assert self.lib.ff_yee3d_set_materials is not None
         return out
 
-    def _make_sibc(self, ctx, mat, eps, sigma, edge_gamma):
+    def _make_sibc(self, ctx, mat, eps, sigma, edge_gamma,
+                   edge_mask=None):
         """SIBC contexts over every copper SHEET cell (via barrels are
         vertical - excluded; the sheet model is z-normal)."""
         from types import SimpleNamespace
@@ -705,7 +706,10 @@ class FfdtdBoardSolver:
         pin_fit = fit_sibc(sigma * 1e12, 5e8, 3e10, t.scale_mm, 8)
         return {"pin": SibcGPU(sim, t, pin_fit, mask),
                 "damp": Sibc2GPU(sim, t, fit, mask),
-                "edge": Sibc3GPU(sim, t, fit, mask, gamma=edge_gamma)}
+                "edge": Sibc3GPU(sim, t, fit,
+                                 mask if edge_mask is None
+                                 else (mask & edge_mask),
+                                 gamma=edge_gamma)}
 
 
 def s_matrix(results: list[dict]) -> tuple[np.ndarray, np.ndarray]:

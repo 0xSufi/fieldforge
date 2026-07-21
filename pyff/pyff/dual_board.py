@@ -26,6 +26,7 @@ import ctypes
 import numpy as np
 
 from .multi_gpu import DualSimCpml, _dev
+from .ffdtd_solver import FfdtdBoardSolver
 
 # port_cells tuple layout (see FfdtdBoardSolver._prepare):
 # (mi, mj, i, j, k_lo, k_hi, r_norm, dz_cells, flux_w, paxis, a_loop,
@@ -220,11 +221,62 @@ class DualBoardSolver:
         self.dual.apply_cpml_global(self.lines, (d, d, d, d, d, d))
         self.ports = ports
 
-    def solve(self, excite, nsteps=40000):
+    def solve(self, excite, nsteps=40000, conductor_sigma=None,
+              edge_gamma=3.35, dispersion=False):
+        """conductor_sigma/dispersion compose the SIBC and Debye hooks
+        PER RANK (masks sliced to each rank's slab; sheet cells within
+        2 planes of the seam are EXCLUDED from SIBC - edge columns must
+        not straddle it - a documented v0 approximation)."""
         lib, dual = self.lib, self.dual
         d0, d1 = self.devices
         subs = (dual.s0, dual.s1)
         keep = []
+        rank_hooks = [None, None]
+        rank_debyes = [[], []]
+        if conductor_sigma is not None or dispersion:
+            from types import SimpleNamespace
+            mat, eps, kap, _pc = self.helper._prepare()
+            plan = (self.helper._plan_debye(list(eps), list(kap))
+                    if dispersion else [])
+            m3 = np.asarray(mat, np.uint8)
+            S, ax = self.split, self.axis
+            from .multi_gpu import _axslice
+            sl0 = _axslice(ax, slice(None, S + 1))
+            sl1 = _axslice(ax, slice(S - 1, None))
+            for rank, (sub, sl, cut) in enumerate((
+                    (dual.s0, sl0, (S - 2, S + 1)),
+                    (dual.s1, sl1, (0, 3)))):
+                _dev(self.devices[rank])
+                mloc = np.ascontiguousarray(m3[sl])
+                # seam margin applies ONLY to the v3 edge context (its
+                # columns must not straddle the seam); pin/damp are
+                # cell-local and cover the full slab - a blanket
+                # exclusion measured 0.0615 dB dual-vs-single
+                emask = np.ones(mloc.shape, bool)
+                exc = [slice(None)] * 3
+                exc[ax] = slice(cut[0], cut[1])
+                emask[tuple(exc)] = False
+                if conductor_sigma is not None:
+                    shim_h = SimpleNamespace(
+                        geometry=self.helper.geometry,
+                        lz=self.helper.lz, t=self.helper.t,
+                        lib=lib)
+                    try:
+                        rank_hooks[rank] = FfdtdBoardSolver._make_sibc(
+                            self.helper, sub.ctx, mloc, eps,
+                            conductor_sigma, edge_gamma,
+                            edge_mask=emask)
+                    except AssertionError:
+                        rank_hooks[rank] = None   # no sheets on rank
+                if dispersion and ax != 2:
+                    from .ffdtd_debye import DebyeGPU
+                    shim = SimpleNamespace(lib=lib, ctx=sub.ctx)
+                    rank_debyes[rank] = [
+                        DebyeGPU(shim, self.helper.t, fit, z0, z1, mi)
+                        for fit, z0, z1, mi in plan]
+            for fn in ("ff_sibc_apply", "ff_sibc2_apply",
+                       "ff_sibc3_apply"):
+                getattr(lib, fn).restype = ctypes.c_int
         attached = []                   # (dev, pctx, gps)
         freq = None
         for rank, cells, gps in self.rank_ports:
@@ -250,6 +302,16 @@ class DualBoardSolver:
             _dev(d1)
             assert lib.ff_yee3d_sync(dual.s1.ctx) == 0
             dual._exchange_e()
+            for rank in (0, 1):
+                if rank_hooks[rank] or rank_debyes[rank]:
+                    _dev(self.devices[rank])
+                for d_ in rank_debyes[rank]:
+                    d_.post()
+                h = rank_hooks[rank]
+                if h is not None:
+                    assert lib.ff_sibc2_apply(h["damp"].ctx) == 0
+                    assert lib.ff_sibc3_apply(h["edge"].ctx) == 0
+                    assert lib.ff_sibc_apply(h["pin"].ctx) == 0
             sv = float(src[t])
             for dev, pctx, _g in attached:
                 _dev(dev)
@@ -258,6 +320,12 @@ class DualBoardSolver:
         assert lib.ff_yee3d_sync(dual.s0.ctx) == 0
         _dev(d1)
         assert lib.ff_yee3d_sync(dual.s1.ctx) == 0
+        for rank in (0, 1):
+            h = rank_hooks[rank]
+            if h is not None:
+                _dev(self.devices[rank])
+                for v in h.values():
+                    v.close()
         out = {"freq_hz": freq, "ports": {}, "excited": excite}
         for dev, pctx, gps in attached:
             _dev(dev)

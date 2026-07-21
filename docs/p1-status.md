@@ -260,3 +260,19 @@ itself, not the S-parameters it produced.
 3-5. Bridging/openEMS/gauntlet-v0.4: queued.
 CI: cuda-server PASSED post-changes (guards 100.0%). ws3 DOWN
 (no route) - cuda-ws3 gate blocked on lab access.
+
+## P2-fidelity items 2-3 close-out (2026-07-21)
+
+2. LOSS-AWARE SOLVES: SIBC + Debye SHIPPED in FfdtdBoardSolver AND
+   DualBoardSolver (73667b9, edge-only seam margin). Gates: dual-vs-
+   single WITH hooks 0.0171 dB (tol 0.05) PASS on a sheet-cutting
+   x-split; Debye smoke -0.232 vs -0.136 dB static (correct
+   direction); eps_eff(f) trend CONSISTENT (geometric dispersion +0.16
+   dominates DS material -0.06; net measured +0.10). Alpha/Wheeler
+   gate remains the documented blocker (p22_loss.json bisection plan).
+3. COMPONENT BRIDGING v0: COMPLETE (0ed867e) - Bridge schema v5,
+   extraction, PEC-path raster with net aliasing, joined-net ports;
+   hackrf_lna_bridged converges (bound 0.057, sane S, max|S| 0.431).
+   Gauntlet 11/13 (85%).
+CI: cuda-server green; ws3 still DOWN (lab access) - cuda-ws3 pending
+its return.
