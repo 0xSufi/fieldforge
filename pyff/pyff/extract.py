@@ -469,6 +469,43 @@ def walk_to_port_site(segs: list, start_xy: tuple, tol_nm: int,
     return None
 
 
+def extract_bridges(board, nets, stackup, report=None):
+    """2-pad passives touching the selected nets -> Bridge records
+    (P2 component bridging v0). Layer resolution v0: the first copper
+    layer (SMD passives on outer layers; refined when the pad API
+    exposes per-pad layers)."""
+    from .model import Bridge
+    net_set = set(nets)
+    coppers = [l.name for l in stackup.copper_layers()]
+    out = []
+    for fp in board.get_footprints():
+        try:
+            pads = list(fp.definition.pads)
+        except Exception:
+            continue
+        if len(pads) != 2:
+            continue
+        pnets = [p.net.name if p.net else "" for p in pads]
+        if not (set(pnets) & net_set):
+            continue
+        try:
+            ref = fp.reference_field.text.value
+            val = fp.value_field.text.value
+        except Exception:
+            ref, val = "?", "?"
+        kind = ref[0].upper() if ref and ref[0].upper() in "CRL" else "?"
+        out.append(Bridge(
+            ref=ref, value_str=val, kind=kind,
+            x0_nm=pads[0].position.x, y0_nm=pads[0].position.y,
+            x1_nm=pads[1].position.x, y1_nm=pads[1].position.y,
+            layer_name=coppers[0], net_a=pnets[0], net_b=pnets[1]))
+        if report is not None and kind not in ("C", "R"):
+            report.warnings.append(
+                f"bridge {ref} ({val}) kind {kind}: recorded, not "
+                f"electrically bridged in v0")
+    return tuple(out)
+
+
 def find_net_endpoints(board, net: str, stackup: Stackup,
                        tol_nm: int = 1000,
                        warnings: Optional[list] = None) -> list[PortSpec]:
