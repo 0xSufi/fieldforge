@@ -13,5 +13,24 @@
       "e_norm_max": 1.609e-11
     },
     "verdict": "INSTALL + BINDING FULLY FUNCTIONAL - textbook patch result. Our twin's defect is construction, shortlist: (a) no AddEdges2Grid metal-edge mesh snapping, (b) no SmoothMeshLines, (c) inverted stackup. ALSO: healthy E_norm is ~1e-11 - the earlier 'dead fields' judgment used a wrongly-calibrated absolute threshold; the twin's Dmax=-160dB (incoherent), not its magnitude, is the symptom."
-  }
+  },
+  "stageD": {
+    "case": "canonical msl_through, same baked mesh, openEMS MSL ports vs ffdtd lumped ports",
+    "s21": {
+      "max_delta_db": 0.025,
+      "mean_delta_db": 0.01,
+      "verdict": "PASS - transmission physics of the two engines match to hundredths of a dB across 0.5-3 GHz"
+    },
+    "s11": {
+      "ffdtd_floor_db": -30.2,
+      "oems_floor_db": -21.5,
+      "max_delta_lin": 0.074,
+      "verdict": "reflection floors differ where the PORT MODELS dominate a matched line (calibrated MSL ports vs lumped column) - both below -21 dB; documented, not gated"
+    },
+    "artifacts": [
+      "msl-ffdtd.s2p",
+      "msl-oems.s2p"
+    ]
+  },
+  "mirror_residual": "exact-mirror msl flip test after the V/I fix: S21 matches to 0.0013; S11 -30.2 vs -25.4 dB residual traced to the half-cell-asymmetric port column (k_a+1..k_b) - quantified discretization artifact, not the sign bug"
 }
