@@ -131,16 +131,33 @@ def main():
     prev = None
     for cpw in (2.0, 3.0):
         f, s, cells = solve_level(cpw)
-        z0 = 50.0
-        # S -> Y (2-port standard)
-        d = ((1 + s[:, 0, 0]) * (1 + s[:, 1, 1])
-             - s[:, 0, 1] * s[:, 1, 0]) * z0
-        y12 = -2 * s[:, 0, 1] / d
-        i1g = int(np.argmin(np.abs(f - 1e9)))
-        L_h = float(np.imag(-1.0 / y12[i1g]) / (2 * np.pi * f[i1g]))
+        # analytic-proven extraction (tests/test_p24_extract.py) +
+        # BANDED least-squares: at 1 GHz this structure is electrically
+        # minuscule (wL/2Z0 ~ 3e-4) - a single-point divide amplifies
+        # DFT noise (read -319 nH). Fit Im(Z_series) = w*L over the
+        # band below the first sign flip (SRF).
+        from pyff.rf_extract import s_to_y
+        y = s_to_y(s)
+        z_ser = -1.0 / y[:, 0, 1]
+        band = (f >= 1e9) & (f <= 8e9)
+        im = np.imag(z_ser[band])
+        w = 2 * np.pi * f[band]
+        pos = im > 0
+        if pos.sum() >= 5:
+            L_h = float(np.sum(w[pos] * im[pos])
+                        / np.sum(w[pos] * w[pos]))
+        else:
+            L_h = float(np.median(im / w))
+        srf = None
+        flip = np.where(np.diff(np.sign(np.imag(z_ser))) < 0)[0]
+        if len(flip):
+            srf = float(f[flip[0]])
         rep["levels"].append({"cells_per_w": cpw, "cells": cells,
-                              "L_nH_1GHz": round(L_h * 1e9, 3)})
-        print(f"cpw {cpw}: L@1GHz {L_h*1e9:.3f} nH ({cells/1e6:.1f} "
+                              "L_nH_fit": round(L_h * 1e9, 3),
+                              "srf_ghz": round(srf / 1e9, 2)
+                              if srf else None})
+        print(f"cpw {cpw}: L_fit {L_h*1e9:.3f} nH, SRF "
+              f"{srf/1e9 if srf else -1:.2f} GHz ({cells/1e6:.1f} "
               f"Mcells)", flush=True)
         prev = L_h
     d_in = OD_UM - 2 * TURNS * (W_UM + S_UM)
