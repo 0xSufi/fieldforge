@@ -42,7 +42,12 @@ def board_path_ring_down(l_cells, sigma, nsteps):
     from pyff.model import (BoardGeometry, CopperLayerGeometry, LayerRole,
                             Polygon, Stackup, StackupLayer)
     NM = 1_000_000
-    t_sub = (MM.K_STRIP - MM.K_GND - 1) * SC
+    # EXACT-SNAP (bisection step a): sheets must land exactly on the
+    # canonical K_GND/K_STRIP lines. Sheet z's: B.Cu at 17.5um,
+    # F.Cu at 35um + t_sub + 17.5um; want their separation to be
+    # (K_STRIP-K_GND)*SC exactly -> t_sub = that - 35um. The old
+    # (K_STRIP-K_GND-1)*SC put the strip ONE CELL LOW.
+    t_sub = (MM.K_STRIP - MM.K_GND) * SC - 0.035
     st = Stackup(layers=(
         StackupLayer("B.Cu", LayerRole.COPPER, 35_000, kicad_layer=34),
         StackupLayer("core", LayerRole.DIELECTRIC_CORE,
@@ -93,7 +98,17 @@ def board_path_ring_down(l_cells, sigma, nsteps):
         ctx, mflat.ctypes.data_as(ctypes.c_char_p), e_p, k_p,
         len(eps)) == 0
 
-    hooks = sv._make_sibc(ctx, mat, eps, sigma, 3.35)
+    import os
+    strip_only = os.environ.get("P22_EDGE_STRIP_ONLY") == "1"
+    emask = None
+    if strip_only:
+        m3s = np.asarray(mat, np.uint8)
+        emask = np.zeros(m3s.shape, bool)
+        # strip sheet = the F.Cu plane (highest copper k)
+        ks = int(np.argmin(np.abs(np.asarray(lz)
+                 - st.copper_sheet_z_nm("F.Cu") / NM)))
+        emask[:, :, ks] = True
+    hooks = sv._make_sibc(ctx, mat, eps, sigma, 3.35, edge_mask=emask)
     dt_s = t.dt_seconds
     from pyff.analytic import microstrip_eps_eff
     eeff = microstrip_eps_eff(MM.W_CELLS / (MM.K_STRIP - MM.K_GND - 1),
