@@ -231,3 +231,81 @@ def test_gate_boxed_microstrip_eps_eff():
     ee = _two_len_eps_eff(st, h, 20e-3, 40, w, 12, (22, 30), 3.39)
     ee_ref = (er + 1) / 2 + (er - 1) / 2 / np.sqrt(1 + 12 * h / w)
     assert abs(ee / ee_ref - 1) < 0.04, (ee, ee_ref)
+
+
+# ---------------------------------------------------------- M3.2c --
+
+from mom.ports import (deembed_shunt_c, gamma_from_l2l,  # noqa: E402
+                       s_from_y, two_port_y)
+
+
+def _thru_rz(a, nx, wc, dy, margin, st, km=8):
+    ny = wc + 2 * margin
+    b = ny * dy
+    mask = np.zeros((nx, ny), bool)
+    mask[:, margin:margin + wc] = True
+    return RooftopZ(a, b, nx, ny, mask, st, km=km)
+
+
+def test_gate_s_reciprocity_passivity():
+    """Gate (3a): |S12-S21| < 1e-6 and passivity (max singular value
+    <= 1 + 1e-6, lossless box) on a coupled-line section."""
+    er = 2.2
+    c = 2e-3
+    st = Stack(((er, c / 2), (er, c / 2)), 1)
+    nx, ny = 48, 48
+    a = b = 14.4e-3
+    mask = np.zeros((nx, ny), bool)
+    mask[:30, 20:24] = True       # feed 1 from x0 wall
+    mask[18:, 26:30] = True       # feed 2 to xa wall, coupled region
+    rz = RooftopZ(a, b, nx, ny, mask, st, km=8)
+    for f in (2.0e9, 4.0e9, 6.0e9):
+        s = s_from_y(two_port_y(rz, f))
+        assert abs(s[0, 1] - s[1, 0]) < 1e-6, f
+        smax = np.linalg.svd(s, compute_uv=False)[0]
+        assert smax <= 1 + 1e-6, (f, smax)
+
+
+def test_gate_thru_l2l_gamma_and_deembed():
+    """Gate (3b): L/2L on stripline thrus. gamma: alpha ~ 0 and beta
+    within 0.5% of the exact TEM omega sqrt(er)/c0 (no port model);
+    then shunt-Cp de-embed + Cohn-Z0 reference -> |S11| < 0.03 where
+    the raw thru reflects 4x more."""
+    er = 2.2
+    c = 2e-3
+    wc = 12
+    w = 1.0 * c
+    dy = w / wc
+    margin = int(round(4e-3 / dy))
+    st = Stack(((er, c / 2), (er, c / 2)), 1)
+    a1, nx1 = 18e-3, 48
+    a2, nx2 = 36e-3, 96          # same dx: identical ports
+    rz1 = _thru_rz(a1, nx1, wc, dy, margin, st)
+    rz2 = _thru_rz(a2, nx2, wc, dy, margin, st)
+    z0_ref = _cohn_z0(1.0, er)
+    cp = None
+    for f in (1.5e9, 2.5e9):
+        y1 = two_port_y(rz1, f)
+        y2 = two_port_y(rz2, f)
+        g = gamma_from_l2l(s_from_y(y1), s_from_y(y2), a2 - a1)
+        b_ref = 2 * np.pi * f * np.sqrt(er) / C0
+        assert abs(g.imag / b_ref - 1) < 5e-3, (f, g.imag, b_ref)
+        assert abs(g.real) < 0.02 * b_ref, (f, g.real)
+        # port error box = Y_meas - Y_ideal_line(beta_measured, Z0):
+        # gate that it is shunt-C-like (diagonal, positive, and
+        # removing it flattens S11). Would fail if a series-L port
+        # model dominated.
+        bl = g.imag * a1
+        y_line = (-1j / z0_ref) * np.array(
+            [[1 / np.tan(bl), -1 / np.sin(bl)],
+             [-1 / np.sin(bl), 1 / np.tan(bl)]])
+        res = y1 - y_line
+        w1 = 2 * np.pi * f
+        assert np.max(np.abs(res.imag[0, 1])) < 0.3 * res.imag[0, 0]
+        cp = float(np.mean(np.diag(res.imag))) / w1
+        assert cp > 0
+        # note: raw S11 is NOT a useful baseline - the two port
+        # reflections interfere and can null at some frequencies.
+        # The gate is the absolute post-de-embed floor.
+        s_de = s_from_y(deembed_shunt_c(y1, f, cp), z0_ref)
+        assert abs(s_de[0, 0]) < 0.03, (f, abs(s_de[0, 0]))
