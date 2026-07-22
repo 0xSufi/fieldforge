@@ -1,0 +1,88 @@
+{
+  "id": "p31_shielded",
+  "gate_a_greens": {
+    "image_lattice_worst_rel": 2.1506486930683913e-06,
+    "mode_sum_convergence": [
+      {
+        "modes": 25,
+        "ga_rel": 0.00022905244204109832,
+        "kphi_rel": 0.00036964839029818107
+      },
+      {
+        "modes": 50,
+        "ga_rel": 2.0595213900862612e-06,
+        "kphi_rel": 1.5877028959339666e-07
+      },
+      {
+        "modes": 100,
+        "ga_rel": 2.1506486941925137e-06,
+        "kphi_rel": 5.793630811832276e-10
+      },
+      {
+        "modes": 200,
+        "ga_rel": 2.1506486936350893e-06,
+        "kphi_rel": 5.793498222801444e-10
+      },
+      {
+        "modes": 400,
+        "ga_rel": 2.1506486930683913e-06,
+        "kphi_rel": 5.793499297414006e-10
+      }
+    ]
+  },
+  "gate_b_z0": [
+    {
+      "w_over_b": 0.5,
+      "z0": 101.46,
+      "cohn": 100.43,
+      "rel_err": 0.0102,
+      "cp_fF": 30.3
+    },
+    {
+      "w_over_b": 1.0,
+      "z0": 66.19,
+      "cohn": 65.35,
+      "rel_err": 0.0128,
+      "cp_fF": 58.2
+    },
+    {
+      "w_over_b": 2.0,
+      "z0": 39.13,
+      "cohn": 38.58,
+      "rel_err": 0.0144,
+      "cp_fF": 114.5
+    }
+  ],
+  "gate_b_eps_eff": {
+    "stripline_eps_eff": 2.1998,
+    "stripline_exact": 2.2,
+    "stripline_rel_err": 0.0001,
+    "microstrip_eps_eff": 3.3328,
+    "hammerstad": 3.3879,
+    "microstrip_rel_err": 0.0163
+  },
+  "gate_c_ports": [
+    {
+      "f_ghz": 1.5,
+      "recip": 7.108895957933346e-16,
+      "passivity_smax": 1.0000000000000004,
+      "beta_rel_err": 8.672928940578473e-07,
+      "alpha_over_beta": 3.5442335930485945e-15,
+      "port_cp_fF": 155.4,
+      "s11_deembedded": 0.017
+    },
+    {
+      "f_ghz": 2.5,
+      "recip": 6.674335893081556e-16,
+      "passivity_smax": 1.0000000000000002,
+      "beta_rel_err": 2.4089111577696443e-06,
+      "alpha_over_beta": 2.0693140201025154e-15,
+      "port_cp_fF": 131.3,
+      "s11_deembedded": 0.0128
+    }
+  ],
+  "fdtd_cross_checks": {
+    "status": "queued: rig GPU0 busy with L2; run gen_p31 --fdtd after"
+  },
+  "cpu_all_pass": true
+}

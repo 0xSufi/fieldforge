@@ -28,7 +28,7 @@ run_cuda()   { python3 -m pytest tests/test_cuda_1d.py tests/test_cuda_3d.py \
                python3 ci/perf_guard.py; }
 run_gpu_solver() { python3 -m pytest tests/test_cuda_ports.py -q; }
 run_mom()    { python3 -m pytest tests/test_mom_mie.py tests/test_mom_mesh.py \
-                 tests/test_mom_m31.py -q; }
+                 tests/test_mom_m31.py tests/test_mom_m32.py -q; }
 
 case "$TIER" in
   unit)   run_unit ;;

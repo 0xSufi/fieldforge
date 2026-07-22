@@ -342,3 +342,43 @@ openEMS install validation.
    RWG EFIE mixed-potential, 4-pt subtriangle quadrature, analytic
    self term, dense LU. CPU-only CI tier: ./ci/run_ci.sh mom (9 tests,
    ~38 s). Shielded-MoM gateway (P3) now has its validated kernel.
+
+## Shielded MoM M3.2 (ff-p12-main, 2026-07-22, post-outage session)
+
+Power outage took rig+ws3 down mid-L2 (~1h in, no checkpoint); both
+machines returned clean, L2 relaunched from step 0 on rig GPU0 (user
+kicad-web-gpu job on GPU1 untouched), done/death watch re-armed.
+While L2 runs, M3.2a/b/c built CPU-side on the dev box - the P3
+gateway solver is now real:
+
+1. M3.2a GREENS FNS (a6810f5, mom/shielded.py): box modal sums +
+   per-mode TL cascade; immittance dyad + MPIE split (G_A = Z_TE/jw,
+   K_Phi = jw(Z_TM-Z_TE)/krho^2, e^{+jwt}). Gates: TL free-space
+   limits 1e-10; layer-split invariance 1e-12; cavity resonances vs
+   f_mnp 1e-9 (TM+TE); MPIE identity 1e-12; modal sum vs PEC-image
+   lattice 1e-3 (off-plane + lossy: both series absolutely
+   convergent). CONVICTION: z=z' point kernels are only
+   sigma-summable - never gate on them; Galerkin converges via
+   basis-transform decay.
+2. M3.2b ROOFTOP FILL (7975ee5, mom/rooftop.py): staggered rooftops
+   from a metal cell mask, wall-attached half rooftops, GEMM cosine/
+   sine kernels on difference/sum lattices. Gates: symmetry 1e-10;
+   stripline Z0 vs Cohn exact <=1.5% at w/b 0.5/1/2; eps_eff via
+   two-length quarter-wave stubs: uniform stripline = eps_r to 1e-4
+   (exact TEM anchor), boxed microstrip 1.6% off Hammerstad.
+   CONVICTION: the wall-gap port is a SHUNT C (admittance-linear fit
+   nails Cohn; series-L fit reads 30% high near the half-wave pole).
+3. M3.2c PORTS (add5051, mom/ports.py): two-port Y from wall gaps
+   (port-2 row/col sign), S, L/2L gamma (no port model), shunt-Cp
+   de-embed. Gates: |S12-S21| ~7e-16; passivity 4e-16; beta within
+   2.4e-6 of exact TEM; post-de-embed |S11| <= 0.017/0.013. Raw S11
+   is no baseline (port reflections interference-null).
+4. WIRE-UP: tests/test_mom_m32.py (11 tests) in the mom tier -> 20
+   passed 80 s. p31_shielded.json cpu_all_pass=true with the actual
+   numbers + mode-sum convergence curve. docs/shielded_mom.md
+   (formulation, conventions, box-size caveats).
+
+PENDING (behind L2 on rig GPU0): FDTD cross-checks - boxed microstrip
+resonator fr within 1.5%, coupled-line S21 within 1 dB (gen_p31
+--fdtd); then L2 verdict -> p20_gauntlet, cuda-server CI, final
+cuda-ws3 pass.
