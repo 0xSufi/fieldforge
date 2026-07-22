@@ -101,3 +101,133 @@ def test_uniform_box_vs_image_lattice():
             f, er, a, b, c, h, src, dst, 400, 400)
         assert abs(got_k / ref_k - 1) < 1e-3, (dx, dy, dzf)
         assert abs(got_g / ref_g - 1) < 1e-3, (dx, dy, dzf)
+
+
+# ---------------------------------------------------------- M3.2b --
+
+from mom.rooftop import RooftopZ  # noqa: E402
+
+
+def _cohn_z0(w_over_b, er=1.0):
+    """Exact zero-thickness stripline Z0 (Cohn, conformal map)."""
+    from scipy.special import ellipk
+    x = np.pi * w_over_b / 2
+    k = 1.0 / np.cosh(x)
+    kp = np.tanh(x)
+    return (29.9792458 * np.pi / np.sqrt(er)
+            * ellipk(k ** 2) / ellipk(kp ** 2))
+
+
+def _stripline_box(w_cells, dy, c, nx, a, margin_cells):
+    ny = w_cells + 2 * margin_cells
+    b = ny * dy
+    mask = np.zeros((nx, ny), bool)
+    j0 = margin_cells
+    return b, ny, mask, j0
+
+
+def test_gate_symmetry_rooftop():
+    """Gate: ||Z - Z^T||/||Z|| < 1e-10 on an L-bend (xy block on)."""
+    st = Stack(((2.2, 1e-3), (1.0, 1e-3)), 1)
+    nx = ny = 24
+    mask = np.zeros((nx, ny), bool)
+    mask[2:20, 10:14] = True
+    mask[16:20, 10:22] = True
+    rz = RooftopZ(6e-3, 6e-3, nx, ny, mask, st, km=6)
+    z = rz.assemble(5e9)
+    asym = np.linalg.norm(z - z.T) / np.linalg.norm(z)
+    assert asym < 1e-10, asym
+
+
+def test_gate_stripline_z0():
+    """Gate (2b): shorted through-line Zin fit -> Z0 within 2% of the
+    exact conformal-map value at three w/b ratios."""
+    c = 2e-3
+    a = 24e-3
+    nx = 64
+    for w_over_b, tol in ((0.5, 0.02), (1.0, 0.02), (2.0, 0.02)):
+        w = w_over_b * c
+        wc = 12
+        dy = w / wc
+        margin = int(round(4e-3 / dy))
+        b, ny, mask, j0 = _stripline_box(wc, dy, c, nx, a, margin)
+        mask[:, j0:j0 + wc] = True
+        st = Stack(((1.0, c / 2), (1.0, c / 2)), 1)
+        rz = RooftopZ(a, b, nx, ny, mask, st, km=8)
+        freqs = np.linspace(0.6e9, 2.4e9, 6)
+        zin = []
+        for f in freqs:
+            z = rz.assemble(f)
+            v, sel = rz.wall_port_rhs('x0')
+            i_sol = np.linalg.solve(z, v)
+            zin.append(1.0 / rz.port_current(i_sol, sel))
+        zin = np.array(zin)
+        assert np.max(np.abs(zin.real) / np.abs(zin)) < 1e-6
+        # wall-gap port discontinuity is a SHUNT C (fringing across
+        # the gap), so fit in admittance, linear in (1/Z0, Cp):
+        #   Im(Yin) = -cot(beta a)/Z0 + w Cp
+        beta = 2 * np.pi * freqs / C0
+        yim = (1.0 / zin).imag
+        m = np.stack([-1.0 / np.tan(beta * a),
+                      2 * np.pi * freqs], axis=1)
+        sol, *_ = np.linalg.lstsq(m, yim, rcond=None)
+        z0_fit = 1.0 / sol[0]
+        z0_ref = _cohn_z0(w_over_b)
+        err = abs(z0_fit / z0_ref - 1)
+        assert err < tol, (w_over_b, z0_fit, z0_ref, err)
+
+
+def _stub_resonance(rz, f_lo, f_hi):
+    from scipy.optimize import brentq
+
+    def im_zin(f):
+        z = rz.assemble(f)
+        v, sel = rz.wall_port_rhs('x0')
+        i_sol = np.linalg.solve(z, v)
+        return (1.0 / rz.port_current(i_sol, sel)).imag
+
+    return brentq(im_zin, f_lo, f_hi, rtol=1e-5)
+
+
+def _two_len_eps_eff(stack, c_below, a, nx, w, wc, lengths_cells,
+                     guess_eps, km=8):
+    """Quarter-wave open stubs from the x0 wall at two lengths; the
+    1/f_res difference cancels the open-end and port offsets:
+    sqrt(eps_eff) = c0 (1/f1 - 1/f2) / (4 (L1 - L2))."""
+    dy = w / wc
+    margin = int(round(4e-3 / dy))
+    dx = a / nx
+    fr = {}
+    for lc in lengths_cells:
+        b, ny, mask, j0 = _stripline_box(wc, dy, None, nx, a, margin)
+        mask[:lc, j0:j0 + wc] = True
+        rz = RooftopZ(a, b, nx, ny, mask, stack, km=km)
+        f_g = C0 / (4 * lc * dx * np.sqrt(guess_eps))
+        fr[lc] = _stub_resonance(rz, 0.75 * f_g, 1.15 * f_g)
+    (l1, f1), (l2, f2) = fr.items()
+    se = C0 * (1 / f1 - 1 / f2) / (4 * (l1 - l2) * dx)
+    return se ** 2
+
+
+def test_gate_stripline_eps_eff_exact_tem():
+    """Gate (2c): uniform-fill stripline is exactly TEM ->
+    eps_eff = eps_r, no empiricism anywhere."""
+    er = 2.2
+    c = 2e-3
+    st = Stack(((er, c / 2), (er, c / 2)), 1)
+    ee = _two_len_eps_eff(st, c / 2, 20e-3, 40, 2e-3, 12,
+                          (22, 30), er)
+    assert abs(ee / er - 1) < 0.01, ee
+
+
+def test_gate_boxed_microstrip_eps_eff():
+    """Gate (2c'): boxed microstrip vs Hammerstad's open-microstrip
+    eps_eff (cover 8h up) - analytic anchor at 4%; the 3%-vs-FDTD
+    identical-cross-section gate runs in gen_p31 on the rig."""
+    er = 4.3
+    h = 0.6e-3
+    w = 1.8e-3
+    st = Stack(((er, h), (1.0, 8 * h)), 1)
+    ee = _two_len_eps_eff(st, h, 20e-3, 40, w, 12, (22, 30), 3.39)
+    ee_ref = (er + 1) / 2 + (er - 1) / 2 / np.sqrt(1 + 12 * h / w)
+    assert abs(ee / ee_ref - 1) < 0.04, (ee, ee_ref)

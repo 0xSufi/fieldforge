@@ -1,0 +1,202 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Uniform-grid rooftop Galerkin fill for the shielded box (M3.2b).
+
+Grid: Nx x Ny cells over the a x b box floor plan, dx = a/Nx. Metal
+is a boolean cell mask at the stack interface. DOFs sit on interior
+cell edges (staggered):
+  x-rooftop: center (i dx, (j+1/2) dy), i in 0..Nx (i=0 and i=Nx are
+    HALF rooftops attached to the side wall - current flows into the
+    wall; by image theory their transform is half a full rooftop's);
+  y-rooftop: center ((i+1/2) dx, j dy), j in 0..Ny likewise.
+Basis transforms are separable and analytic:
+  x-rooftop ~ cos(kx x_c) Fx(m) sin(ky y_c) Fy(n),
+    Fx = dx sinc^2(kx dx/2)  (x1/2 for wall halves),
+    Fy = dy sinc(ky dy/2);
+  y-rooftop swaps roles (Gx = dx sinc(kx dx/2), Gy = dy sinc^2).
+Galerkin matrix via modal sum: products of cos/sin at integer or
+half-integer grid multiples collapse onto difference/sum lattices, so
+each block needs one 2D cosine (or sine) kernel evaluated by GEMMs,
+then gathered - O(modes * lattice) instead of O(modes * dofs^2).
+Sign: Z I = V with Z_ba = -<B_b, E(B_a)>, V_b = <B_b, E_inc>.
+Modes m,n up to km * max(Nx, Ny) (km ~ 8); the sinc^2 tails make the
+sums absolutely convergent.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from .shielded import z_pars
+
+
+def _sinc(u):
+    return np.sinc(u / np.pi)
+
+
+def dofs_from_mask(mask):
+    """mask: (Nx, Ny) bool metal cells. Returns integer index arrays
+    (ix, jx) for x-rooftops and (iy, jy) for y-rooftops. Interior
+    edges need both flanking cells metal; wall edges (i=0 / i=Nx)
+    need the single flanking cell metal (wall-attached half rooftop).
+    """
+    nx, ny = mask.shape
+    ix, jx = [], []
+    for i in range(nx + 1):
+        left = mask[i - 1] if i > 0 else None
+        right = mask[i] if i < nx else None
+        for j in range(ny):
+            ok = ((left is None or left[j]) and
+                  (right is None or right[j]) and
+                  not (left is None and right is None))
+            if ok and (i == 0 or i == nx):
+                ok = (left[j] if right is None else right[j])
+            if ok:
+                ix.append(i)
+                jx.append(j)
+    iy, jy = [], []
+    for j in range(ny + 1):
+        lo = mask[:, j - 1] if j > 0 else None
+        hi = mask[:, j] if j < ny else None
+        for i in range(nx):
+            ok = ((lo is None or lo[i]) and (hi is None or hi[i]))
+            if ok:
+                iy.append(i)
+                jy.append(j)
+    return (np.array(ix, int), np.array(jx, int),
+            np.array(iy, int), np.array(jy, int))
+
+
+class RooftopZ:
+    """Dense Galerkin Z over the DOFs of a metal mask."""
+
+    def __init__(self, a, b, nx, ny, mask, stack, km=8):
+        self.a, self.b, self.nx, self.ny = a, b, nx, ny
+        self.stack = stack
+        self.mask = mask
+        self.km = km
+        (self.ix, self.jx, self.iy, self.jy) = dofs_from_mask(mask)
+        self.nux = len(self.ix)
+        self.nuy = len(self.iy)
+        self.n = self.nux + self.nuy
+        # half-weight for wall-attached x rooftops
+        self.wx_half = np.where((self.ix == 0) | (self.ix == nx),
+                                0.5, 1.0)
+        self.wy_half = np.where((self.jy == 0) | (self.jy == ny),
+                                0.5, 1.0)
+
+    def assemble(self, freq):
+        a, b, nx, ny = self.a, self.b, self.nx, self.ny
+        dx, dy = a / nx, b / ny
+        mm = np.arange(0, self.km * nx + 1)
+        nn = np.arange(0, self.km * ny + 1)
+        kx = mm * np.pi / a
+        ky = nn * np.pi / b
+        em = np.where(mm == 0, 1.0, 2.0)
+        en = np.where(nn == 0, 1.0, 2.0)
+        kx2 = (kx * kx)[:, None]
+        ky2 = (ky * ky)[None, :]
+        krho2 = kx2 + ky2
+        krho2[0, 0] = 1.0     # (0,0) never used: weights vanish
+        z_tm, z_te = z_pars(freq, krho2, self.stack)
+        gxx = -(kx2 * z_tm + ky2 * z_te) / krho2
+        gyy = -(ky2 * z_tm + kx2 * z_te) / krho2
+        gxy = -(kx[:, None] * ky[None, :]) * (z_tm - z_te) / krho2
+        gxx[:, 0] = 0.0       # Jx has no n=0 modes
+        gyy[0, :] = 0.0       # Jy has no m=0 modes
+        gxy[0, :] = 0.0
+        gxy[:, 0] = 0.0
+        fx = dx * _sinc(kx * dx / 2) ** 2
+        fy = dy * _sinc(ky * dy / 2)
+        gx = dx * _sinc(kx * dx / 2)
+        gy = dy * _sinc(ky * dy / 2) ** 2
+        # block weights (minus sign: Z = -<B, E(B)>)
+        wxx = -(em[:, None] / a) * (2.0 / b) * gxx \
+            * (fx ** 2)[:, None] * (fy ** 2)[None, :]
+        wyy = -(2.0 / a) * (en[None, :] / b) * gyy \
+            * (gx ** 2)[:, None] * (gy ** 2)[None, :]
+        wxy = -(2.0 / a) * (en[None, :] / b) * gxy \
+            * (fx * gx)[:, None] * (fy * gy)[None, :]
+        # cosine kernel tables: Kc[r, s] = sum W cos(pi m r / nx)
+        #                                        cos(pi n s / ny)
+        # r on 0..2nx (integer), s on 0..2ny; sine kernel on the
+        # half-integer lattice u = t + 1/2, t in -? -> use odd index.
+        r = np.arange(0, 2 * nx + 1)
+        s = np.arange(0, 2 * ny + 1)
+        cmr = np.cos(np.pi * np.outer(mm, r) / nx)
+        cns = np.cos(np.pi * np.outer(nn, s) / ny)
+        kc_xx = cmr.T @ wxx @ cns
+        kc_yy = cmr.T @ wyy @ cns
+        # sine tables on half-integer args for the cross block
+        uh = (np.arange(0, 2 * nx + 2) - 0.5)
+        vh = (np.arange(0, 2 * ny + 2) - 0.5)
+        smu = np.sin(np.pi * np.outer(mm, uh) / nx)
+        snv = np.sin(np.pi * np.outer(nn, vh) / ny)
+        ks_xy = smu.T @ wxy @ snv
+        z = np.empty((self.n, self.n), complex)
+        # xx block
+        di = np.abs(self.ix[:, None] - self.ix[None, :])
+        si = self.ix[:, None] + self.ix[None, :]
+        dj = np.abs(self.jx[:, None] - self.jx[None, :])
+        sj = self.jx[:, None] + self.jx[None, :] + 1
+        z_xx = 0.25 * (kc_xx[di, dj] - kc_xx[di, sj]
+                       + kc_xx[si, dj] - kc_xx[si, sj])
+        z_xx *= self.wx_half[:, None] * self.wx_half[None, :]
+        z[:self.nux, :self.nux] = z_xx
+        # yy block
+        di = np.abs(self.iy[:, None] - self.iy[None, :])
+        si = self.iy[:, None] + self.iy[None, :] + 1
+        dj = np.abs(self.jy[:, None] - self.jy[None, :])
+        sj = self.jy[:, None] + self.jy[None, :]
+        z_yy = 0.25 * (kc_yy[di, dj] + kc_yy[di, sj]
+                       - kc_yy[si, dj] - kc_yy[si, sj])
+        z_yy *= self.wy_half[:, None] * self.wy_half[None, :]
+        z[self.nux:, self.nux:] = z_yy
+        # xy block: test x-rooftop (ib, jb), source y-rooftop (ia, ja)
+        # x: cos(pi m ib/nx) sin(pi m (ia+1/2)/nx)
+        #  = 1/2[ sin(pi m (ia+ib+1/2)/nx) + sin(pi m (ia-ib+1/2)/nx)]
+        # y: sin(pi n (jb+1/2)/ny) cos(pi n ja/ny)
+        #  = 1/2[ sin(pi n (jb+ja+1/2)/ny) + sin(pi n (jb-ja+1/2)/ny)]
+        ib = self.ix[:, None]
+        ia = self.iy[None, :]
+        jb = self.jx[:, None]
+        ja = self.jy[None, :]
+
+        def shx(u):
+            # need sin at (u - 1/2) grid units; table uh[t] = t - 1/2
+            # covers t >= 0. For u < 0, (u - 1/2) = -((1 - u) - 1/2):
+            # odd symmetry maps to index 1 - u with a sign flip.
+            neg = u < 0
+            sgn = np.where(neg, -1.0, 1.0)
+            return sgn, np.where(neg, 1 - u, u)
+
+        s1, u1 = shx(ia + ib + 1)      # (ia+ib+1/2) -> t = ia+ib+1
+        s2, u2 = shx(ia - ib + 1)      # (ia-ib+1/2) -> t = ia-ib+1
+        t1, v1 = shx(ja + jb + 1)
+        t2, v2 = shx(jb - ja + 1)
+        z_xy = 0.25 * (
+            s1 * t1 * ks_xy[u1, v1] + s1 * t2 * ks_xy[u1, v2]
+            + s2 * t1 * ks_xy[u2, v1] + s2 * t2 * ks_xy[u2, v2])
+        z_xy *= self.wx_half[:, None] * self.wy_half[None, :]
+        z[:self.nux, self.nux:] = z_xy
+        z[self.nux:, :self.nux] = z_xy.T
+        return z
+
+    def wall_port_rhs(self, side='x0'):
+        """Delta-gap voltage V0=1 across a gap at a side wall. V_b =
+        <B_b, E_gap> = V0 * B(wall) * dy = dy for each wall-attached
+        half rooftop (peak 1 at the wall) - the M3.1 lesson: the
+        basis-width factor lives in the RHS, and Zin = V0 / I_gap
+        with I_gap = sum(I_b) * dy. Returns (V, port DOF indices)."""
+        v = np.zeros(self.n)
+        if side == 'x0':
+            sel = np.where(self.ix == 0)[0]
+        elif side == 'xa':
+            sel = np.where(self.ix == self.nx)[0]
+        else:
+            raise ValueError(side)
+        v[sel] = self.b / self.ny
+        return v, sel
+
+    def port_current(self, i_sol, sel):
+        """Gap current: half-rooftop peaks (surface density, A/m)
+        times the cell width dy."""
+        return np.sum(i_sol[sel]) * (self.b / self.ny)
