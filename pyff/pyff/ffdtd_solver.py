@@ -620,21 +620,25 @@ class FfdtdBoardSolver:
             ctx, mflat.ctypes.data_as(ctypes.c_char_p), e_p, k_p,
             len(eps)) == 0
 
-        # CPML on all faces - canonical physical-distance profiles
-        # (pyff.cpml, validated on graded axes; my index-fraction builder
-        # went NaN on the graded canonical grid - see COORDINATION.md)
-        from .cpml import CpmlParams, axis_cpml_tables
+        if not getattr(self, "sealed", False):
+            # CPML on all faces - canonical physical-distance profiles
+            # (pyff.cpml, validated on graded axes; my index-fraction
+            # builder went NaN on the graded canonical grid - see
+            # COORDINATION.md). sealed=True skips CPML entirely: PEC
+            # outer boundaries, for shielded-box cross-checks (M3.2).
+            from .cpml import CpmlParams, axis_cpml_tables
 
-        d = self.cpml_depth
-        tabs = []
-        for ax in (t.x, t.y, t.z):
-            for a in axis_cpml_tables(ax.primal, ax.dual, t.dt_norm, d, d,
-                                      CpmlParams()):
-                a, p = _fp(a)
-                keep.append(a)
-                tabs.append(p)
-        assert lib.ff_yee3d_set_cpml(ctx, d, d + 1, d, d + 1, d, d + 1,
-                                     *tabs) == 0
+            d = self.cpml_depth
+            tabs = []
+            for ax in (t.x, t.y, t.z):
+                for a in axis_cpml_tables(ax.primal, ax.dual,
+                                          t.dt_norm, d, d,
+                                          CpmlParams()):
+                    a, p = _fp(a)
+                    keep.append(a)
+                    tabs.append(p)
+            assert lib.ff_yee3d_set_cpml(ctx, d, d + 1, d, d + 1,
+                                         d, d + 1, *tabs) == 0
 
         pctx, freq = self._attach_ports(lib, ctx, port_cells, excite,
                                         keep)

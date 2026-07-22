@@ -82,7 +82,76 @@
     }
   ],
   "fdtd_cross_checks": {
-    "status": "queued: rig GPU0 busy with L2; run gen_p31 --fdtd after"
+    "resonator_fr": [
+      {
+        "L_mm": 25.0,
+        "mom_fr_ghz": 3.7255,
+        "fdtd_fr_ghz": 3.71,
+        "rel_err": 0.0042
+      },
+      {
+        "L_mm": 35.0,
+        "mom_fr_ghz": 2.68,
+        "fdtd_fr_ghz": 2.68,
+        "rel_err": 0.0
+      }
+    ],
+    "coupled_s21": {
+      "z0e": 67.85,
+      "z0o": 53.14,
+      "rows": [
+        {
+          "f_ghz": 1.6,
+          "mom_db": -23.5,
+          "fdtd_db": -19.54,
+          "exact_tem_db": -23.02
+        },
+        {
+          "f_ghz": 2.0,
+          "mom_db": -21.0,
+          "fdtd_db": -17.3,
+          "exact_tem_db": -20.53
+        },
+        {
+          "f_ghz": 2.5,
+          "mom_db": -18.34,
+          "fdtd_db": -15.33,
+          "exact_tem_db": -17.98
+        },
+        {
+          "f_ghz": 3.0,
+          "mom_db": -16.18,
+          "fdtd_db": -14.27,
+          "exact_tem_db": -16.08
+        },
+        {
+          "f_ghz": 3.5,
+          "mom_db": -14.62,
+          "fdtd_db": -13.94,
+          "exact_tem_db": -14.87
+        },
+        {
+          "f_ghz": 4.0,
+          "mom_db": -13.74,
+          "fdtd_db": -14.02,
+          "exact_tem_db": -14.3
+        },
+        {
+          "f_ghz": 4.5,
+          "mom_db": -13.54,
+          "fdtd_db": -14.19,
+          "exact_tem_db": -14.21
+        },
+        {
+          "f_ghz": 4.9,
+          "mom_db": -13.76,
+          "fdtd_db": -14.26,
+          "exact_tem_db": -14.33
+        }
+      ],
+      "floor_control_db": "-53..-78 (non-overlapping strips)"
+    }
   },
-  "cpu_all_pass": true
+  "cpu_all_pass": true,
+  "fdtd_all_pass": true
 }

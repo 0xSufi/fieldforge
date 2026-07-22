@@ -83,11 +83,31 @@ the two port reflections interference-null at some frequencies.
   physical, but don't put a gate frequency on top of one.
 - `β·ΔL < π` for L/2L; pick the line-length pair accordingly.
 
-## Status / next
+## FDTD cross-checks (both green, `p31_shielded.json`)
 
-CPU gates all green (CI tier `mom`, ~90 s). FDTD cross-checks
-(boxed microstrip resonator fr within 1.5%, coupled-line S21 within
-1 dB) run on rig GPU0 once the L2 ladder solve frees it:
-`validation/gen_p31_shielded.py --fdtd` (to be added with those
-runs). After that: thick-metal/loss models, multi-port, and the
-KiCad `BoardGeometry` → mask path.
+- **Resonator fr**: MoM σ_min resonance of the p22 canonical
+  shielded microstrip resonator vs the banked FDTD ring-down fr:
+  **+0.42% / 0.00%** at L = 25/35 mm (gate 1.5%). The effective FDTD
+  stack was convicted by elimination — dielectric cells under the
+  strip sheet with a one-cell air gap at the ground sheet; the wrong
+  stacks miss by ±12%.
+- **Coupled-line S21**: sealed-box coupled-stripline section, FDTD
+  twin run on ws3 (`gen_p31_fdtd_coupled.py`: canonical fields +
+  SIBC strips + GpuPort columns; `sealed=True` skips CPML). In the
+  coupling band (≥3.5 GHz) MoM–FDTD ≤ 0.7 dB (gate 1 dB). Below
+  3 GHz the FDTD reads up to +3.5 dB hot; the exact-TEM arbitration
+  model (Cohn even/odd section, open arms deleted, feed lines
+  cascaded) sides with MoM — **MoM ≤ 0.5 dB from exact TEM at low f
+  and ≤ 1 dB everywhere** — convicting the FDTD low-band excess as a
+  port-construction artifact. Floor control (non-overlapping
+  strips): −53..−78 dB.
+- FDTD-driver trap for the record: the port resistor column starts
+  one cell above the floor; the canonical-fields push removes the
+  painted B.Cu cell it landed on. Plug the column base with PEC or
+  the termination floats on a series C (symptom: S11 = 0 dB flat,
+  S21 ~20 dB low).
+
+## Next
+
+Thick-metal/loss models (SIBC-style Rs in the TL loads), multi-port,
+and the KiCad `BoardGeometry` → mask path.

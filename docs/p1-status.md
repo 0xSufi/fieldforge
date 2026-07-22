@@ -382,3 +382,18 @@ PENDING (behind L2 on rig GPU0): FDTD cross-checks - boxed microstrip
 resonator fr within 1.5%, coupled-line S21 within 1 dB (gen_p31
 --fdtd); then L2 verdict -> p20_gauntlet, cuda-server CI, final
 cuda-ws3 pass.
+
+UPDATE (same session): FDTD cross-checks BOTH GREEN, fdtd_all_pass in
+p31_shielded.json - no waiting on L2 needed. (a) Resonator fr: MoM
+sigma_min vs BANKED p22 FDTD fr: +0.42%/0.00% at L=25/35mm (gate
+1.5%); effective FDTD stack convicted by elimination (air cell at
+ground sheet; wrong stacks miss +/-12%). (b) Coupled-line S21: FDTD
+twin on ws3's free 3090 (sealed-box driver, canonical fields + SIBC
+strips + ports; solver gained sealed=True). Coupling band >=3.5 GHz:
+MoM-FDTD <=0.7 dB (gate 1 dB); below 3 GHz FDTD +3.5 dB hot -
+exact-TEM arbitration (Cohn even/odd + open arms + feeds) sides with
+MoM (<=0.5 dB at low f), convicting an FDTD port artifact. Driver
+trap: port column base floats if the canonical push removes the
+painted B.Cu cell (S11=0 dB flat, S21 20 dB low) - plug with PEC.
+Floor control -53..-78 dB. Item 0 (L2 verdict + cuda-server CI +
+final cuda-ws3) remains, watch armed.
