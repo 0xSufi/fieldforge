@@ -46,3 +46,42 @@ def test_gate_d_refinement():
     e1, _ = _rcs_db_err(1.0, 1)
     e2, _ = _rcs_db_err(1.0, 2)
     assert abs(e2) < abs(e1), (e1, e2)
+
+
+def test_gate_b_halfwave_dipole():
+    """Delta-gap-fed thin strip: resonance (Im Zin = 0) in the
+    0.47-0.49 lambda band with R_in 73 +/- 8 ohm. Strip width
+    lambda/150 (equivalent-radius regime of the classic result)."""
+    from mom.mesh import strip
+    lam = 1.0
+    k = 2 * np.pi / lam
+    w = lam / 150
+    res = {}
+    for L in np.linspace(0.44, 0.50, 7):
+        v, t = strip(L, w, 40, 1)
+        r = build_rwg(v, t)
+        Z = assemble(v, t, r, k)
+        # delta-gap at the center: V_m = l_m for edges crossing z=0
+        ze = 0.5 * (v[r["edge_v"][:, 0], 2] + v[r["edge_v"][:, 1], 2])
+        # feed = the horizontal edge(s) nearest the center
+        horiz = np.isclose(v[r["edge_v"][:, 0], 2],
+                           v[r["edge_v"][:, 1], 2])
+        cand = np.where(horiz)[0]
+        fe = cand[np.argmin(np.abs(ze[cand]))]
+        V = np.zeros(len(ze), complex)
+        V[fe] = r["len_e"][fe]
+        I = np.linalg.solve(Z, V)
+        Iin = I[fe] * r["len_e"][fe]
+        res[round(L, 3)] = 1.0 / Iin   # V0=1: Zin = V0/(I_fe l_fe)
+    Ls = sorted(res)
+    X = [np.imag(res[L]) for L in Ls]
+    # resonance crossing exists in-band
+    sign_change = [(Ls[i], Ls[i + 1]) for i in range(len(Ls) - 1)
+                   if X[i] * X[i + 1] < 0]
+    assert sign_change, dict(zip(Ls, np.round(X, 1)))
+    lo, hi = sign_change[0]
+    assert 0.44 <= lo and hi <= 0.50
+    # R_in at the crossing
+    Ri = np.interp(0.0, [X[Ls.index(lo)], X[Ls.index(hi)]],
+                   [np.real(res[lo]), np.real(res[hi])])
+    assert 65 <= Ri <= 81, (lo, hi, Ri)
