@@ -90,6 +90,11 @@ def audit_time_budget(solver, nsteps, k_transits: float = 4.0) -> dict:
     v = 3e11 / np.sqrt(eps_max)          # mm/s
     transit_s = span_mm / v
     need = int(np.ceil(k_transits * transit_s / dt_s))
+    if need > 5_000_000:
+        raise ValueError(
+            f"time-budget audit: {need} steps needed - degenerate "
+            f"grid (dt {dt_s:.2e} s vs span {span_mm:.3f} mm); check "
+            f"for near-duplicate mesh lines")
     ok = nsteps >= need
     return {"ok": ok, "nsteps": nsteps, "needed": need,
             "transits": round(nsteps * dt_s / transit_s, 2),
