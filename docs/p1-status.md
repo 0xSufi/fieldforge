@@ -323,14 +323,17 @@ openEMS install validation.
    exactly; -319 nH artifact was single-point DFT noise - banded
    least-squares below SRF is the documented recipe). docs/gds.md
    documents the layer map + both pitfalls.
-3. P22 ALPHA: mechanism CONVICTED - the GpuPort 50-ohm resistor
-   column painted into the sealed cavity capped control Q (1.9k/9.7k
-   vs canonical 24k/271k). Portless: clean separation, ratios
-   1.244/1.258 (target 0.90-1.10). Residual: harness fr 18% low vs
-   canonical; strip-center rasterized column verified IDENTICAL to
-   canonical (5 diel cells, sheets k=2/8) - substrate-thickness
-   hypothesis REFUTED. Now A/B-ing eps=-1 hard-PEC sheet painting vs
-   canonical air-at-sheet (P22_CANON_MAT variant) on ws3.
+3. P22 ALPHA: ALL_PASS (5a4a7d1) - ratios 0.996/0.991 vs Wheeler at
+   both lengths, fr snapped to canonical (3.71/2.68 GHz), with SIBC
+   masks built by the BOARD pathway (the thing under test). Two
+   mechanisms convicted en route (per-variant table in
+   p22_loss.json): (a) the GpuPort 50-ohm resistor column loading the
+   sealed cavity (control Q capped 1.9k/9.7k vs 24k/271k); (b) the
+   rasterizer's eps=-1 node-painted sheets pushed into the field grid
+   - node-PEC zeroes normal Ez at the sheet plane, detuning fr -18%
+   and inflating alpha ~25% (ratios 1.244/1.258). Ring-down loss
+   instruments: canonical field materials, conductors in SIBC masks
+   only.
 4. MoM M3.1: ALL GATES GREEN, all_pass in p30_mom.json (9df7d6b).
    (a) PEC-sphere RCS vs exact Mie: 8 pts ka 0.5-5, worst 0.61 dB
    (ka=2 creeping-wave dip); (b) delta-gap strip dipole: resonance
