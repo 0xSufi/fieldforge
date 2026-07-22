@@ -1,0 +1,20 @@
+{
+  "id": "p24_gds",
+  "levels": [
+    {
+      "cells_per_w": 2.0,
+      "cells": 547428,
+      "L_nH_fit": 3.787,
+      "srf_ghz": null
+    },
+    {
+      "cells_per_w": 3.0,
+      "cells": 1170169,
+      "L_nH_fit": 4.427,
+      "srf_ghz": null
+    }
+  ],
+  "wheeler_nH": 5.132,
+  "ratio": 0.863,
+  "gate": true
+}
