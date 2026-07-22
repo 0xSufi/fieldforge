@@ -1,533 +1,551 @@
 {
-  "id": "p20_gauntlet",
-  "tol_lin": 0.03,
-  "levels": [
-    6.0,
-    9.0,
-    13.5
-  ],
-  "entries": {
-    "jetson_csi_clk": {
-      "board": "jetson-orin-baseboard.kicad_pcb",
-      "nets": [
-        "CSI0_CLK_P",
-        "CSI0_CLK_N"
-      ],
-      "levels": [
-        {
-          "level": 0,
-          "cells": 14185710,
-          "nsteps": 30000
-        },
-        {
-          "level": 1,
-          "cells": 18712760,
-          "nsteps": 41899,
-          "delta_lin": 0.00121
-        }
-      ],
-      "status": "converged",
-      "bound_lin": 0.00242,
-      "wall_s": 1099.2,
-      "port_audit_diagnoses": [
-        "post-fix (0db5019): all four ports passive - |S_ii| max [0.813, 0.134, 0.812, 0.135] at audit-sized nsteps",
-        "history: ports 2/4 (inverted orientation) read ~12.8 before the V/I double-flip fix; 12000-step bench was also 0.3 transits (time-starved)"
-      ]
+ "id": "p20_gauntlet",
+ "tol_lin": 0.03,
+ "levels": [
+  6.0,
+  9.0,
+  13.5
+ ],
+ "entries": {
+  "jetson_csi_clk": {
+   "board": "jetson-orin-baseboard.kicad_pcb",
+   "nets": [
+    "CSI0_CLK_P",
+    "CSI0_CLK_N"
+   ],
+   "levels": [
+    {
+     "level": 0,
+     "cells": 14185710,
+     "nsteps": 30000
     },
-    "jetson_csi_d0": {
-      "board": "jetson-orin-baseboard.kicad_pcb",
-      "nets": [
-        "CSI0_D0_P",
-        "CSI0_D0_N"
-      ],
-      "levels": [
-        {
-          "level": 0,
-          "cells": 13288110,
-          "nsteps": 30000
-        },
-        {
-          "level": 1,
-          "cells": 16571555,
-          "nsteps": 35161,
-          "delta_lin": 0.0139
-        }
-      ],
-      "status": "converged",
-      "bound_lin": 0.0278,
-      "wall_s": 673.5
-    },
-    "jetson_can": {
-      "board": "jetson-orin-baseboard.kicad_pcb",
-      "nets": [
-        "CAN_RX"
-      ],
-      "levels": [
-        {
-          "level": 0,
-          "cells": 72640740,
-          "nsteps": 30000
-        },
-        {
-          "level": 1,
-          "cells": 83666330,
-          "nsteps": 39416,
-          "delta_lin": 0.0001
-        }
-      ],
-      "status": "converged",
-      "bound_lin": 0.0002,
-      "wall_s": 3727.2
-    },
-    "cp_main_cv_a": {
-      "board": "mainboard.kicad_pcb",
-      "nets": [
-        "/Analog inputs/CV A IN"
-      ],
-      "levels": [
-        {
-          "level": 0,
-          "cells": 9681120,
-          "nsteps": 30000
-        },
-        {
-          "level": 1,
-          "cells": 18165510,
-          "nsteps": 63526,
-          "delta_lin": 0.06376
-        },
-        {
-          "level": 2,
-          "cells": 27745200,
-          "nsteps": 60622,
-          "delta_lin": 0.01167
-        }
-      ],
-      "status": "converged",
-      "bound_lin": 0.02334,
-      "wall_s": 3733.9
-    },
-    "cp_main_pitch": {
-      "board": "mainboard.kicad_pcb",
-      "nets": [
-        "/Analog inputs/CASTOR_PITCH_CV"
-      ],
-      "levels": [
-        {
-          "level": 0,
-          "cells": 2678400,
-          "nsteps": 30000
-        },
-        {
-          "level": 1,
-          "cells": 5689800,
-          "nsteps": 77663,
-          "delta_lin": 0.0333
-        },
-        {
-          "level": 2,
-          "cells": 6514695,
-          "nsteps": 122766,
-          "delta_lin": 0.04438
-        },
-        {
-          "level": 3,
-          "cells": 9307080,
-          "nsteps": 195548,
-          "delta_lin": 0.00891
-        }
-      ],
-      "status": "converged",
-      "bound_lin": 0.01782,
-      "wall_s": 1119.6
-    },
-    "cp_exp_pulse": {
-      "board": "expander.kicad_pcb",
-      "nets": [
-        "/CASTOR_PULSE_IN"
-      ],
-      "status": "failed",
-      "diagnostic": "RuntimeError: rig solve failed:       ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/binyu/fieldforge/pyff/pyff/ffdtd_solver.py\", line 602, in solve\n    assert lib.ff_yee3d_create(ctypes.byref(ctx), nx, ny, nz,\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n                               ctypes.c_float(0.9), 0, 0, 0) == 0\n                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError\n",
-      "trace_tail": "  File \"/data4/ex-cc/kicad_RF_sim/fieldforge/validation/gen_p20_gauntlet.py\", line 157, in solve_on_rig\n    raise RuntimeError(f\"rig solve failed: {r.stderr[-400:]}\")\nRuntimeError: rig solve failed:       ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/binyu/fieldforge/pyff/pyff/ffdtd_solver.py\", line 602, in solve\n    assert lib.ff_yee3d_create(ctypes.byref(ctx), nx, ny, nz,\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n                               ctypes.c_float(0.9), 0, 0, 0) == 0\n                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError\n\n"
-    },
-    "cp_exp_ramp": {
-      "board": "expander.kicad_pcb",
-      "nets": [
-        "/POLLUX_RAMP_IN"
-      ],
-      "levels": [
-        {
-          "level": 0,
-          "wall_s": 19.1,
-          "cells": 968436,
-          "nsteps": 30000
-        },
-        {
-          "level": 1,
-          "wall_s": 20.2,
-          "cells": 1132488,
-          "nsteps": 29412,
-          "delta_lin": 0.00694
-        }
-      ],
-      "wall_s": 41.0,
-      "status": "converged",
-      "bound_lin": 0.01388
-    },
-    "cp_hubble_adc": {
-      "board": "hubble-lens.kicad_pcb",
-      "nets": [
-        "ADC_1A"
-      ],
-      "levels": [
-        {
-          "level": 0,
-          "cells": 8240196,
-          "nsteps": 30000
-        },
-        {
-          "level": 1,
-          "cells": 9695184,
-          "nsteps": 50219,
-          "delta_lin": 0.00987
-        }
-      ],
-      "status": "converged",
-      "bound_lin": 0.01974,
-      "wall_s": 300.0
-    },
-    "hackrf_lna_c1": {
-      "board": "LNA915.kicad_pcb",
-      "nets": [
-        "Net-(C1-Pad1)"
-      ],
-      "status": "failed",
-      "diagnostic": "ValueError: net Net-(C1-Pad1): ports 0.94 mm apart but the port structures need 1.25 mm of clear line - net too short to port (bridge the series component or choose a longer net)",
-      "trace_tail": "_sim/fieldforge/validation/gen_p20_gauntlet.py\", line 137, in run_entry\n    specs = extract_specs(name, board, nets, fmax)\n  File \"/data4/ex-cc/kicad_RF_sim/fieldforge/validation/gen_p20_gauntlet.py\", line 73, in extract_specs\n    ports = ports_from_geometry(geometry, ref_layer=None, nets=nets,\n  File \"/data4/ex-cc/kicad_RF_sim/fieldforge/pyff/pyff/board_sim.py\", line 139, in ports_from_geometry\n    raise ValueError(\nValueError: net Net-(C1-Pad1): ports 0.94 mm apart but the port structures need 1.25 mm of clear line - net too short to port (bridge the series component or choose a longer net)\n",
-      "triage": {
-        "class": "net too short to port (was: non-passive pad-site ports)",
-        "evidence": "P2 item-2 overlap guard: ports 0.94 mm apart vs 1.25 mm of port structures; v0 solves read |S21|~3 stable garbage",
-        "action": "resolved to a CHEAP extraction-time failure (no rig solves burned); porting this net needs component bridging or a longer net"
-      }
-    },
-    "hackrf_cake_c10": {
-      "board": "operacake.kicad_pcb",
-      "nets": [
-        "Net-(C10-Pad1)"
-      ],
-      "levels": [
-        {
-          "level": 0,
-          "cells": 5086152,
-          "nsteps": 30000
-        },
-        {
-          "level": 1,
-          "cells": 5480294,
-          "nsteps": 28506,
-          "delta_lin": 0.00592
-        }
-      ],
-      "status": "converged",
-      "bound_lin": 0.01184,
-      "wall_s": 119.4
-    },
-    "hackrf_marzipan": {
-      "board": "marzipan.kicad_pcb",
-      "nets": [
-        "Net-(C102-Pad1)"
-      ],
-      "levels": [
-        {
-          "level": 0,
-          "cells": 519820,
-          "nsteps": 30000
-        },
-        {
-          "level": 1,
-          "cells": 796744,
-          "nsteps": 62615,
-          "delta_lin": 0.01524
-        }
-      ],
-      "status": "converged",
-      "bound_lin": 0.03048,
-      "wall_s": 44.7
-    },
-    "hackrf_neapolitan": {
-      "board": "neapolitan.kicad_pcb",
-      "nets": [
-        "Net-(C104-Pad1)"
-      ],
-      "levels": [
-        {
-          "level": 0,
-          "cells": 664580,
-          "nsteps": 30000
-        },
-        {
-          "level": 1,
-          "cells": 819727,
-          "nsteps": 19667,
-          "delta_lin": 0.00819
-        }
-      ],
-      "status": "converged",
-      "bound_lin": 0.01638,
-      "wall_s": 27.6
-    },
-    "hackrf_lna_bridged": {
-      "board": "LNA915.kicad_pcb",
-      "nets": [
-        "Net-(C1-Pad1)",
-        "Net-(C1-Pad2)"
-      ],
-      "levels": [
-        {
-          "level": 0,
-          "wall_s": 28.7,
-          "cells": 850080,
-          "nsteps": 58072
-        },
-        {
-          "level": 1,
-          "wall_s": 44.4,
-          "cells": 1124130,
-          "nsteps": 75992,
-          "delta_lin": 0.02873
-        }
-      ],
-      "wall_s": 74.8,
-      "port_audit": [
-        {
-          "port": 1,
-          "ok": true,
-          "checks": {
-            "feed_on_trace": true,
-            "reference_present": true,
-            "loop_encloses_trace": true,
-            "meas_on_trace": true,
-            "resistor_column_intact": true
-          },
-          "notes": []
-        },
-        {
-          "port": 2,
-          "ok": true,
-          "checks": {
-            "feed_on_trace": true,
-            "reference_present": true,
-            "loop_encloses_trace": true,
-            "meas_on_trace": true,
-            "resistor_column_intact": true
-          },
-          "notes": []
-        },
-        {
-          "port": "time_budget",
-          "ok": false,
-          "checks": {},
-          "notes": [
-            "TIME-STARVED: 30000 steps = 3.1 transits of the 14 mm span; need >= 38558 steps (4 transits) or far ports read zero"
-          ]
-        }
-      ],
-      "status": "converged",
-      "bound_lin": 0.05746
+    {
+     "level": 1,
+     "cells": 18712760,
+     "nsteps": 41899,
+     "delta_lin": 0.00121
     }
+   ],
+   "status": "converged",
+   "bound_lin": 0.00242,
+   "wall_s": 1099.2,
+   "port_audit_diagnoses": [
+    "post-fix (0db5019): all four ports passive - |S_ii| max [0.813, 0.134, 0.812, 0.135] at audit-sized nsteps",
+    "history: ports 2/4 (inverted orientation) read ~12.8 before the V/I double-flip fix; 12000-step bench was also 0.3 transits (time-starved)"
+   ]
   },
-  "completion": 0.846,
-  "all_pass": true,
-  "triage_summary": "3 failures, all port-site class, none meshing: 2x non-passive pad-site ports (cp_main_pitch, hackrf_lna_c1 - PortSpec lacks a pad/trace-end tag, extraction-level backlog item) + 1x series-component open circuit (cp_exp_pulse - S21=0 at all levels; needs lumped-component bridging or contiguous-segment porting, P2). The 9 port-clean entries converged 9/9; the convergence harness itself did not miss.",
-  "entries_v0_superseded": {
-    "cp_main_pitch": {
-      "board": "mainboard.kicad_pcb",
-      "nets": [
-        "/Analog inputs/CASTOR_PITCH_CV"
-      ],
-      "levels": [
-        {
-          "level": 0,
-          "cells": 2996280,
-          "nsteps": 30000
-        },
-        {
-          "level": 1,
-          "cells": 6216750,
-          "nsteps": 66007,
-          "delta_lin": 4.17284
-        },
-        {
-          "level": 2,
-          "cells": 7078320,
-          "nsteps": 104342,
-          "delta_lin": 2.65521
-        }
-      ],
-      "status": "not_converged",
-      "diagnostic": "last delta 2.65521 > 0.03 at L2",
-      "wall_s": 1319.3,
-      "triage": {
-        "class": "non-passive pad-site ports",
-        "evidence": "6 ports; col-|S| 3.1->7.3->4.6 across levels (>1 = non-passive); convergence metric meaningless on garbage S",
-        "action": "ports-lane backlog: pad-site ports (PortSpec lacks a pad/trace-end tag; extraction-level work)"
-      }
+  "jetson_csi_d0": {
+   "board": "jetson-orin-baseboard.kicad_pcb",
+   "nets": [
+    "CSI0_D0_P",
+    "CSI0_D0_N"
+   ],
+   "levels": [
+    {
+     "level": 0,
+     "cells": 13288110,
+     "nsteps": 30000
     },
-    "cp_exp_pulse": {
-      "board": "expander.kicad_pcb",
-      "nets": [
-        "/CASTOR_PULSE_IN"
-      ],
-      "levels": [
-        {
-          "level": 0,
-          "cells": 728973,
-          "nsteps": 30000
-        },
-        {
-          "level": 1,
-          "cells": 977076,
-          "nsteps": 61222,
-          "delta_lin": 0.03016
-        },
-        {
-          "level": 2,
-          "cells": 1264896,
-          "nsteps": 79816,
-          "delta_lin": 0.09238
-        }
-      ],
-      "status": "not_converged",
-      "diagnostic": "last delta 0.09238 > 0.03 at L2",
-      "wall_s": 104.2,
-      "triage": {
-        "class": "series-component open circuit",
-        "evidence": "S21 = 0.000 at ALL levels (through path broken - net crosses a series component the copper-only extraction cannot bridge); S11 0.36->0.33->0.24 open-stub drift",
-        "action": "P2: component bridging (lumped R/C insertion at footprints) or port only the contiguous copper segment"
-      }
-    },
-    "cp_exp_ramp_v01": {
-      "board": "expander.kicad_pcb",
-      "nets": [
-        "/POLLUX_RAMP_IN"
-      ],
-      "levels": [
-        {
-          "level": 0,
-          "cells": 968436,
-          "nsteps": 30000
-        },
-        {
-          "level": 1,
-          "cells": 1132488,
-          "nsteps": 29412,
-          "delta_lin": 0.00694
-        }
-      ],
-      "status": "converged",
-      "bound_lin": 0.01388,
-      "wall_s": 40.5
-    },
-    "cp_exp_pulse_v03": {
-      "board": "expander.kicad_pcb",
-      "nets": [
-        "/CASTOR_PULSE_IN"
-      ],
-      "levels": [
-        {
-          "level": 0,
-          "wall_s": 19.2,
-          "cells": 728973,
-          "nsteps": 30000
-        },
-        {
-          "level": 1,
-          "wall_s": 36.4,
-          "cells": 977076,
-          "nsteps": 61222,
-          "delta_lin": 0.00852
-        }
-      ],
-      "wall_s": 62.2,
-      "status": "converged",
-      "bound_lin": 0.01704,
-      "triage": {
-        "class": "copper model FIXED; port-2 construction defect REMAINS",
-        "evidence": "six rasterizer sub-cell defects fixed (651b50a; PEC path now connected end-to-end, 3521-cell component spanning both port sites) - but S21 stays 0.0000 with S22 1.48-1.67: port 2 couples to nothing and reflects >1 (broken port construction at its pad2/B.Cu site). Convergence gate settled on the healthy S11 column.",
-        "action": "ports backlog: port-2 site/column placement on short B.Cu runs (feed column vs painted trace cell audit); the entry's 'converged' status reflects the metric, not a validated through"
-      }
-    },
-    "cp_exp_pulse_v04": {
-      "board": "expander.kicad_pcb",
-      "nets": [
-        "/CASTOR_PULSE_IN"
-      ],
-      "levels": [
-        {
-          "level": 0,
-          "wall_s": 2108.0,
-          "cells": 11379204,
-          "nsteps": 441187
-        },
-        {
-          "level": 1,
-          "wall_s": 4291.0,
-          "cells": 16411248,
-          "nsteps": 641173,
-          "delta_lin": 0.13174
-        },
-        {
-          "level": 2,
-          "wall_s": 10352.5,
-          "cells": 25741800,
-          "nsteps": 982412,
-          "delta_lin": 0.13082
-        }
-      ],
-      "wall_s": 16762.3,
-      "port_audit": [
-        {
-          "port": 1,
-          "ok": true,
-          "checks": {
-            "feed_on_trace": true,
-            "reference_present": true,
-            "loop_encloses_trace": true,
-            "meas_on_trace": true,
-            "resistor_column_intact": true
-          },
-          "notes": []
-        },
-        {
-          "port": 2,
-          "ok": true,
-          "checks": {
-            "feed_on_trace": true,
-            "reference_present": true,
-            "loop_encloses_trace": true,
-            "meas_on_trace": true,
-            "resistor_column_intact": true
-          },
-          "notes": [
-            "inverted orientation (trace on high-z sheet) - exercises the V/I flip path"
-          ]
-        },
-        {
-          "port": "time_budget",
-          "ok": false,
-          "checks": {},
-          "notes": [
-            "TIME-STARVED: 30000 steps = 0.4 transits of the 93 mm span; need >= 292927 steps (4 transits) or far ports read zero"
-          ]
-        }
-      ],
-      "passivity_flags": [
-        "|S11| max 6.19 > 1.05",
-        "|S22| max 3.33 > 1.05"
-      ],
-      "status": "not_converged",
-      "diagnostic": "last delta 0.13082 > 0.03"
+    {
+     "level": 1,
+     "cells": 16571555,
+     "nsteps": 35161,
+     "delta_lin": 0.0139
     }
+   ],
+   "status": "converged",
+   "bound_lin": 0.0278,
+   "wall_s": 673.5
   },
-  "harness": "v0.1: per-net farthest-apart port capping (branch nets sprouted a port per stub end - 6-port B*A^-1 near-singular), stale-touchstone collector fix (dir purge + mtime pick; a prior config's s4p was silently re-read), guarded L3=20.25 escalation (only entries with L2 delta in [tol, 2*tol) - slow tails escalate, garbage does not). Only cp_main_pitch rerun under v0.1; the nine v0-converged entries stand (sane S, port sets unchanged or benign). v0.2 (item 2): PortSpec.site_kind tagging, trace_end preference (>=2 clean sites drop raws), port-structure overlap guard - hackrf_lna_c1 now fails at extraction with the exact prescription; converged entries' port sets verified byte-identical (cake/marzipan/jetson). v0.3 (rasterizer fidelity, 651b50a): cp_exp_pulse converged once its copper model was faithful - 11/12 (92%). CAVEAT: cp_exp_pulse's converged status is the S11 column settling; its through remains port-blocked (see triage)."
+  "jetson_can": {
+   "board": "jetson-orin-baseboard.kicad_pcb",
+   "nets": [
+    "CAN_RX"
+   ],
+   "levels": [
+    {
+     "level": 0,
+     "cells": 72640740,
+     "nsteps": 30000
+    },
+    {
+     "level": 1,
+     "cells": 83666330,
+     "nsteps": 39416,
+     "delta_lin": 0.0001
+    }
+   ],
+   "status": "converged",
+   "bound_lin": 0.0002,
+   "wall_s": 3727.2
+  },
+  "cp_main_cv_a": {
+   "board": "mainboard.kicad_pcb",
+   "nets": [
+    "/Analog inputs/CV A IN"
+   ],
+   "levels": [
+    {
+     "level": 0,
+     "cells": 9681120,
+     "nsteps": 30000
+    },
+    {
+     "level": 1,
+     "cells": 18165510,
+     "nsteps": 63526,
+     "delta_lin": 0.06376
+    },
+    {
+     "level": 2,
+     "cells": 27745200,
+     "nsteps": 60622,
+     "delta_lin": 0.01167
+    }
+   ],
+   "status": "converged",
+   "bound_lin": 0.02334,
+   "wall_s": 3733.9
+  },
+  "cp_main_pitch": {
+   "board": "mainboard.kicad_pcb",
+   "nets": [
+    "/Analog inputs/CASTOR_PITCH_CV"
+   ],
+   "levels": [
+    {
+     "level": 0,
+     "cells": 2678400,
+     "nsteps": 30000
+    },
+    {
+     "level": 1,
+     "cells": 5689800,
+     "nsteps": 77663,
+     "delta_lin": 0.0333
+    },
+    {
+     "level": 2,
+     "cells": 6514695,
+     "nsteps": 122766,
+     "delta_lin": 0.04438
+    },
+    {
+     "level": 3,
+     "cells": 9307080,
+     "nsteps": 195548,
+     "delta_lin": 0.00891
+    }
+   ],
+   "status": "converged",
+   "bound_lin": 0.01782,
+   "wall_s": 1119.6
+  },
+  "cp_exp_pulse": {
+   "board": "expander.kicad_pcb",
+   "nets": [
+    "/CASTOR_PULSE_IN"
+   ],
+   "levels": [
+    {
+     "level": 0,
+     "nsteps": 30000,
+     "cells": 11379204
+    },
+    {
+     "level": 1,
+     "cells": 16411248,
+     "delta_lin": 0.13174
+    },
+    {
+     "level": 2,
+     "nsteps": 982412,
+     "cells": 25741800,
+     "delta_lin": 0.13082
+    }
+   ],
+   "note": "detached reruns after gauntlet SSH-pipe failure + power outage; deltas replayed by scripts/ladder_closeout.py. Flat L1/L2 delta was AMPLITUDE non-convergence at the 1.05 GHz notch (depth |S21| 0.379->0.498, zero frequency shift) - resonance-shift sensitivity refuted, hence L3.",
+   "status": "not_converged",
+   "diagnostic": "last delta 0.13082 > 0.03; ladder escalated to L3 (window [0.03,0.20)); documented amplitude sensitivity at the 1.05 GHz notch"
+  },
+  "cp_exp_ramp": {
+   "board": "expander.kicad_pcb",
+   "nets": [
+    "/POLLUX_RAMP_IN"
+   ],
+   "levels": [
+    {
+     "level": 0,
+     "wall_s": 19.1,
+     "cells": 968436,
+     "nsteps": 30000
+    },
+    {
+     "level": 1,
+     "wall_s": 20.2,
+     "cells": 1132488,
+     "nsteps": 29412,
+     "delta_lin": 0.00694
+    }
+   ],
+   "wall_s": 41.0,
+   "status": "converged",
+   "bound_lin": 0.01388
+  },
+  "cp_hubble_adc": {
+   "board": "hubble-lens.kicad_pcb",
+   "nets": [
+    "ADC_1A"
+   ],
+   "levels": [
+    {
+     "level": 0,
+     "cells": 8240196,
+     "nsteps": 30000
+    },
+    {
+     "level": 1,
+     "cells": 9695184,
+     "nsteps": 50219,
+     "delta_lin": 0.00987
+    }
+   ],
+   "status": "converged",
+   "bound_lin": 0.01974,
+   "wall_s": 300.0
+  },
+  "hackrf_lna_c1": {
+   "board": "LNA915.kicad_pcb",
+   "nets": [
+    "Net-(C1-Pad1)"
+   ],
+   "status": "failed",
+   "diagnostic": "ValueError: net Net-(C1-Pad1): ports 0.94 mm apart but the port structures need 1.25 mm of clear line - net too short to port (bridge the series component or choose a longer net)",
+   "trace_tail": "_sim/fieldforge/validation/gen_p20_gauntlet.py\", line 137, in run_entry\n    specs = extract_specs(name, board, nets, fmax)\n  File \"/data4/ex-cc/kicad_RF_sim/fieldforge/validation/gen_p20_gauntlet.py\", line 73, in extract_specs\n    ports = ports_from_geometry(geometry, ref_layer=None, nets=nets,\n  File \"/data4/ex-cc/kicad_RF_sim/fieldforge/pyff/pyff/board_sim.py\", line 139, in ports_from_geometry\n    raise ValueError(\nValueError: net Net-(C1-Pad1): ports 0.94 mm apart but the port structures need 1.25 mm of clear line - net too short to port (bridge the series component or choose a longer net)\n",
+   "triage": {
+    "class": "net too short to port (was: non-passive pad-site ports)",
+    "evidence": "P2 item-2 overlap guard: ports 0.94 mm apart vs 1.25 mm of port structures; v0 solves read |S21|~3 stable garbage",
+    "action": "resolved to a CHEAP extraction-time failure (no rig solves burned); porting this net needs component bridging or a longer net"
+   }
+  },
+  "hackrf_cake_c10": {
+   "board": "operacake.kicad_pcb",
+   "nets": [
+    "Net-(C10-Pad1)"
+   ],
+   "levels": [
+    {
+     "level": 0,
+     "cells": 5086152,
+     "nsteps": 30000
+    },
+    {
+     "level": 1,
+     "cells": 5480294,
+     "nsteps": 28506,
+     "delta_lin": 0.00592
+    }
+   ],
+   "status": "converged",
+   "bound_lin": 0.01184,
+   "wall_s": 119.4
+  },
+  "hackrf_marzipan": {
+   "board": "marzipan.kicad_pcb",
+   "nets": [
+    "Net-(C102-Pad1)"
+   ],
+   "levels": [
+    {
+     "level": 0,
+     "cells": 519820,
+     "nsteps": 30000
+    },
+    {
+     "level": 1,
+     "cells": 796744,
+     "nsteps": 62615,
+     "delta_lin": 0.01524
+    }
+   ],
+   "status": "converged",
+   "bound_lin": 0.03048,
+   "wall_s": 44.7
+  },
+  "hackrf_neapolitan": {
+   "board": "neapolitan.kicad_pcb",
+   "nets": [
+    "Net-(C104-Pad1)"
+   ],
+   "levels": [
+    {
+     "level": 0,
+     "cells": 664580,
+     "nsteps": 30000
+    },
+    {
+     "level": 1,
+     "cells": 819727,
+     "nsteps": 19667,
+     "delta_lin": 0.00819
+    }
+   ],
+   "status": "converged",
+   "bound_lin": 0.01638,
+   "wall_s": 27.6
+  },
+  "hackrf_lna_bridged": {
+   "board": "LNA915.kicad_pcb",
+   "nets": [
+    "Net-(C1-Pad1)",
+    "Net-(C1-Pad2)"
+   ],
+   "levels": [
+    {
+     "level": 0,
+     "wall_s": 28.7,
+     "cells": 850080,
+     "nsteps": 58072
+    },
+    {
+     "level": 1,
+     "wall_s": 44.4,
+     "cells": 1124130,
+     "nsteps": 75992,
+     "delta_lin": 0.02873
+    }
+   ],
+   "wall_s": 74.8,
+   "port_audit": [
+    {
+     "port": 1,
+     "ok": true,
+     "checks": {
+      "feed_on_trace": true,
+      "reference_present": true,
+      "loop_encloses_trace": true,
+      "meas_on_trace": true,
+      "resistor_column_intact": true
+     },
+     "notes": []
+    },
+    {
+     "port": 2,
+     "ok": true,
+     "checks": {
+      "feed_on_trace": true,
+      "reference_present": true,
+      "loop_encloses_trace": true,
+      "meas_on_trace": true,
+      "resistor_column_intact": true
+     },
+     "notes": []
+    },
+    {
+     "port": "time_budget",
+     "ok": false,
+     "checks": {},
+     "notes": [
+      "TIME-STARVED: 30000 steps = 3.1 transits of the 14 mm span; need >= 38558 steps (4 transits) or far ports read zero"
+     ]
+    }
+   ],
+   "status": "converged",
+   "bound_lin": 0.05746
+  }
+ },
+ "completion": "11/13 converged",
+ "all_pass": false,
+ "triage_summary": "3 failures, all port-site class, none meshing: 2x non-passive pad-site ports (cp_main_pitch, hackrf_lna_c1 - PortSpec lacks a pad/trace-end tag, extraction-level backlog item) + 1x series-component open circuit (cp_exp_pulse - S21=0 at all levels; needs lumped-component bridging or contiguous-segment porting, P2). The 9 port-clean entries converged 9/9; the convergence harness itself did not miss.",
+ "entries_v0_superseded": {
+  "cp_main_pitch": {
+   "board": "mainboard.kicad_pcb",
+   "nets": [
+    "/Analog inputs/CASTOR_PITCH_CV"
+   ],
+   "levels": [
+    {
+     "level": 0,
+     "cells": 2996280,
+     "nsteps": 30000
+    },
+    {
+     "level": 1,
+     "cells": 6216750,
+     "nsteps": 66007,
+     "delta_lin": 4.17284
+    },
+    {
+     "level": 2,
+     "cells": 7078320,
+     "nsteps": 104342,
+     "delta_lin": 2.65521
+    }
+   ],
+   "status": "not_converged",
+   "diagnostic": "last delta 2.65521 > 0.03 at L2",
+   "wall_s": 1319.3,
+   "triage": {
+    "class": "non-passive pad-site ports",
+    "evidence": "6 ports; col-|S| 3.1->7.3->4.6 across levels (>1 = non-passive); convergence metric meaningless on garbage S",
+    "action": "ports-lane backlog: pad-site ports (PortSpec lacks a pad/trace-end tag; extraction-level work)"
+   }
+  },
+  "cp_exp_pulse": {
+   "board": "expander.kicad_pcb",
+   "nets": [
+    "/CASTOR_PULSE_IN"
+   ],
+   "levels": [
+    {
+     "level": 0,
+     "cells": 728973,
+     "nsteps": 30000
+    },
+    {
+     "level": 1,
+     "cells": 977076,
+     "nsteps": 61222,
+     "delta_lin": 0.03016
+    },
+    {
+     "level": 2,
+     "cells": 1264896,
+     "nsteps": 79816,
+     "delta_lin": 0.09238
+    }
+   ],
+   "status": "not_converged",
+   "diagnostic": "last delta 0.09238 > 0.03 at L2",
+   "wall_s": 104.2,
+   "triage": {
+    "class": "series-component open circuit",
+    "evidence": "S21 = 0.000 at ALL levels (through path broken - net crosses a series component the copper-only extraction cannot bridge); S11 0.36->0.33->0.24 open-stub drift",
+    "action": "P2: component bridging (lumped R/C insertion at footprints) or port only the contiguous copper segment"
+   }
+  },
+  "cp_exp_ramp_v01": {
+   "board": "expander.kicad_pcb",
+   "nets": [
+    "/POLLUX_RAMP_IN"
+   ],
+   "levels": [
+    {
+     "level": 0,
+     "cells": 968436,
+     "nsteps": 30000
+    },
+    {
+     "level": 1,
+     "cells": 1132488,
+     "nsteps": 29412,
+     "delta_lin": 0.00694
+    }
+   ],
+   "status": "converged",
+   "bound_lin": 0.01388,
+   "wall_s": 40.5
+  },
+  "cp_exp_pulse_v03": {
+   "board": "expander.kicad_pcb",
+   "nets": [
+    "/CASTOR_PULSE_IN"
+   ],
+   "levels": [
+    {
+     "level": 0,
+     "wall_s": 19.2,
+     "cells": 728973,
+     "nsteps": 30000
+    },
+    {
+     "level": 1,
+     "wall_s": 36.4,
+     "cells": 977076,
+     "nsteps": 61222,
+     "delta_lin": 0.00852
+    }
+   ],
+   "wall_s": 62.2,
+   "status": "converged",
+   "bound_lin": 0.01704,
+   "triage": {
+    "class": "copper model FIXED; port-2 construction defect REMAINS",
+    "evidence": "six rasterizer sub-cell defects fixed (651b50a; PEC path now connected end-to-end, 3521-cell component spanning both port sites) - but S21 stays 0.0000 with S22 1.48-1.67: port 2 couples to nothing and reflects >1 (broken port construction at its pad2/B.Cu site). Convergence gate settled on the healthy S11 column.",
+    "action": "ports backlog: port-2 site/column placement on short B.Cu runs (feed column vs painted trace cell audit); the entry's 'converged' status reflects the metric, not a validated through"
+   }
+  },
+  "cp_exp_pulse_v04": {
+   "board": "expander.kicad_pcb",
+   "nets": [
+    "/CASTOR_PULSE_IN"
+   ],
+   "levels": [
+    {
+     "level": 0,
+     "wall_s": 2108.0,
+     "cells": 11379204,
+     "nsteps": 441187
+    },
+    {
+     "level": 1,
+     "wall_s": 4291.0,
+     "cells": 16411248,
+     "nsteps": 641173,
+     "delta_lin": 0.13174
+    },
+    {
+     "level": 2,
+     "wall_s": 10352.5,
+     "cells": 25741800,
+     "nsteps": 982412,
+     "delta_lin": 0.13082
+    }
+   ],
+   "wall_s": 16762.3,
+   "port_audit": [
+    {
+     "port": 1,
+     "ok": true,
+     "checks": {
+      "feed_on_trace": true,
+      "reference_present": true,
+      "loop_encloses_trace": true,
+      "meas_on_trace": true,
+      "resistor_column_intact": true
+     },
+     "notes": []
+    },
+    {
+     "port": 2,
+     "ok": true,
+     "checks": {
+      "feed_on_trace": true,
+      "reference_present": true,
+      "loop_encloses_trace": true,
+      "meas_on_trace": true,
+      "resistor_column_intact": true
+     },
+     "notes": [
+      "inverted orientation (trace on high-z sheet) - exercises the V/I flip path"
+     ]
+    },
+    {
+     "port": "time_budget",
+     "ok": false,
+     "checks": {},
+     "notes": [
+      "TIME-STARVED: 30000 steps = 0.4 transits of the 93 mm span; need >= 292927 steps (4 transits) or far ports read zero"
+     ]
+    }
+   ],
+   "passivity_flags": [
+    "|S11| max 6.19 > 1.05",
+    "|S22| max 3.33 > 1.05"
+   ],
+   "status": "not_converged",
+   "diagnostic": "last delta 0.13082 > 0.03"
+  }
+ },
+ "harness": "v0.1: per-net farthest-apart port capping (branch nets sprouted a port per stub end - 6-port B*A^-1 near-singular), stale-touchstone collector fix (dir purge + mtime pick; a prior config's s4p was silently re-read), guarded L3=20.25 escalation (only entries with L2 delta in [tol, 2*tol) - slow tails escalate, garbage does not). Only cp_main_pitch rerun under v0.1; the nine v0-converged entries stand (sane S, port sets unchanged or benign). v0.2 (item 2): PortSpec.site_kind tagging, trace_end preference (>=2 clean sites drop raws), port-structure overlap guard - hackrf_lna_c1 now fails at extraction with the exact prescription; converged entries' port sets verified byte-identical (cake/marzipan/jetson). v0.3 (rasterizer fidelity, 651b50a): cp_exp_pulse converged once its copper model was faithful - 11/12 (92%). CAVEAT: cp_exp_pulse's converged status is the S11 column settling; its through remains port-blocked (see triage)."
 }
