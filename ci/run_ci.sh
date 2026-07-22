@@ -3,6 +3,7 @@
 # FieldForge CI entry point.
 #
 #   ./ci/run_ci.sh unit     - fast pure-python tiers (model, mesh, analytic, parser)
+#   ./ci/run_ci.sh mom      - CPU-only MoM tier (Mie, RWG mesh, M3.1 EFIE gates)
 #   ./ci/run_ci.sh kicad    - + headless KiCad IPC integration tests
 #   ./ci/run_ci.sh solver   - + openEMS V0 gates (Z0 within 2% analytic)
 #   ./ci/run_ci.sh cuda     - CUDA build + 1D Yee gates (arch of local GPU)
@@ -26,9 +27,12 @@ run_cuda()   { python3 -m pytest tests/test_cuda_1d.py tests/test_cuda_3d.py \
                  tests/test_cuda_cpml.py tests/test_cuda_march.py tests/test_cuda_debye.py tests/test_cuda_sibc.py tests/test_resonator_q.py tests/test_liveview.py tests/test_halo.py tests/test_ffdtd_driver.py -q; \
                python3 ci/perf_guard.py; }
 run_gpu_solver() { python3 -m pytest tests/test_cuda_ports.py -q; }
+run_mom()    { python3 -m pytest tests/test_mom_mie.py tests/test_mom_mesh.py \
+                 tests/test_mom_m31.py -q; }
 
 case "$TIER" in
   unit)   run_unit ;;
+  mom)    run_mom ;;
   kicad)  run_unit; run_kicad ;;
   solver) run_unit; run_solver ;;
   cuda)   run_cuda ;;
