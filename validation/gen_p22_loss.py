@@ -70,10 +70,11 @@ def board_path_ring_down(l_cells, sigma, nsteps):
                                               lx[x0 + l_cells],
                                               ly[yc + w2]),), net="SIG"),
         ), nets=("SIG", "GND"))
-    ports = [GpuPort(1, float(lx[x0 + 2]), float(ly[yc]),
-                     st.copper_sheet_z_nm("F.Cu") / NM,
-                     st.copper_sheet_z_nm("B.Cu") / NM)]
-    sv = FfdtdBoardSolver(g, lx, ly, lz, ports, fmax_hz=2e10)
+    # NO PORTS: the canonical instrument is probe-only. A port's 50-ohm
+    # resistor column painted into the sealed cavity WAS the spurious
+    # channel - it capped control Q at 1.4k-9.7k where the canonical
+    # reaches 24k-271k, and compressed lossy/control separation.
+    sv = FfdtdBoardSolver(g, lx, ly, lz, [], fmax_hz=2e10)
     mat, eps, kap, _pcs = sv._prepare()
 
     # sealed ctx: graded + materials, NO cpml
