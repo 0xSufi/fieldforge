@@ -91,16 +91,33 @@ def board_path_ring_down(l_cells, sigma, nsteps):
         keep.append(a)
         ptrs.append(p)
     assert lib.ff_yee3d_set_graded(ctx, *ptrs) == 0
+    import os
     m3 = np.asarray(mat, np.uint8)
+    if os.environ.get("P22_CANON_MAT") == "1":
+        # bisection variant: FIELD materials hand-built exactly as the
+        # canonical instrument (dielectric nodes K_GND+1..K_STRIP-1,
+        # sheets NOT painted into eps - they stay air; the SIBC hooks
+        # below still come from the rasterized mat). Isolates the
+        # eps=-1 hard-PEC sheet painting from the mask construction.
+        m3 = np.zeros_like(m3)
+        m3[:, :, MM.K_GND + 1:MM.K_STRIP] = 1
+        eps_push = np.array([1.0, MM.EPS_R], np.float32)
+        kap_push = np.zeros(2, np.float32)
+        print("  [materials: CANONICAL hand-built]", flush=True)
+    else:
+        eps_push, kap_push = np.asarray(eps), np.asarray(kap)
+        print("  [materials: rasterized]", flush=True)
     mflat = np.ascontiguousarray(m3.transpose(2, 1, 0)).ravel()
-    e_arr, e_p = _fp(np.asarray(eps))
-    k_arr, k_p = _fp(np.asarray(kap))
+    e_arr, e_p = _fp(eps_push)
+    k_arr, k_p = _fp(kap_push)
     assert lib.ff_yee3d_set_materials(
         ctx, mflat.ctypes.data_as(ctypes.c_char_p), e_p, k_p,
-        len(eps)) == 0
+        len(eps_push)) == 0
 
     import os
     strip_only = os.environ.get("P22_EDGE_STRIP_ONLY") == "1"
+    print(f"  [edge mask: {'STRIP-ONLY' if strip_only else 'all sheets'}]",
+          flush=True)
     emask = None
     if strip_only:
         m3s = np.asarray(mat, np.uint8)
@@ -109,6 +126,8 @@ def board_path_ring_down(l_cells, sigma, nsteps):
         ks = int(np.argmin(np.abs(np.asarray(lz)
                  - st.copper_sheet_z_nm("F.Cu") / NM)))
         emask[:, :, ks] = True
+    if emask is not None:
+        print(f"  [edge mask cells: {int(emask.sum())}]", flush=True)
     hooks = sv._make_sibc(ctx, mat, eps, sigma, 3.35, edge_mask=emask)
     dt_s = t.dt_seconds
     from pyff.analytic import microstrip_eps_eff
