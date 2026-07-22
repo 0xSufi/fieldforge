@@ -310,3 +310,32 @@ openEMS install validation.
    sustained GPU load (2x, ~30+ min; PSU/VRM suspect) - CI-burst duty
    only. Remaining for DoD: cp_exp_pulse final ladder (~2-3 h on any
    working GPU) + both CI passes.
+
+## Close-out + MoM queue (ff-p12-main, 2026-07-22)
+
+1. L2 LADDER (cp_exp_pulse 982412 steps): running on rig GPU0 (pid
+   51537, /data2/fieldforge/pulse_final_L2/); earlier "crash" was a
+   launch-chain death, not a solver fault - manual relaunch clean.
+   L0/L1 banked, last delta 0.1317. Watch armed on the done-marker.
+2. GDS TIER-1 (P24): CLOSED. Reader (39b2eb6) + spiral gate PASS
+   (ratio 0.863 vs modified Wheeler, SRF present, p24_gds.json);
+   extraction proven analytically (d9a1e87: recovers +5.00/+2.00 nH
+   exactly; -319 nH artifact was single-point DFT noise - banded
+   least-squares below SRF is the documented recipe). docs/gds.md
+   documents the layer map + both pitfalls.
+3. P22 ALPHA: mechanism CONVICTED - the GpuPort 50-ohm resistor
+   column painted into the sealed cavity capped control Q (1.9k/9.7k
+   vs canonical 24k/271k). Portless: clean separation, ratios
+   1.244/1.258 (target 0.90-1.10). Residual: harness fr 18% low vs
+   canonical; strip-center rasterized column verified IDENTICAL to
+   canonical (5 diel cells, sheets k=2/8) - substrate-thickness
+   hypothesis REFUTED. Now A/B-ing eps=-1 hard-PEC sheet painting vs
+   canonical air-at-sheet (P22_CANON_MAT variant) on ws3.
+4. MoM M3.1: ALL GATES GREEN, all_pass in p30_mom.json (9df7d6b).
+   (a) PEC-sphere RCS vs exact Mie: 8 pts ka 0.5-5, worst 0.61 dB
+   (ka=2 creeping-wave dip); (b) delta-gap strip dipole: resonance
+   0.4745 lambda, R_in 72.1 ohm; (c) Z symmetry 3e-16; (d) refinement
+   -0.50 -> -0.11 -> -0.02 dB (subdiv 1/2/3), observed order ~2.2.
+   RWG EFIE mixed-potential, 4-pt subtriangle quadrature, analytic
+   self term, dense LU. CPU-only CI tier: ./ci/run_ci.sh mom (9 tests,
+   ~38 s). Shielded-MoM gateway (P3) now has its validated kernel.
