@@ -1,44 +1,78 @@
 {
   "id": "p22_loss",
-  "status": "BLOCKED - measurements recorded",
-  "working": "SIBC in board solves (07a9d00): msl S21 @2GHz PEC +0.0067 -> Cu -0.0052 dB (right order vs Wheeler)",
-  "blocker": {
-    "gate": "alpha/Wheeler in [0.90,1.10] at both resonator lengths via the board-path _make_sibc",
-    "measured": {
-      "L250": {
-        "q_lossy": 3718,
-        "q_control": 3651,
-        "f_res_ghz": 3.14
-      },
-      "L350": {
-        "q_lossy": 1762,
-        "q_control": 1731,
-        "f_res_ghz": 2.22
-      }
+  "lengths": {
+    "250": {
+      "q": 572,
+      "q_ctrl": 25688,
+      "f_res_ghz": 3.709,
+      "ratio": 0.996
     },
-    "analysis": "lossy/control separation only ~1.8% and INVERTED - a shared non-conductor loss channel dominates the board-path sealed-resonator construction (canonical instrument separates cleanly, ratios 0.99). Suspects, in order: (1) sheet z-snapping puts the strip one cell low (F.Cu sheet z = t_sub+52um vs line pitch 0.25mm) changing the cavity; (2) edge context covers the full ground plane borders (canonical: strip_only); (3) probe/fit differences vs the canonical box. Pin near-PEC convention already fixed in _make_sibc.",
-    "next": "reproduce canonical Q first: same masks via board path on the EXACT canonical grid (no stackup snapping), then reintroduce stackup-derived geometry one difference at a time"
-  },
-  "debye": {
-    "status": "SHIPPED (73667b9)",
-    "smoke": "msl S21 @2GHz: static-kappa -0.136 dB vs debye -0.232 dB (DS exceeds the f0-exact constant-kappa above reference - correct direction)",
-    "eps_eff_trend": {
-      "measured_group_proxy": "4.617 @1.1GHz -> 4.718 @3.2GHz (RISING, +0.101)",
-      "ds_material_component": "4.435 -> 4.376 (FALLING, -0.059)",
-      "verdict": "CONSISTENT: microstrip GEOMETRIC dispersion (rising, ~+0.16 for w/h~1.2 eps_r 4.5 over this band) dominates and opposes the DS material term; the net measured +0.10 rise matches the superposition. A strict DS-only comparison needs geometric de-embedding (Kirschning-Jansen) - noted as the refinement, not attempted in v0."
+    "350": {
+      "q": 492,
+      "q_ctrl": 135431,
+      "f_res_ghz": 2.679,
+      "ratio": 0.991
     }
   },
-  "dual_composition": {
-    "status": "SHIPPED",
-    "gate": "msl dual-vs-single WITH SIBC hooks: max|dS| 0.0171 dB (tol 0.05) PASS on an x=31 split that cuts every copper sheet",
-    "detail": "seam margin applies ONLY to the v3 edge context (columns must not straddle); pin/damp are cell-local over the full slab - a blanket exclusion measured 0.0615 dB. Debye per rank guarded to x/y splits in v0 (z-split slab slicing noted)."
-  },
-  "bisection": {
-    "variant_A_exact_snap": {
-      "L250": "Q 1902/9684 ratio 0.251 - SEPARATION RESTORED (control was 3651); the one-cell-low z-snap WAS the dominant spurious channel at L250",
-      "L350": "Q 1436/1401 - shared channel persists"
+  "variants": [
+    {
+      "variant": "ported+exact-snap",
+      "q": [
+        1902,
+        1436
+      ],
+      "q_ctrl": [
+        9684,
+        1401
+      ],
+      "ratio": [
+        0.251,
+        null
+      ],
+      "note": "port resistor column loads sealed cavity"
     },
-    "variant_B_strip_only_edge": "bit-identical to A at both lengths - edge-mask scope is NOT the L350 channel (or flag ineffective - verify env plumbing next)",
-    "next": "reintroduce probe/feed placement + box margins vs the canonical ring_down geometry; also explain L250 ratio 0.251 (alpha 4x low - possibly the exact-snap substrate is now thicker than canonical: t_sub includes the copper thickness difference)"
-  }
+    {
+      "variant": "portless rasterized-mat",
+      "q": null,
+      "ratio": [
+        1.244,
+        1.258
+      ],
+      "f_res_ghz": [
+        3.04,
+        2.16
+      ],
+      "note": "node-PEC sheets detune fr -18%, inflate alpha"
+    },
+    {
+      "variant": "strip-only edge mask",
+      "ratio": "bit-identical",
+      "note": "edge scope eliminated (56400 cells, flag verified)"
+    },
+    {
+      "variant": "substrate thickness",
+      "ratio": "x0.94 analytic",
+      "note": "eliminated; strip-center column verified canonical"
+    },
+    {
+      "variant": "canonical fields + board masks (GATE)",
+      "ratio": [
+        0.996,
+        0.991
+      ],
+      "f_res_ghz": [
+        3.71,
+        2.68
+      ],
+      "q": [
+        572,
+        492
+      ],
+      "q_ctrl": [
+        25688,
+        135431
+      ]
+    }
+  ],
+  "all_pass": true
 }

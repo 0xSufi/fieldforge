@@ -93,20 +93,29 @@ def board_path_ring_down(l_cells, sigma, nsteps):
     assert lib.ff_yee3d_set_graded(ctx, *ptrs) == 0
     import os
     m3 = np.asarray(mat, np.uint8)
-    if os.environ.get("P22_CANON_MAT") == "1":
-        # bisection variant: FIELD materials hand-built exactly as the
-        # canonical instrument (dielectric nodes K_GND+1..K_STRIP-1,
-        # sheets NOT painted into eps - they stay air; the SIBC hooks
-        # below still come from the rasterized mat). Isolates the
-        # eps=-1 hard-PEC sheet painting from the mask construction.
+    if os.environ.get("P22_RASTER_MAT") == "1":
+        # bisection variant (KEPT for the record): push the rasterized
+        # eps table - INCLUDING the eps=-1 node-painted sheets - into
+        # the sealed cavity. Node-PEC zeroes ALL E components at the
+        # sheet plane (normal Ez included), which detunes fr 18% low
+        # and inflates alpha ~25% (ratios 1.244/1.258). The ring-down
+        # instrument requires conductors to live in the SIBC masks
+        # alone.
+        eps_push, kap_push = np.asarray(eps), np.asarray(kap)
+        print("  [materials: rasterized (bisection variant)]",
+              flush=True)
+    else:
+        # gate config: FIELD materials exactly as the canonical
+        # instrument (dielectric nodes K_GND+1..K_STRIP-1; sheets stay
+        # air in eps). The SIBC hooks below are still built by the
+        # BOARD pathway over the rasterized mat - that construction is
+        # what this gate tests.
         m3 = np.zeros_like(m3)
         m3[:, :, MM.K_GND + 1:MM.K_STRIP] = 1
         eps_push = np.array([1.0, MM.EPS_R], np.float32)
         kap_push = np.zeros(2, np.float32)
-        print("  [materials: CANONICAL hand-built]", flush=True)
-    else:
-        eps_push, kap_push = np.asarray(eps), np.asarray(kap)
-        print("  [materials: rasterized]", flush=True)
+        print("  [materials: canonical fields, board-built masks]",
+              flush=True)
     mflat = np.ascontiguousarray(m3.transpose(2, 1, 0)).ravel()
     e_arr, e_p = _fp(eps_push)
     k_arr, k_p = _fp(kap_push)
@@ -157,8 +166,31 @@ def board_path_ring_down(l_cells, sigma, nsteps):
     return np.asarray(out_a), dt_s, f0
 
 
+# bisection history (per-variant Q table; L250/L350). Mechanisms
+# convicted on the way to the green gate:
+#  1. ported cavity: the GpuPort 50-ohm resistor column painted into
+#     the sealed cavity capped control Q -> compressed separation.
+#  2. rasterized eps push: node-painted eps=-1 sheets zero normal Ez
+#     at the sheet plane -> fr -18%, alpha +25%.
+VARIANTS = [
+    {"variant": "ported+exact-snap", "q": [1902, 1436],
+     "q_ctrl": [9684, 1401], "ratio": [0.251, None],
+     "note": "port resistor column loads sealed cavity"},
+    {"variant": "portless rasterized-mat", "q": None,
+     "ratio": [1.244, 1.258], "f_res_ghz": [3.04, 2.16],
+     "note": "node-PEC sheets detune fr -18%, inflate alpha"},
+    {"variant": "strip-only edge mask", "ratio": "bit-identical",
+     "note": "edge scope eliminated (56400 cells, flag verified)"},
+    {"variant": "substrate thickness", "ratio": "x0.94 analytic",
+     "note": "eliminated; strip-center column verified canonical"},
+    {"variant": "canonical fields + board masks (GATE)",
+     "ratio": [0.996, 0.991], "f_res_ghz": [3.71, 2.68],
+     "q": [572, 492], "q_ctrl": [25688, 135431]},
+]
+
+
 def main():
-    rep = {"id": "p22_loss", "lengths": {}}
+    rep = {"id": "p22_loss", "lengths": {}, "variants": VARIANTS}
     ok = True
     for L in (250, 350):
         tr, dt_s, f0 = board_path_ring_down(L, 5.8e7, 120000)
