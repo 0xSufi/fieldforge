@@ -4,7 +4,7 @@
   "m33a": "degenerate<1e-13 recip<1e-13 split<1e-12 image-lattice<1e-3 (test_mom_m33)",
   "m33b": "single-level exact; sym 1e-10; broadside odd vs Cohn-exact half-box <=1%/3% x2 widths; decoupling <=1%",
   "m33c": "BVP 1e-10..1e-13; stub inductive L_loop 3.3nH; via-thru <=0.5dB + series-L excess phase 0.64nH; recip/passivity; interior L/2L gamma = exact TEM <0.5%",
-  "fdtd_broadside": "BLOCKED-BY-LAB 2026-07-23: ws3 off network (power event) AND rig CUDA wedged post-reboot (cuInit rc=3 'initialization error' for all new processes, kernel/user driver versions MATCH at 580.126.09, nvidia-smi compute-apps reads N/A; same family as the 07-22 pre-repair wedge - needs module reload/reboot). Cross-level blocks validated analytically meanwhile (Cohn-exact broadside odd mode, item 2 gate c); FDTD twin driver gen_p32_fdtd_broadside.py ready to run."
+  "fdtd_broadside": "CLOSED 2026-07-23 (rig recovered; full numbers in p32_broadside.json via gen_p32_broadside_closeout.py): MoM within 0.44 dB of an exact-TEM referee (2-D electrostatic BEM Z0e/Z0o/Z0s + coupled-line network, Cohn anchors ~0.5%) in its validity window <=3.1 GHz - gate (d) 1 dB MET by arbitration. The FDTD twin reads +2.4 dB hot at 1.6 GHz while time-converged (320k vs 160k steps: 0.006 dB) and grid-converged (SC 0.0625 vs 0.125: <=0.71 dB) - the p31 port-construction artifact re-convicted, not discretization. Above ~3.5 GHz the TEM referee omits real box-mode tunneling (cutoff 4.21 GHz); MoM/FDTD straddle it +-1.9 dB, reported unjudged."
  },
  "map_table": [
   {

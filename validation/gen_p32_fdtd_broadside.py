@@ -149,8 +149,9 @@ def run(sv, sigma=5.8e7 * 1e6):
     kap_push.append(0.0)
     for pid in port_ids:
         cols = np.argwhere(mat_a == pid)
+        kmin = int(cols[:, 2].min())
         for i, j in {(int(i), int(j)) for i, j, _ in cols}:
-            m3[i, j, 0] = pec_id
+            m3[i, j, 0:max(kmin, 1)] = pec_id
     eps_push = np.array(eps_push, np.float32)
     kap_push = np.array(kap_push, np.float32)
     mflat = np.ascontiguousarray(m3.transpose(2, 1, 0)).ravel()
@@ -160,11 +161,15 @@ def run(sv, sigma=5.8e7 * 1e6):
         ctx, mflat.ctypes.data_as(ctypes.c_char_p), e_p, k_p,
         len(eps_push)) == 0
     # the sealed-box floor is already PEC (domain boundary), so the
-    # B.Cu sheet at k=0 is redundant - and SibcGPU requires k >= 1.
-    # SIBC masks carry the strips only.
+    # B.Cu sheet next to it is redundant - and SibcGPU requires
+    # k >= 1. SIBC masks carry the strips only. The sheet's k index
+    # follows SC (at SC = 0.0625 it lands at k=1, NOT 0 - a
+    # hard-wired [:, :, 0] leaves a spurious near-PEC plane one cell
+    # above the floor that shorts the box: S21 reads 30+ dB low).
     pecv = int(np.where(eps_a < 0)[0][0])
     mat_sibc = mat_a.copy()
-    mat_sibc[:, :, 0][mat_sibc[:, :, 0] == pecv] = 0
+    kbc = int(round(0.035 / SC))
+    mat_sibc[:, :, kbc][mat_sibc[:, :, kbc] == pecv] = 0
     hooks = sv._make_sibc(ctx, mat_sibc, eps, sigma, 3.35)
     out = {}
     for excite in (1,):

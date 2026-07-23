@@ -454,9 +454,16 @@ Items 1-4 gates green or lab-blocked-with-conviction; p32_ml.json:
 2. M3.3b MULTI-LEVEL ASSEMBLY (f58e5af): per-level delegation
    (bit-identical) + cross blocks. Broadside odd mode vs Cohn-exact
    image half-problem (quarter-height trick) <=1%/3%; decoupling
-   <=1%. FDTD broadside twin: BLOCKED-BY-LAB (ws3 down AND rig CUDA
-   wedged post-reboot: cuInit rc=3 all processes, driver versions
-   match 580.126.09 - needs module reload/reboot; driver ready).
+   <=1%. FDTD broadside twin CLOSED 2026-07-23 after rig recovery
+   (p32_broadside.json, gen_p32_broadside_closeout.py): MoM within
+   0.44 dB of an exact-TEM referee (2-D electrostatic BEM + coupled
+   -line network, Cohn anchors ~0.5%) in its <=3.1 GHz window -
+   gate (d) MET by arbitration. FDTD +2.4 dB hot at 1.6 GHz while
+   time- (0.006 dB) and grid-converged (<=0.71 dB at 2x res): p31
+   port artifact re-convicted. Above ~3.5 GHz the referee omits
+   box-mode tunneling (cutoff 4.21 GHz); MoM/FDTD straddle +-1.9 dB
+   unjudged. Driver snapping generalized (B.Cu k-index + port base
+   plug follow SC; hard-wired k=0 shorted the refined box).
 3. M3.3c VIAS + INTERIOR PORTS (f58e5af): TM-only tube; section
    Green's fn BVP-validated 1e-10..1e-13. CONVICTIONS: via DOF is
    TOTAL current (density /(dxdy) - else Zvv 9 orders low); Ampere
@@ -473,6 +480,8 @@ Items 1-4 gates green or lab-blocked-with-conviction; p32_ml.json:
    pours <0.8 coverage; mirrored sandwich unhandled).
 5. WIRE-UP: test_mom_m33.py (13 tests) in mom tier -> 39 passed
    248 s (<6 min); docs M3.3 section; p32_ml.json.
-LAB STATE: rig CUDA wedged (new kernel 6.17 post-power-event;
-nvidia-smi fine, cuInit fails globally) - needs user reboot/module
-reload. ws3 off network - needs power button.
+LAB STATE (2026-07-23): rig RECOVERED (user reboot; cuInit rc=0,
+both 3090s healthy - broadside twin + convergence runs done there).
+ws3 hardware change: 3090 REPLACED with a P5000 (Pascal sm_61) -
+the rig-built sm_86 libffdtd.so no longer runs there; cuda-ws3 CI
+tier needs an sm_61/multi-arch build before ws3 is a canary again.

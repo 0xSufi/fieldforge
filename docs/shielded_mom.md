@@ -168,6 +168,24 @@ coupon in ~23 s CPU (~230 ms/pt).
   tables. Anchor: broadside pair at quarter heights — the odd mode's
   image problem is a CENTERED stripline (Cohn exact): ≤1% vs the
   half-box solve, ≤3% vs Cohn at two widths.
+- **Broadside FDTD cross-check (gate d, `p32_broadside.json`)**:
+  three instruments on the sealed 24×24×2 mm twin. An exact-TEM
+  referee (uniform εr in a PEC box → TEM exact below the box-mode
+  cutoff 4.21 GHz; 2-D electrostatic BEM gives Z0e/Z0o/Z0s, Cohn
+  anchors ~0.5%; coupled-line network with open arms + feeds) puts
+  **MoM within 0.44 dB** in its clean window ≤3.1 GHz — gate met by
+  arbitration. The FDTD twin reads +2.4 dB hot at 1.6 GHz while
+  time-converged (0.006 dB at 2× steps) AND grid-converged (≤0.71 dB
+  at 2× resolution): the p31 port-construction artifact
+  re-convicted, not discretization. Above ~3.5 GHz the referee
+  itself omits box-mode tunneling (evanescent decay length ≥18 mm ≈
+  the box) — MoM/FDTD straddle it ±1.9 dB there, reported unjudged.
+  MoM's own mode truncation: km 8→12 moves S21 by 0.002 dB.
+  FDTD-driver trap for the record: the canonical-fields construction
+  had SC-hard-wired snapping — at SC = 0.0625 the painted B.Cu sheet
+  lands at k=1, a `[:, :, 0]` SIBC cleanup misses it, and the
+  leftover near-PEC plane one cell above the floor shorts the box
+  (S21 30+ dB low). Sheet k-index and port base plug now follow SC.
 - **Vias** (`mom/via.py`): TM-only vertical tube; section Green's
   function validated against a dense 1-D BVP solver (1e-10..1e-13)
   BEFORE touching the matrix. Two convicted traps: the via DOF is
