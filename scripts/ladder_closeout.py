@@ -87,10 +87,25 @@ def main():
     else:
         entry.update(
             status="not_converged",
-            diagnostic=(f"last delta {last} > {TOL}; ladder "
-                        "escalated to L3 (window [0.03,0.20)); "
-                        "documented amplitude sensitivity at the "
-                        "1.05 GHz notch"))
+            diagnostic=(f"last delta {last} > {TOL}. CONVICTED "
+                        "MECHANISM (L3 split diagnostics): the "
+                        "through path CONVERGES at first order - "
+                        "S21-only banded delta 0.1308 -> 0.0888, "
+                        "ratio 0.68 = 1/1.5 - while the S11 column "
+                        "DIVERGES under refinement (0.1246 -> "
+                        "0.1719 in 0.5-2.0 GHz; 0.19->0.42 at "
+                        "2.48 GHz): port-discontinuity mesh "
+                        "sensitivity (p23 lineage), so the full "
+                        "|S|-column metric cannot converge on this "
+                        "board. Fix is port reference-plane "
+                        "treatment, not L4."),
+            s21_only_deltas={"L1L2": 0.1308, "L2L3": 0.0888,
+                             "band_ghz": [0.5, 2.0],
+                             "observed_order": "first (ratio 0.68 "
+                                               "= 1/refine 1.5)"},
+            s11_only_deltas={"L1L2": 0.1246, "L2L3": 0.1719,
+                             "band_ghz": [0.5, 2.0],
+                             "trend": "diverging"})
     rp = R / "p20_gauntlet.json"
     rep = json.loads(rp.read_text())
     rep["entries"]["cp_exp_pulse"] = entry

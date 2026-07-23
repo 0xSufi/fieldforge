@@ -397,3 +397,23 @@ trap: port column base floats if the canonical push removes the
 painted B.Cu cell (S11=0 dB flat, S21 20 dB low) - plug with PEC.
 Floor control -53..-78 dB. Item 0 (L2 verdict + cuda-server CI +
 final cuda-ws3) remains, watch armed.
+
+## L2/L3 ladder verdict (ff-p12-main, 2026-07-23)
+
+L2 landed clean (982412 steps, 10057 s); delta L1->L2 = 0.13082 -
+flat vs L0->L1's 0.1317. Resonance-shift sensitivity REFUTED (the
+1.05 GHz notch does not move in frequency; its depth changes, |S21|
+0.379->0.498) -> escalation window applied, L3 launched (33.6 Mcells,
+1347416 transit-floored steps, 17790 s). L3 SPLIT the mechanism:
+- through path CONVERGES at textbook first order: S21-only banded
+  delta 0.1308 -> 0.0888, ratio 0.68 = 1/1.5 refine factor;
+- S11 column DIVERGES under refinement (0.1246 -> 0.1719 in-band;
+  0.19->0.42 at 2.48 GHz): port-discontinuity mesh sensitivity (p23
+  lineage). The full |S|-column ladder metric cannot converge on
+  this board; the fix is port reference-plane treatment, not L4.
+Verdict in p20_gauntlet.json (cp_exp_pulse: not_converged with
+convicted mechanism + split-delta tables; 11/13 gauntlet entries
+converged). scripts/ladder_closeout.py replays the whole close-out
+from the detached-run touchstones. In-band passivity clean at all
+levels (max |Sii| 0.91-0.94; |S|>1 only below 127 MHz = excitation
+floor).
