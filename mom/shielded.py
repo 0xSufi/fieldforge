@@ -122,6 +122,83 @@ def y_total(freq, krho2, stack):
     return 1.0 / z_tm, 1.0 / z_te
 
 
+def _iface_ladder(freq, krho2, stack, wall_zs=0.0):
+    """Per-interface TL state for the multi-level solver (M3.3a).
+    Interfaces are indexed 1..N-1 (between layers i-1 and i). For
+    each interface: (Zdn, Zup) looking toward floor / cover, per
+    polarization. One bottom-up and one top-down cascade pass."""
+    w = 2 * np.pi * freq
+    krho2 = np.asarray(krho2, float)
+    n = len(stack.layers)
+    lay = []
+    for eps_r, d in stack.layers:
+        k2 = w * w * MU0 * EPS0 * eps_r
+        kz = kz_of(k2, krho2)
+        lay.append((kz, kz / (w * EPS0 * eps_r), w * MU0 / kz, d))
+    zdn = {}
+    zt = zs_n = None
+    for i, (kz, zctm, zcte, d) in enumerate(lay):
+        # impedance looking DOWN from the top of layer i
+        if i == 0:
+            zt = _cascade(wall_zs / zctm, zctm, kz, d) * zctm
+            zs_n = _cascade(wall_zs / zcte, zcte, kz, d) * zcte
+        else:
+            zt = _cascade(zt / zctm, zctm, kz, d) * zctm
+            zs_n = _cascade(zs_n / zcte, zcte, kz, d) * zcte
+        zdn[i + 1] = (zt, zs_n)
+    zup = {}
+    zt = zs_n = None
+    for i in range(n - 1, -1, -1):
+        kz, zctm, zcte, d = lay[i]
+        # impedance looking UP from the bottom of layer i
+        if i == n - 1:
+            zt = _cascade(wall_zs / zctm, zctm, kz, d) * zctm
+            zs_n = _cascade(wall_zs / zcte, zcte, kz, d) * zcte
+        else:
+            zt = _cascade(zt / zctm, zctm, kz, d) * zctm
+            zs_n = _cascade(zs_n / zcte, zcte, kz, d) * zcte
+        zup[i] = (zt, zs_n)
+    return lay, zdn, zup
+
+
+def _vratio(kz, zc, d, z_load):
+    """Voltage transfer across one passive layer toward its load:
+    V(far)/V(near) = 2 e^{-j kz d} / [(1 + zc/zl)
+    + (1 - zc/zl) e^{-2j kz d}] - every exponential decays for
+    Im(kz) <= 0, so this never overflows (evanescent-thick safe)."""
+    e = np.exp(-1j * kz * d)
+    r = zc / z_load
+    return 2.0 * e / ((1.0 + r) + (1.0 - r) * e * e)
+
+
+def z_transfer(freq, krho2, stack, i_src, i_obs, wall_zs=0.0):
+    """(Zt_TM, Zt_TE): voltage at interface i_obs per unit sheet
+    current at interface i_src (M3.3a transfer immittance). Equals
+    z_pars at i_obs == i_src, and is reciprocal in (i_src, i_obs) by
+    TL network theory. Interfaces 1..len(layers)-1."""
+    lay, zdn, zup = _iface_ladder(freq, krho2, stack, wall_zs)
+    lo, hi = min(i_src, i_obs), max(i_src, i_obs)
+    ztm_par = 1.0 / (1.0 / zdn[i_src][0] + 1.0 / zup[i_src][0])
+    zte_par = 1.0 / (1.0 / zdn[i_src][1] + 1.0 / zup[i_src][1])
+    ttm = np.ones_like(ztm_par)
+    tte = np.ones_like(zte_par)
+    if i_obs > i_src:
+        # walk UP through layers lo..hi-1; load at the top of layer
+        # i is zup[i+1]... looking up FROM interface i+1 = zup[i+1]
+        for i in range(lo, hi):
+            kz, zctm, zcte, d = lay[i]
+            ttm = ttm * _vratio(kz, zctm, d, zup[i + 1][0])
+            tte = tte * _vratio(kz, zcte, d, zup[i + 1][1])
+    elif i_obs < i_src:
+        # walk DOWN through layers hi-1..lo; load looking down from
+        # interface i = zdn[i]
+        for i in range(hi - 1, lo - 1, -1):
+            kz, zctm, zcte, d = lay[i]
+            ttm = ttm * _vratio(kz, zctm, d, zdn[i][0])
+            tte = tte * _vratio(kz, zcte, d, zdn[i][1])
+    return ztm_par * ttm, zte_par * tte
+
+
 def spectral_dyad(freq, kx, ky, stack):
     """(Gxx~, Gxy~, Gyy~) at mode grid kx x ky (broadcast); Ex~ =
     Gxx~ Jx~ + Gxy~ Jy~. Requires krho2 > 0 (no (0,0) mode)."""
