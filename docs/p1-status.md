@@ -444,3 +444,35 @@ p31_shielded.json, commits 7e275da/6206900/.../this):
    100-pt 2-port sweep 23 s CPU.
 4. WIRE-UP: test_mom_bridge.py in mom tier; p31 sections
    bridge/loss/sweep with actual numbers; docs updated.
+
+## M3.3 multi-level shielded MoM (ff-p12-main, 2026-07-23)
+
+Items 1-4 gates green or lab-blocked-with-conviction; p32_ml.json:
+1. M3.3a TRANSFER IMMITTANCES (e3e020c): interface ladder +
+   stable voltage-ratio walk. Degenerate = z_pars <1e-13; recip
+   <1e-13; split-invariance; two-plane image lattice <1e-3.
+2. M3.3b MULTI-LEVEL ASSEMBLY (f58e5af): per-level delegation
+   (bit-identical) + cross blocks. Broadside odd mode vs Cohn-exact
+   image half-problem (quarter-height trick) <=1%/3%; decoupling
+   <=1%. FDTD broadside twin: BLOCKED-BY-LAB (ws3 down AND rig CUDA
+   wedged post-reboot: cuInit rc=3 all processes, driver versions
+   match 580.126.09 - needs module reload/reboot; driver ready).
+3. M3.3c VIAS + INTERIOR PORTS (f58e5af): TM-only tube; section
+   Green's fn BVP-validated 1e-10..1e-13. CONVICTIONS: via DOF is
+   TOTAL current (density /(dxdy) - else Zvv 9 orders low); Ampere
+   DIRECT term -jz/(jw eps) required; L/2L interior configs must
+   keep END geometry identical (strip ends AT the vias) or gamma
+   reads purely real. Gates: stub inductive; via-thru <=0.5dB with
+   series-L excess phase (0.64nH); interior gamma = exact TEM <0.5%.
+4. BRIDGE v2 (board_to_mom_ml): pour references (signal-footprint
+   coverage >=0.80), truncation-at-reference model, signal-only
+   masks, sanitized/auto interior ports, auto-coarsen to DOF cap.
+   hackrf_lna_c1 END-TO-END: 2 interior ports, recip 4e-13,
+   passivity 1.0000. MAP TABLE: 9/13 mapped (target >=4), 1 solved
+   (jetson_csi_clk, passivity 1.0); blockers honest (cp 2-layer
+   pours <0.8 coverage; mirrored sandwich unhandled).
+5. WIRE-UP: test_mom_m33.py (13 tests) in mom tier -> 39 passed
+   248 s (<6 min); docs M3.3 section; p32_ml.json.
+LAB STATE: rig CUDA wedged (new kernel 6.17 post-power-event;
+nvidia-smi fine, cuInit fails globally) - needs user reboot/module
+reload. ws3 off network - needs power button.

@@ -1,0 +1,182 @@
+{
+ "id": "p32_ml",
+ "gates": {
+  "m33a": "degenerate<1e-13 recip<1e-13 split<1e-12 image-lattice<1e-3 (test_mom_m33)",
+  "m33b": "single-level exact; sym 1e-10; broadside odd vs Cohn-exact half-box <=1%/3% x2 widths; decoupling <=1%",
+  "m33c": "BVP 1e-10..1e-13; stub inductive L_loop 3.3nH; via-thru <=0.5dB + series-L excess phase 0.64nH; recip/passivity; interior L/2L gamma = exact TEM <0.5%",
+  "fdtd_broadside": "BLOCKED-BY-LAB 2026-07-23: ws3 off network (power event) AND rig CUDA wedged post-reboot (cuInit rc=3 'initialization error' for all new processes, kernel/user driver versions MATCH at 580.126.09, nvidia-smi compute-apps reads N/A; same family as the 07-22 pre-repair wedge - needs module reload/reboot). Cross-level blocks validated analytically meanwhile (Cohn-exact broadside odd mode, item 2 gate c); FDTD twin driver gen_p32_fdtd_broadside.py ready to run."
+ },
+ "map_table": [
+  {
+   "net": "jetson_csi_clk",
+   "status": "mapped",
+   "levels": [
+    "In5.Cu",
+    "In3.Cu"
+   ],
+   "floor": "In6.Cu",
+   "n_dofs": 7168,
+   "vias": 0,
+   "iports": 2,
+   "auto_ports": false,
+   "pours_dropped": [
+    "In5.Cu",
+    "In3.Cu"
+   ],
+   "solved_2ghz": true,
+   "wall_s": 143.6,
+   "passivity_sv": 1.0,
+   "recip": 2.430650801583224e-12
+  },
+  {
+   "net": "jetson_csi_d0",
+   "status": "mapped",
+   "levels": [
+    "In5.Cu",
+    "In3.Cu"
+   ],
+   "floor": "In6.Cu",
+   "n_dofs": 7172,
+   "vias": 0,
+   "iports": 2,
+   "auto_ports": false,
+   "pours_dropped": [
+    "In5.Cu",
+    "In3.Cu"
+   ]
+  },
+  {
+   "net": "jetson_can",
+   "status": "mapped",
+   "levels": [
+    "In5.Cu",
+    "In4.Cu",
+    "In3.Cu",
+    "In2.Cu"
+   ],
+   "floor": "In6.Cu",
+   "n_dofs": 23196,
+   "vias": 0,
+   "iports": 2,
+   "auto_ports": false,
+   "pours_dropped": [
+    "In5.Cu",
+    "In4.Cu",
+    "In3.Cu",
+    "In2.Cu"
+   ]
+  },
+  {
+   "net": "cp_main_cv_a",
+   "status": "mapped",
+   "levels": [
+    "F.Cu"
+   ],
+   "floor": "In2.Cu",
+   "n_dofs": 16823,
+   "vias": 0,
+   "iports": 4,
+   "auto_ports": false,
+   "pours_dropped": [
+    "F.Cu"
+   ]
+  },
+  {
+   "net": "cp_main_pitch",
+   "status": "blocked",
+   "reason": "no routed level inside the reference sandwich"
+  },
+  {
+   "net": "cp_exp_pulse",
+   "status": "blocked",
+   "reason": "no reference layer (GND coverage >= 0.8) found"
+  },
+  {
+   "net": "cp_exp_ramp",
+   "status": "blocked",
+   "reason": "no reference layer (GND coverage >= 0.8) found"
+  },
+  {
+   "net": "cp_hubble_adc",
+   "status": "blocked",
+   "reason": "no routed level inside the reference sandwich"
+  },
+  {
+   "net": "hackrf_lna_c1",
+   "status": "mapped",
+   "levels": [
+    "In2.Cu"
+   ],
+   "floor": "B.Cu",
+   "n_dofs": 1965,
+   "vias": 0,
+   "iports": 2,
+   "auto_ports": false,
+   "pours_dropped": [
+    "In2.Cu"
+   ]
+  },
+  {
+   "net": "hackrf_lna_bridged",
+   "status": "mapped",
+   "levels": [
+    "In2.Cu"
+   ],
+   "floor": "B.Cu",
+   "n_dofs": 5120,
+   "vias": 0,
+   "iports": 4,
+   "auto_ports": false,
+   "pours_dropped": [
+    "In2.Cu"
+   ]
+  },
+  {
+   "net": "hackrf_cake_c10",
+   "status": "mapped",
+   "levels": [
+    "C1F"
+   ],
+   "floor": "C2",
+   "n_dofs": 8409,
+   "vias": 0,
+   "iports": 2,
+   "auto_ports": false,
+   "pours_dropped": [
+    "C1F"
+   ]
+  },
+  {
+   "net": "hackrf_marzipan",
+   "status": "mapped",
+   "levels": [
+    "C1F"
+   ],
+   "floor": "C2",
+   "n_dofs": 1361,
+   "vias": 0,
+   "iports": 2,
+   "auto_ports": false,
+   "pours_dropped": [
+    "C1F"
+   ]
+  },
+  {
+   "net": "hackrf_neapolitan",
+   "status": "mapped",
+   "levels": [
+    "C1F"
+   ],
+   "floor": "C2",
+   "n_dofs": 1405,
+   "vias": 0,
+   "iports": 2,
+   "auto_ports": false,
+   "pours_dropped": [
+    "C1F"
+   ]
+  }
+ ],
+ "mapped_clean": 9,
+ "target_met": true
+}

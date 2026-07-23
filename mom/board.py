@@ -231,3 +231,224 @@ def board_to_mom(geometry, routed_layer=None, cells_per_w=8,
             "nx": nx, "ny": ny, "stack": [(round(e, 3), round(t, 6))
                                           for e, t in layers]}
     return MomBoardModel(rz=rz, ports=ports, meta=meta)
+
+
+def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
+                    plane_cover=0.80):
+    """Multi-level bridge (M3.3): several routed copper levels
+    between a reference floor and cover. Reference planes may be
+    GND POURS: a layer is a reference when its GND copper covers
+    >= plane_cover of the board box (rasterized test). Signal vias
+    between modeled levels become 'span' via DOFs; signal vias
+    leaving the modeled stack (through a reference plane) become
+    INTERIOR via-gap PORT sites; pad port sites (geometry.ports)
+    become ground-via interior ports. Returns MomBoardModel with
+    model.levels / model.vias / model.iports in meta."""
+    from .rooftop import MultiRooftopZ
+    NM = 1e6
+    if geometry.outline is not None:
+        v = np.asarray(geometry.outline.outline, float) / NM
+    else:
+        v = np.concatenate([
+            np.asarray(p.outline, float) / NM
+            for cl in geometry.copper for p in cl.polygons])
+    x0, x1 = float(v[:, 0].min()), float(v[:, 0].max())
+    y0, y1 = float(v[:, 1].min()), float(v[:, 1].max())
+    a_mm, b_mm = x1 - x0, y1 - y0
+    st = geometry.stackup
+    by_name = {}
+    for cl in geometry.copper:
+        by_name.setdefault(cl.layer_name, []).append(cl)
+    # coarse raster for the coverage test
+    xs = x0 + (np.arange(64) + 0.5) * (a_mm / 64)
+    ys = y0 + (np.arange(64) + 0.5) * (b_mm / 64)
+    # coverage is judged over the SIGNAL footprint (all layers,
+    # dilated 1 cell): the reference must be solid UNDER the routed
+    # net; far corners of the clip box are irrelevant
+    all_sig = [p for cls in by_name.values() for cl in cls
+               if cl.net not in ("", "GND") for p in cl.polygons]
+    foot = _point_in_polys(xs, ys, all_sig)
+    fd = foot.copy()
+    fd[1:, :] |= foot[:-1, :]
+    fd[:-1, :] |= foot[1:, :]
+    fd[:, 1:] |= foot[:, :-1]
+    fd[:, :-1] |= foot[:, 1:]
+    refs, routed, truncated = [], [], []
+    for name, cls in by_name.items():
+        gnd = [p for cl in cls if cl.net in ("", "GND")
+               for p in cl.polygons]
+        gm = _point_in_polys(xs, ys, gnd) if gnd else \
+            np.zeros_like(fd)
+        cov = float(gm[fd].mean()) if fd.any() else 0.0
+        sig = [p for cl in cls if cl.net not in ("", "GND")
+               for p in cl.polygons]
+        if cov >= plane_cover:
+            # pour-covered reference; any signal routing on/beyond
+            # it is TRUNCATED at the plane (the net continues through
+            # a via, which becomes an interior port - the model is
+            # the routed segment between reference points)
+            refs.append(name)
+            if sig:
+                truncated.append(name)
+        else:
+            routed.append(name)
+    if not refs:
+        raise BridgeError("no reference layer (GND coverage >= "
+                          f"{plane_cover}) found")
+    z_of = {n: st.copper_sheet_z_nm(n) / NM
+            for n in list(by_name)}
+    # keep routed levels BETWEEN the top-most ref above none... pick
+    # floor = ref with LARGEST z below the routed set that has at
+    # least one routed layer above it; cover = nearest ref above,
+    # else synthetic air
+    routed_z = sorted((z_of[n], n) for n in routed)
+    if not routed_z:
+        raise BridgeError("no routed layers")
+    ref_z = sorted((z_of[n], n) for n in refs)
+    # floor = DEEPEST reference; routed layers below it are
+    # truncated at the plane (segment model, like signal-on-ref)
+    floor_z, floor = ref_z[-1]
+    covers = [(z, n) for z, n in ref_z
+              if any(z < zr for zr, _ in routed_z if zr < floor_z)
+              and z < floor_z]
+    covers = [(z, n) for z, n in ref_z if z < floor_z and
+              any(z < zr < floor_z for zr, _ in routed_z)]
+    cover_z, cover = (min(covers) if covers else (None, None))
+    # drop routed layers outside floor..cover
+    keep = [(z, n) for z, n in routed_z
+            if z < floor_z and (cover_z is None or z > cover_z)]
+    if not keep:
+        raise BridgeError("no routed level inside the reference "
+                          "sandwich")
+    # ---- stack: bottom-up from floor; interfaces at each level ----
+    def eps_at(zmid):
+        for l in st.layers:
+            if l.role.value in ("core", "prepreg"):
+                zt, zb = st.z_span_nm(l.name)
+                if zt / NM <= zmid <= zb / NM:
+                    return l.epsilon_r or 1.0
+        return 1.0
+    zs_desc = [floor_z] + [z for z, n in sorted(keep, reverse=True)]
+    layers = []
+    for za, zb in zip(zs_desc[:-1], zs_desc[1:]):
+        layers.append((eps_at((za + zb) / 2), (za - zb) * 1e-3))
+    h_total = (floor_z - zs_desc[-1])
+    if cover is not None:
+        layers.append((eps_at((zs_desc[-1] + cover_z) / 2),
+                       (zs_desc[-1] - cover_z) * 1e-3))
+    else:
+        layers.append((1.0, 8.0 * h_total * 1e-3))
+    stack = Stack(tuple(layers), 1)
+    # ---- grid + masks per level ----
+    lv_names = [n for z, n in sorted(keep, reverse=True)]
+    sig_polys_all = [p for n in lv_names for cl in by_name[n]
+                     if cl.net not in ("", "GND")
+                     for p in cl.polygons]
+    w_min = _est_min_width_mm(sig_polys_all)
+    dx = dx_mm if dx_mm is not None else w_min / cells_per_w
+    nx = max(2, int(round(a_mm / dx)))
+    ny = max(2, int(round(b_mm / dx)))
+    xs = x0 + (np.arange(nx) + 0.5) * (a_mm / nx)
+    ys = y0 + (np.arange(ny) + 0.5) * (b_mm / ny)
+    levels = []
+    pours_dropped = []
+    for q, n in enumerate(lv_names):
+        # SIGNAL copper only: coplanar GND pours are dropped (and
+        # recorded) - they multiply DOFs by ~10x for a secondary
+        # eps_eff effect; pour-aware masks are future work
+        polys = [p for cl in by_name[n]
+                 if cl.net not in ("", "GND") for p in cl.polygons]
+        if any(cl.net in ("", "GND") for cl in by_name[n]):
+            pours_dropped.append(n)
+        levels.append((q + 1, _point_in_polys(xs, ys, polys)))
+    ndof_est = sum(2 * int(m.sum()) for _, m in levels)
+    if ndof_est > 9000:
+        # auto-coarsen once (recorded); floors at 4 cells/w
+        scale = max(np.sqrt(ndof_est / 9000.0), 1.0)
+        dx2 = min(dx * scale, w_min / 4.0)
+        if dx2 <= dx * 1.01:
+            raise BridgeError(f"~{ndof_est} DOFs at dx="
+                              f"{a_mm / nx:.4f} mm even at 4 "
+                              "cells/w: too large for the dense "
+                              "solver")
+        nx = max(2, int(round(a_mm / dx2)))
+        ny = max(2, int(round(b_mm / dx2)))
+        xs = x0 + (np.arange(nx) + 0.5) * (a_mm / nx)
+        ys = y0 + (np.arange(ny) + 0.5) * (b_mm / ny)
+        levels = []
+        for q, n in enumerate(lv_names):
+            polys = [p for cl in by_name[n]
+                     if cl.net not in ("", "GND")
+                     for p in cl.polygons]
+            levels.append((q + 1, _point_in_polys(xs, ys, polys)))
+    # ---- vias ----
+    lvl_of = {n: q + 1 for q, n in enumerate(lv_names)}
+    span_vias, iports = [], []
+    for via in geometry.vias:
+        ic = int((via.x_nm / NM - x0) / (a_mm / nx))
+        jc = int((via.y_nm / NM - y0) / (b_mm / ny))
+        ic = min(max(ic, 0), nx - 1)
+        jc = min(max(jc, 0), ny - 1)
+        ends = {via.from_layer, via.to_layer}
+        inside = ends & set(lv_names)
+        if len(inside) == 2:
+            la, lb = sorted(lvl_of[n] for n in inside)
+            for li in range(la, lb):
+                span_vias.append((li, ic, jc, 'span'))
+        elif inside:
+            # leaves the modeled stack: interior port site (ground
+            # via with a series gap) at the lowest modeled level
+            iports.append((0, ic, jc, 'ground'))
+        # via entirely among reference layers: ignore
+    for ps in geometry.ports:
+        ic = int((ps.x_nm / NM - x0) / (a_mm / nx))
+        jc = int((ps.y_nm / NM - y0) / (b_mm / ny))
+        if 0 <= ic < nx and 0 <= jc < ny:
+            iports.append((0, ic, jc, 'ground'))
+    # sanitize: dedup; keep only sites UNDER routed metal on the
+    # lowest level (the ground via must land on the strip); if fewer
+    # than 2 remain, auto-place segment-end feeds at the extremal
+    # metal cells of the lowest routed level (extraction PortSpec
+    # coords are not clip-adjusted upstream - recorded caveat)
+    m0 = levels[0][1]
+    iports = [p for p in dict.fromkeys(iports) if m0[p[1], p[2]]]
+    if len(iports) < 2:
+        cells = np.argwhere(m0)
+        lo = cells[np.argmin(cells[:, 0])]
+        hi = cells[np.argmax(cells[:, 0])]
+        iports = [(0, int(lo[0]), int(lo[1]), 'ground'),
+                  (0, int(hi[0]), int(hi[1]), 'ground')]
+        auto_ports = True
+    else:
+        auto_ports = False
+    ml = MultiRooftopZ(a_mm * 1e-3, b_mm * 1e-3, nx, ny, levels,
+                       stack, km=km)
+    meta = {"levels": lv_names, "floor": floor,
+            "cover": cover or "air", "vias": span_vias,
+            "truncated_signal_on_refs": truncated,
+            "pours_dropped": pours_dropped,
+            "auto_end_ports": auto_ports,
+            "iports": iports, "nx": nx, "ny": ny,
+            "dx_mm": round(a_mm / nx, 5),
+            "stack": [(round(e, 3), round(t, 6))
+                      for e, t in layers]}
+    return MomBoardModel(rz=ml, ports=iports, meta=meta)
+
+
+def solve_iports(model, freq):
+    """S-params of a multi-level bridge model at its interior ports
+    (unit series V per via port). Returns (S, Y)."""
+    from .via import extend_with_vias
+    from .ports import s_from_y
+    ml = model.rz
+    vias = model.meta["vias"] + model.meta["iports"]
+    np_ = len(model.meta["iports"])
+    z = ml.assemble(freq)
+    zz = extend_with_vias(ml, freq, z, vias)
+    n0 = ml.n + len(model.meta["vias"])
+    rhs = np.zeros((zz.shape[0], np_))
+    for q in range(np_):
+        rhs[n0 + q, q] = 1.0
+    sol = np.linalg.solve(zz, rhs)
+    y = sol[n0:n0 + np_, :]
+    return s_from_y(np.asarray(y)), y

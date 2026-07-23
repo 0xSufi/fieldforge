@@ -154,3 +154,40 @@ All f-independent tables (mode grids, sinc prefactors, GEMM
 cos/sin tables, gather lattices, Gram) are cached on first
 `assemble()`: bit-identical results, 100-pt two-port sweep of the
 coupon in ~23 s CPU (~230 ms/pt).
+
+## M3.3: multi-level metal, vias, interior ports
+
+- **Transfer immittances** (`z_transfer`): one interface-ladder pass
+  caches (Zdn, Zup) per interface; overflow-stable per-layer voltage
+  ratios walk between any two interfaces. Exact at the degenerate
+  limit (= `z_pars`, <1e-13), reciprocal <1e-13. Formulation-C note:
+  assembly consumes dyad blocks built from Zt directly — the
+  multi-interface K_Φ ambiguity never enters the matrix.
+- **`MultiRooftopZ`**: per-level diagonal blocks delegate to the
+  single-level path (bit-identical); cross blocks share the GEMM
+  tables. Anchor: broadside pair at quarter heights — the odd mode's
+  image problem is a CENTERED stripline (Cohn exact): ≤1% vs the
+  half-box solve, ≤3% vs Cohn at two widths.
+- **Vias** (`mom/via.py`): TM-only vertical tube; section Green's
+  function validated against a dense 1-D BVP solver (1e-10..1e-13)
+  BEFORE touching the matrix. Two convicted traps: the via DOF is
+  TOTAL current (density I/(dx·dy) — forgetting it reads Z_vv nine
+  orders low) and Ampère's z-curl gives Ez a DIRECT −j̃z/(jωε) term
+  besides the TL response. Via-thru adds a real series L (~0.6 nH,
+  excess phase ∝ ω); grounded stubs are inductive; interior
+  via-gap-fed L/2L γ matches exact TEM <0.5% — but the strip must
+  END at the via ports (interior taps on a longer strip change the
+  outer stubs between L/2L configs and read a purely real γ).
+- **Bridge v2** (`board_to_mom_ml`): reference planes may be GND
+  POURS (rasterized coverage ≥0.80); signal routing on/past a
+  reference is truncated there (the net continues through a via =
+  interior port — the model is the routed segment between reference
+  points); masks are SIGNAL copper only (coplanar pours dropped +
+  recorded); signal vias leaving the stack become interior ports;
+  invalid/duplicate pad sites are sanitized with auto segment-end
+  feeds as fallback (extraction PortSpec coords are not
+  clip-adjusted — upstream caveat). hackrf_lna_c1 solves end-to-end
+  (reciprocity 4e-13, passivity 1.0000). Per-net gauntlet map table
+  in `p32_ml.json`.
+- v1 limits: same-layer via-via mutuals only; |kz|·d < 650 guard;
+  pour-aware masks and clip-adjusted pad ports are future work.

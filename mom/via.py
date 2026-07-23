@@ -96,7 +96,10 @@ def section_kernels(kz, zc, d, z_lo, z_hi, nq=16):
       i_lo  = I(0)  = int G_I(0, z') dz'
       i_hi  = I(d)  = int G_I(d, z') dz'
     Gauss-Legendre in z (G_I continuous; spectral convergence)."""
-    assert np.max(np.abs(np.imag(kz)) * d) < 200.0
+    # float64 headroom: worst intermediate is f_lo*f_hi ~ e^{2|kz|d}
+    # before the ~e^{|kz|d} division by W; 2*650 < 708 = log(1e308).
+    # Fine-grid boards reach |kz|d ~ 300 (dx ~ 0.03 mm).
+    assert np.max(np.abs(np.imag(kz)) * d) < 650.0, "kz*d overflow"
     rl = z_lo / zc
     rh = z_hi / zc
     pref = kz / (1j * zc * _wro(kz, rl, rh, d))
