@@ -417,3 +417,9 @@ converged). scripts/ladder_closeout.py replays the whole close-out
 from the detached-run touchstones. In-band passivity clean at all
 levels (max |Sii| 0.91-0.94; |S|>1 only below 127 MHz = excitation
 floor).
+
+GOAL CLOSED (2026-07-23): all CIs green - unit 59, mom 20,
+cuda-server 50 passed (perf 99.9/100.7%), cuda-ws3 passed
+(perf 100.2/99.3%). M3.2 gates all green (cpu+fdtd all_pass in
+p31_shielded.json); cp_exp_pulse ladder verdict finalized in
+p20_gauntlet.json (convicted port-mesh mechanism, 11/13 converged).
