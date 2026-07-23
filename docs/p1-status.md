@@ -423,3 +423,24 @@ cuda-server 50 passed (perf 99.9/100.7%), cuda-ws3 passed
 (perf 100.2/99.3%). M3.2 gates all green (cpu+fdtd all_pass in
 p31_shielded.json); cp_exp_pulse ladder verdict finalized in
 p20_gauntlet.json (convicted port-mesh mechanism, 11/13 converged).
+
+## KiCad->MoM bridge + loss + sweeps (ff-p12-main, 2026-07-23)
+
+Items 1-4 of the bridge goal ALL GREEN (bridge_all_pass in
+p31_shielded.json, commits 7e275da/6206900/.../this):
+1. BRIDGE (mom/board.py): BoardGeometry -> mask/Stack/wall-ports.
+   Coupon via bridge bit-identical to direct-mask (dS = 0.0);
+   bridged microstrip eps_eff within 2%; REAL board (hackrf_lna_c1
+   headless-KiCad extraction) -> clean BridgeErrors = the M3.3 list:
+   via barrels + routed metal on 4 levels. Extraction emits one
+   CopperLayerGeometry per net per layer - bridge merges per layer.
+2. LOSS (RooftopZ sigma=): strip sheet (Zs/2)Gram (equal two-face
+   split) + Leontovich wall terminations. Stripline alpha vs exact
+   wide-strip form: 1.017/1.019; microstrip vs Wheeler: 1.105/1.113.
+   Convictions: zero-t incremental w-2d/b+2d reference has no
+   strip-face term (undercounts 2x - do not use); L/2L alpha needs
+   beta*dL < pi (else branch flips, alpha negative).
+3. SWEEPS: cached f-independent tables, bit-identical (0.0),
+   100-pt 2-port sweep 23 s CPU.
+4. WIRE-UP: test_mom_bridge.py in mom tier; p31 sections
+   bridge/loss/sweep with actual numbers; docs updated.

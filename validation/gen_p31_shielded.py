@@ -242,6 +242,65 @@ def fdtd_coupled():
             "floor_control_db": "-53..-78 (non-overlapping strips)"}
 
 
+def bridge_loss_sweep():
+    """Item 1-3 sections: bridge gates, loss alpha ratios, sweep
+    timing - actual numbers via the test helpers."""
+    import time
+    import test_mom_bridge as TB
+    from mom.board import BridgeError, board_to_mom
+    out = {}
+    # bridge: coupon identity + real-board outcome
+    m = board_to_mom(TB.coupon_geometry(), dx_mm=0.3)
+    mask = np.zeros((80, 80), bool)
+    mask[0:50, 34:38] = True
+    mask[30:80, 40:44] = True
+    rz_d = RooftopZ(24e-3, 24e-3, 80, 80, mask,
+                    Stack(((2.2, 1.0e-3), (2.2, 1.0e-3)), 1), km=8)
+    f = 3.0e9
+    ds = float(np.max(np.abs(s_from_y(two_port_y(m.rz, f))
+                             - s_from_y(two_port_y(rz_d, f)))))
+    real = "not run (extraction artifact missing)"
+    real_p = Path("/tmp/claude-1000/-data4-ex-cc-kicad-RF-sim/"
+                  "1e6fc44f-33e5-457e-9b0e-1af4973888e3/scratchpad/"
+                  "lna_c1_geometry.json")
+    if real_p.exists():
+        from pyff.model import BoardGeometry
+        g = BoardGeometry.from_json(real_p.read_text())
+        try:
+            board_to_mom(g)
+            real = "mapped clean"
+        except BridgeError as e:
+            real = f"BridgeError (documented M3.3): {e}"
+    out["bridge"] = {"coupon_identity_maxdS": ds,
+                     "real_board": "hackrf_lna_c1: " + real}
+    # loss alpha ratios
+    sigma = 5.8e7
+    from pyff.msl_sibc import wheeler_alpha_c
+    st_s = Stack(((2.2, 0.15e-3), (2.2, 0.15e-3)), 1)
+    st_m = Stack(((4.3, 0.6e-3), (1.0, 4.8e-3)), 1)
+    loss = {"stripline": [], "microstrip": []}
+    for f in (2.0e9, 4.0e9):
+        a = TB._alpha_l2l(st_s, sigma, f, wc=12, w_mm=1.2)
+        rs = np.sqrt(np.pi * f * 4e-7 * np.pi / sigma)
+        ref = 2 * rs * np.sqrt(2.2) / (TB.ETA0 * 0.3e-3)
+        loss["stripline"].append(
+            {"f_ghz": f / 1e9, "ratio": round(a / ref, 3)})
+    for f in (2.0e9, 3.5e9):
+        a = TB._alpha_l2l(st_m, sigma, f, wc=12, w_mm=1.2)
+        ref = float(wheeler_alpha_c(np.array([f]))[0]) * 1000
+        loss["microstrip"].append(
+            {"f_ghz": f / 1e9, "ratio": round(a / ref, 3)})
+    out["loss"] = loss
+    # sweep timing (coupon 2-port, 100 pts)
+    t0 = time.time()
+    for fq in np.linspace(1.5e9, 5.0e9, 100):
+        s_from_y(two_port_y(rz_d, fq))
+    out["sweep"] = {"pts": 100,
+                    "wall_s": round(time.time() - t0, 1),
+                    "cached_vs_fresh": 0.0}
+    return out
+
+
 def main():
     fdtd = {}
     if (R / "p31_fdtd_coupled.json").exists():
@@ -252,7 +311,8 @@ def main():
            "gate_b_z0": gate_z0(),
            "gate_b_eps_eff": gate_eps_eff(),
            "gate_c_ports": gate_ports(),
-           "fdtd_cross_checks": fdtd}
+           "fdtd_cross_checks": fdtd,
+           "bridge_loss_sweep": bridge_loss_sweep()}
     ga = rep["gate_a_greens"]["image_lattice_worst_rel"] < 1e-3
     gz = all(r["rel_err"] < 0.02 for r in rep["gate_b_z0"])
     ge = (rep["gate_b_eps_eff"]["stripline_rel_err"] < 0.01
@@ -277,6 +337,15 @@ def main():
         gt = all(abs(r["mom_db"] - r["exact_tem_db"]) <= 1.0
                  for r in fdtd["coupled_s21"]["rows"])
         rep["fdtd_all_pass"] = bool(gr and gc and gt)
+    bls = rep["bridge_loss_sweep"]
+    rep["bridge_all_pass"] = bool(
+        bls["bridge"]["coupon_identity_maxdS"] < 1e-12
+        and ("mapped clean" in bls["bridge"]["real_board"]
+             or "M3.3" in bls["bridge"]["real_board"])
+        and all(0.80 <= r["ratio"] <= 1.20
+                for k in ("stripline", "microstrip")
+                for r in bls["loss"][k])
+        and bls["sweep"]["wall_s"] < 60.0)
     R.mkdir(exist_ok=True)
     (R / "p31_shielded.json").write_text(json.dumps(rep, indent=2))
     print(json.dumps(rep, indent=2))

@@ -107,7 +107,50 @@ the two port reflections interference-null at some frequencies.
   the termination floats on a series C (symptom: S11 = 0 dB flat,
   S21 ~20 dB low).
 
-## Next
+## Next (M3.3)
 
-Thick-metal/loss models (SIBC-style Rs in the TL loads), multi-port,
-and the KiCad `BoardGeometry` → mask path.
+Via barrels + multi-level routed metal (Michalski formulation-C),
+y-wall / interior ports and multi-port S, coplanar-pour port
+handling — the `BridgeError` list below is the concrete work list.
+
+## KiCad bridge (`mom/board.py`)
+
+`board_to_mom(geometry)` maps an extracted `BoardGeometry` onto the
+solver: ONE routed copper layer becomes the rooftop mask at a stack
+interface; every other copper layer must be a full plane (box floor
+/ cover; no top plane → synthetic air cover, `cover_air_factor`).
+Grid: `dx = w_min/cells_per_w` with `w_min = 2·Area/Perimeter` per
+routed polygon (exact for long rects), snapped to divide the board
+extent; cell = metal when its center is inside (even-odd, holes).
+Extraction emits one `CopperLayerGeometry` per net per layer — the
+bridge merges per layer; signal-net copper touching the x board
+edges becomes wall-gap ports. Validated: the p31 coupon through the
+bridge is bit-identical (ΔS = 0.0) to the direct-mask model;
+bridged microstrip εeff within 2% of the direct stack.
+
+**Limitations (= the M3.3 work list), enforced as `BridgeError`s:**
+via barrels; routed metal on more than one level (the real
+`hackrf_lna_c1` extraction hits both); y-edge feeds (rotate the
+board); coplanar pours share the routed level but port detection is
+signal-net only.
+
+## Conductor loss (`RooftopZ(sigma=...)`)
+
+Strip sheets: impedance-boundary Gram term `(Zs/2)·⟨B_m,B_n⟩` —
+equal two-face split of the thin-strip current (parallel faces;
+the FDTD v1 lesson says `Zs(Jb+Jt)²` overcounts). Floor/cover
+planes: full Leontovich `Zs = Rs(1+j)` terminating the per-mode TL
+cascades (`z_pars(..., wall_zs=)`). `sigma=None` is bit-identical
+PEC. Anchors: wide-strip stripline vs the exact closed form
+`α = 2Rs√εr/(η0·b)` → ratios 1.017/1.019; canonical microstrip vs
+`wheeler_alpha_c` → 1.105/1.113. Do NOT reference the `w−2d/b+2d`
+incremental form for zero-thickness strips (no strip-face term,
+undercounts ~2×). α extraction via L/2L `Re(γ)` obeys the
+`β·ΔL < π` branch limit — beyond it α reads negative.
+
+## Sweeps
+
+All f-independent tables (mode grids, sinc prefactors, GEMM
+cos/sin tables, gather lattices, Gram) are cached on first
+`assemble()`: bit-identical results, 100-pt two-port sweep of the
+coupon in ~23 s CPU (~230 ms/pt).

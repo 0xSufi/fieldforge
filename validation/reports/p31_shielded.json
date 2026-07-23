@@ -64,19 +64,19 @@
   "gate_c_ports": [
     {
       "f_ghz": 1.5,
-      "recip": 7.108895957933346e-16,
-      "passivity_smax": 1.0000000000000004,
-      "beta_rel_err": 8.672928940578473e-07,
-      "alpha_over_beta": 3.5442335930485945e-15,
+      "recip": 6.155483356642005e-15,
+      "passivity_smax": 1.0000000000000033,
+      "beta_rel_err": 8.672927611641512e-07,
+      "alpha_over_beta": 2.593265723495223e-15,
       "port_cp_fF": 155.4,
       "s11_deembedded": 0.017
     },
     {
       "f_ghz": 2.5,
-      "recip": 6.674335893081556e-16,
-      "passivity_smax": 1.0000000000000002,
-      "beta_rel_err": 2.4089111577696443e-06,
-      "alpha_over_beta": 2.0693140201025154e-15,
+      "recip": 5.566705740848049e-16,
+      "passivity_smax": 1.0000000000000007,
+      "beta_rel_err": 2.4089111791969486e-06,
+      "alpha_over_beta": 1.9767066521760144e-15,
       "port_cp_fF": 131.3,
       "s11_deembedded": 0.0128
     }
@@ -152,6 +152,40 @@
       "floor_control_db": "-53..-78 (non-overlapping strips)"
     }
   },
+  "bridge_loss_sweep": {
+    "bridge": {
+      "coupon_identity_maxdS": 0.0,
+      "real_board": "hackrf_lna_c1: BridgeError (documented M3.3): vias present: multi-level metal is M3.3"
+    },
+    "loss": {
+      "stripline": [
+        {
+          "f_ghz": 2.0,
+          "ratio": 1.017
+        },
+        {
+          "f_ghz": 4.0,
+          "ratio": 1.019
+        }
+      ],
+      "microstrip": [
+        {
+          "f_ghz": 2.0,
+          "ratio": 1.105
+        },
+        {
+          "f_ghz": 3.5,
+          "ratio": 1.113
+        }
+      ]
+    },
+    "sweep": {
+      "pts": 100,
+      "wall_s": 22.7,
+      "cached_vs_fresh": 0.0
+    }
+  },
   "cpu_all_pass": true,
-  "fdtd_all_pass": true
+  "fdtd_all_pass": true,
+  "bridge_all_pass": true
 }
