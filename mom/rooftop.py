@@ -258,3 +258,131 @@ class RooftopZ:
         """Gap current: half-rooftop peaks (surface density, A/m)
         times the cell width dy."""
         return np.sum(i_sol[sel]) * (self.b / self.ny)
+
+
+class MultiRooftopZ:
+    """Block-structured Z over several metal levels sharing one grid
+    (M3.3b). levels = ordered [(iface, mask), ...]; each level's
+    diagonal block IS the single-level RooftopZ assemble (bit
+    identical - delegated), cross blocks use the transfer
+    immittances z_transfer(iface_i, iface_j) with the same spectral
+    prefactors and GEMM tables (shared grid => shared transforms).
+    DOF layout: [level0 x, level0 y, level1 x, level1 y, ...]."""
+
+    def __init__(self, a, b, nx, ny, levels, stack, km=8,
+                 sigma=None):
+        from .shielded import Stack
+        self.a, self.b, self.nx, self.ny = a, b, nx, ny
+        self.stack = stack
+        self.km = km
+        self.sigma = sigma
+        self.ifaces = [l[0] for l in levels]
+        self.rz = [RooftopZ(a, b, nx, ny, mask,
+                            Stack(stack.layers, iface), km=km,
+                            sigma=sigma)
+                   for iface, mask in levels]
+        self.off = np.cumsum([0] + [r.n for r in self.rz])
+        self.n = int(self.off[-1])
+
+    def _cross(self, freq, ra, rb, ifa, ifb, t):
+        """Cross block (rows = level A DOFs, cols = level B DOFs)."""
+        from .shielded import z_pars, z_transfer  # noqa: F401
+        if self.sigma is None:
+            wall_zs = 0.0
+        else:
+            rs = np.sqrt(np.pi * freq * 4e-7 * np.pi / self.sigma)
+            wall_zs = rs * (1 + 1j)
+        krho2 = t["krho2"]
+        z_tm, z_te = z_transfer(freq, krho2, self.stack, ifa, ifb,
+                                wall_zs=wall_zs)
+        kx2, ky2 = t["kx2"], t["ky2"]
+        gxx = -(kx2 * z_tm + ky2 * z_te) / krho2
+        gyy = -(ky2 * z_tm + kx2 * z_te) / krho2
+        gxy = -(t["kx"][:, None] * t["ky"][None, :]) \
+            * (z_tm - z_te) / krho2
+        gxx[:, 0] = 0.0
+        gyy[0, :] = 0.0
+        gxy[0, :] = 0.0
+        gxy[:, 0] = 0.0
+        kc_xx = t["cmr"].T @ (t["pre_xx"] * gxx) @ t["cns"]
+        kc_yy = t["cmr"].T @ (t["pre_yy"] * gyy) @ t["cns"]
+        ks_xy = t["smu"].T @ (t["pre_xy"] * gxy) @ t["snv"]
+
+        def xx_gather(ka, kb, table, plus_col):
+            di = np.abs(ka.ix[:, None] - kb.ix[None, :])
+            si = ka.ix[:, None] + kb.ix[None, :]
+            dj = np.abs(ka.jx[:, None] - kb.jx[None, :])
+            sj = ka.jx[:, None] + kb.jx[None, :] + 1
+            v = 0.25 * (table[di, dj] - table[di, sj]
+                        + table[si, dj] - table[si, sj])
+            return v * ka.wx_half[:, None] * kb.wx_half[None, :]
+
+        def yy_gather(ka, kb, table):
+            di = np.abs(ka.iy[:, None] - kb.iy[None, :])
+            si = ka.iy[:, None] + kb.iy[None, :] + 1
+            dj = np.abs(ka.jy[:, None] - kb.jy[None, :])
+            sj = ka.jy[:, None] + kb.jy[None, :]
+            v = 0.25 * (table[di, dj] + table[di, sj]
+                        - table[si, dj] - table[si, sj])
+            return v * ka.wy_half[:, None] * kb.wy_half[None, :]
+
+        def xy_gather(ktest, ksrc, table):
+            # test x-rooftop (ib, jb) on ktest, source y-rooftop
+            # (ia, ja) on ksrc - identical index algebra to the
+            # single-level cross block
+            ib = ktest.ix[:, None]
+            ia = ksrc.iy[None, :]
+            jb = ktest.jx[:, None]
+            ja = ksrc.jy[None, :]
+
+            def shx(u):
+                neg = u < 0
+                sgn = np.where(neg, -1.0, 1.0)
+                return sgn, np.where(neg, 1 - u, u)
+
+            s1, u1 = shx(ia + ib + 1)
+            s2, u2 = shx(ia - ib + 1)
+            t1, v1 = shx(ja + jb + 1)
+            t2, v2 = shx(jb - ja + 1)
+            v = 0.25 * (s1 * t1 * table[u1, v1]
+                        + s1 * t2 * table[u1, v2]
+                        + s2 * t1 * table[u2, v1]
+                        + s2 * t2 * table[u2, v2])
+            return v * ktest.wx_half[:, None] * ksrc.wy_half[None, :]
+
+        z = np.empty((ra.n, rb.n), complex)
+        z[:ra.nux, :rb.nux] = xx_gather(ra, rb, kc_xx, True)
+        z[ra.nux:, rb.nux:] = yy_gather(ra, rb, kc_yy)
+        z[:ra.nux, rb.nux:] = xy_gather(ra, rb, ks_xy)
+        # y-test on A vs x-source on B: reciprocity = transpose of
+        # the x-test-on-B vs y-source-on-A block (same kernel: the
+        # transfer immittance is symmetric in the levels)
+        z[ra.nux:, :rb.nux] = xy_gather(rb, ra, ks_xy).T
+        return z
+
+    def assemble(self, freq):
+        z = np.zeros((self.n, self.n), complex)
+        t = self.rz[0]._tables()
+        for q, r in enumerate(self.rz):
+            o = self.off[q]
+            z[o:o + r.n, o:o + r.n] = r.assemble(freq)
+        for qa in range(len(self.rz)):
+            for qb in range(qa + 1, len(self.rz)):
+                blk = self._cross(freq, self.rz[qa], self.rz[qb],
+                                  self.ifaces[qa], self.ifaces[qb],
+                                  t)
+                oa, ob = self.off[qa], self.off[qb]
+                z[oa:oa + self.rz[qa].n, ob:ob + self.rz[qb].n] = blk
+                z[ob:ob + self.rz[qb].n, oa:oa + self.rz[qa].n] = \
+                    blk.T
+        return z
+
+    def wall_port_rhs(self, side='x0', level=0):
+        v = np.zeros(self.n)
+        vl, sel = self.rz[level].wall_port_rhs(side)
+        o = self.off[level]
+        v[o:o + self.rz[level].n] = vl
+        return v, sel + o
+
+    def port_current(self, i_sol, sel):
+        return np.sum(i_sol[sel]) * (self.b / self.ny)

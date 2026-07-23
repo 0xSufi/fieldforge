@@ -1,0 +1,279 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Vias + interior ports for the shielded multi-level solver (M3.3c).
+
+A via DOF = uniform vertical current tube over ONE cell footprint
+spanning ONE dielectric layer between two metal interfaces (thru-via
+= stacked DOFs; their mutual z-coupling across different layers is
+NEGLECTED in v1 - documented). Per box mode, vertical current
+excites the TM line only (Jz makes no Hz):
+
+    series source density  v_s(z) = -g j~z
+    longitudinal field     Ez(z)  = -g I_line(z) - j~z/(j w eps)
+    g = krho / (j w eps0 eps_r)
+
+(the SECOND Ez term is the direct source term from Ampere's law -
+z-curl of H gives j w eps Ez = -krho I - j~z; dropping it loses the
+cell's own reactance. j~z is the CURRENT DENSITY coefficient: the
+via DOF is total current I_v, density I_v/(dx dy).)
+
+(the sign of g enters Z_vh once; it is pinned by the grounded-stub
+inductance test). The TL section Green's function on the via's layer,
+with end loads from the interface ladder (impedances looking OUT):
+
+    G_I(z, z') = kz f_lo(z<) f_hi(z>) / (j Zc W)
+    f_lo = cos(kz z) + j (Z_lo/Zc) sin(kz z)
+    f_hi = cos(kz (d-z)) + j (Z_hi/Zc) sin(kz (d-z))
+    W = kz [ (1 + rl rh) sin(kz d) - j (rl + rh) cos(kz d) ]
+
+G_I is continuous at z = z' (only V jumps), so Gauss quadrature of
+the z-integrals converges spectrally; for our mode range
+|Im kz| d <= ~40 the direct trig evaluation cannot overflow float64
+(guarded). tl_section_bvp is the brute-force ground truth the
+closed forms are gated against BEFORE they touch the matrix.
+
+Coupling normalization is pinned to the validated horizontal dyad:
+the same V -> Et chain gives Ex = (kx/krho) V phi_x, which for a
+horizontal source reproduces Gxx~'s TM part exactly.
+
+Junction continuity is pulse-charge style: the via end charge lives
+in the junction cell with the strips' rooftop divergence; the shared
+potential enforces KCL at cell level (no attachment modes).
+
+Interior port: unit series voltage on a via DOF; Zin = 1/I_via.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from .shielded import EPS0, _iface_ladder, _vratio
+
+
+def tl_section_bvp(kz, zc, d, z_lo, z_hi, npts=3001):
+    """Dense FD reference: uniform section [0, d] terminated by
+    z_lo / z_hi (looking out), UNIT-density series voltage source
+    over the whole section. Returns (z, V, I)."""
+    z = np.linspace(0.0, d, npts)
+    h = z[1] - z[0]
+    n = npts
+    a = np.zeros((2 * n, 2 * n), complex)
+    b = np.zeros(2 * n, complex)
+    for i in range(n - 1):
+        a[i, i] = -1.0
+        a[i, i + 1] = 1.0
+        a[i, n + i] = 0.5 * 1j * kz * zc * h
+        a[i, n + i + 1] = 0.5 * 1j * kz * zc * h
+        b[i] = h
+        a[n + i, n + i] = -1.0
+        a[n + i, n + i + 1] = 1.0
+        a[n + i, i] = 0.5 * 1j * (kz / zc) * h
+        a[n + i, i + 1] = 0.5 * 1j * (kz / zc) * h
+    a[n - 1, 0] = 1.0
+    a[n - 1, n] = z_lo
+    a[2 * n - 1, n - 1] = 1.0
+    a[2 * n - 1, 2 * n - 1] = -z_hi
+    x = np.linalg.solve(a, b)
+    return z, x[:n], x[n:]
+
+
+def _flo(kz, rl, z):
+    return np.cos(kz * z) + 1j * rl * np.sin(kz * z)
+
+
+def _fhi(kz, rh, d, z):
+    return np.cos(kz * (d - z)) + 1j * rh * np.sin(kz * (d - z))
+
+
+def _wro(kz, rl, rh, d):
+    return kz * ((1 + rl * rh) * np.sin(kz * d)
+                 - 1j * (rl + rh) * np.cos(kz * d))
+
+
+def section_kernels(kz, zc, d, z_lo, z_hi, nq=16):
+    """Per-mode closed-form responses of one uniform section with a
+    UNIT-density series source over [0, d] (all array-valued over
+    the mode grid):
+      dbl   = int_0^d dz int_0^d dz' G_I(z, z')
+      i_lo  = I(0)  = int G_I(0, z') dz'
+      i_hi  = I(d)  = int G_I(d, z') dz'
+    Gauss-Legendre in z (G_I continuous; spectral convergence)."""
+    assert np.max(np.abs(np.imag(kz)) * d) < 200.0
+    rl = z_lo / zc
+    rh = z_hi / zc
+    pref = kz / (1j * zc * _wro(kz, rl, rh, d))
+    xg, wg = np.polynomial.legendre.leggauss(nq)
+    zq = 0.5 * d * (xg + 1.0)
+    wq = 0.5 * d * wg
+    flo_q = [_flo(kz, rl, z) for z in zq]
+    fhi_q = [_fhi(kz, rh, d, z) for z in zq]
+    # dbl = 2 int_0^d f_hi(z) F_lo(z) dz with the INNER integral
+    # analytic: F_lo(z) = sin(kz z)/kz - j rl (cos(kz z) - 1)/kz.
+    # The integrand is smooth (the z=z' derivative kink is resolved
+    # exactly), so Gauss converges spectrally.
+    dbl = 0.0
+    for q in range(nq):
+        f_lo_run = (np.sin(kz * zq[q]) / kz
+                    - 1j * rl * (np.cos(kz * zq[q]) - 1.0) / kz)
+        dbl = dbl + wq[q] * fhi_q[q] * f_lo_run
+    dbl = 2.0 * pref * dbl
+    i_flo = sum(wq[q] * flo_q[q] for q in range(nq))
+    i_fhi = sum(wq[q] * fhi_q[q] for q in range(nq))
+    i_lo = pref * _flo(kz, rl, 0.0) * i_fhi     # f_lo(0) = 1
+    i_hi = pref * _fhi(kz, rh, d, d) * i_flo    # f_hi(d) = 1
+    return {"dbl": dbl, "i_lo": i_lo, "i_hi": i_hi,
+            "i_flo": i_flo, "i_fhi": i_fhi, "pref": pref}
+
+
+def via_tm_tables(freq, krho2, stack, layer_idx, wall_zs=0.0):
+    """Ladder + section kernels for vias in layer `layer_idx`
+    (spanning interfaces layer_idx .. layer_idx+1). Also returns
+    the TL voltage responses at BOTH section ends per unit-density
+    source (v_lo = -z_lo*i_lo going out at the bottom, v_hi =
+    +z_hi*i_hi at the top) and the ladder for propagating those
+    voltages to other interfaces."""
+    lay, zdn, zup = _iface_ladder(freq, krho2, stack, wall_zs)
+    kz, zctm, _, d = lay[layer_idx]
+    z_lo = zdn[layer_idx][0] if layer_idx >= 1 else None
+    if layer_idx == 0:
+        raise ValueError("via in the bottom layer touches the floor "
+                         "wall; ground vias span layer 0..iface - "
+                         "use z_lo = wall (0.0)")
+    z_hi = zup[layer_idx + 1][0] if layer_idx + 1 <= len(lay) - 1 \
+        else None
+    k = section_kernels(kz, zctm, d, z_lo, z_hi)
+    k.update({"kz": kz, "zc": zctm, "d": d, "lay": lay,
+              "zdn": zdn, "zup": zup,
+              "v_lo": -z_lo * k["i_lo"], "v_hi": z_hi * k["i_hi"]})
+    return k
+
+
+def ground_via_tm_tables(freq, krho2, stack, wall_zs=0.0):
+    """Via spanning layer 0: bottom end ON the floor wall
+    (z_lo = wall_zs, a short for PEC)."""
+    lay, zdn, zup = _iface_ladder(freq, krho2, stack, wall_zs)
+    kz, zctm, _, d = lay[0]
+    z_lo = np.zeros_like(zctm) + wall_zs
+    z_hi = zup[1][0]
+    k = section_kernels(kz, zctm, d, z_lo, z_hi)
+    k.update({"kz": kz, "zc": zctm, "d": d, "lay": lay,
+              "zdn": zdn, "zup": zup,
+              "v_lo": -z_lo * k["i_lo"], "v_hi": z_hi * k["i_hi"]})
+    return k
+
+
+VIA_SIGN = 1.0      # Z_vh sign convention; pinned by the grounded-
+                    # stub test (inductive Im(Zin) > 0 at low f)
+
+
+def extend_with_vias(ml, freq, z, vias):
+    """Augment a MultiRooftopZ matrix with via DOFs. vias =
+    [(layer_idx, ic, jc, kind), ...], kind in ('span', 'ground'):
+    'span' = between interfaces layer_idx..layer_idx+1, 'ground' =
+    layer 0 floor via (layer_idx must be 0). Returns the augmented
+    (n+nv) x (n+nv) matrix. v1: via-via coupling within the SAME
+    layer only (cross-layer mutuals neglected, documented)."""
+    t = ml.rz[0]._tables()
+    a, b = ml.a, ml.b
+    nx, ny = ml.nx, ml.ny
+    dx, dy = a / nx, b / ny
+    kx, ky = t["kx"], t["ky"]
+    krho2 = t["krho2"]
+    krho = np.sqrt(krho2)
+    w = 2 * np.pi * freq
+    nv = len(vias)
+    n = ml.n
+    zz = np.zeros((n + nv, n + nv), complex)
+    zz[:n, :n] = z
+    # via transverse transforms (sin-sin family, m,n >= 1 content;
+    # m=0 or n=0 rows vanish through sin(0))
+    sx = dx * np.sinc(kx * dx / 2 / np.pi)
+    sy = dy * np.sinc(ky * dy / 2 / np.pi)
+    tabs = {}
+    for p, (li, ic, jc, kind) in enumerate(vias):
+        key = (li, kind)
+        if key not in tabs:
+            from .via import ground_via_tm_tables, via_tm_tables
+            tabs[key] = (ground_via_tm_tables(freq, krho2, ml.stack)
+                         if kind == 'ground' else
+                         via_tm_tables(freq, krho2, ml.stack, li))
+    for p, (li, ic, jc, kind) in enumerate(vias):
+        k = tabs[(li, kind)]
+        eps_r = ml.stack.layers[li][0]
+        g = krho / (1j * w * EPS0 * eps_r)
+        # transform of the UNIT-TOTAL-CURRENT tube: density
+        # 1/(dx dy) over the cell
+        tp = (sx[:, None] * sy[None, :]
+              * np.sin(kx * (ic + 0.5) * dx)[:, None]
+              * np.sin(ky * (jc + 0.5) * dy)[None, :]) / (dx * dy)
+        # --- via-via (same layer only): TL term + DIRECT term ---
+        eps = EPS0 * eps_r
+        for q, (lj, ic2, jc2, kind2) in enumerate(vias):
+            if q < p or (lj, kind2) != (li, kind):
+                continue
+            tq = (sx[:, None] * sy[None, :]
+                  * np.sin(kx * (ic2 + 0.5) * dx)[:, None]
+                  * np.sin(ky * (jc2 + 0.5) * dy)[None, :]) \
+                / (dx * dy)
+            val = np.sum((2 / a) * (2 / b) * tp * tq
+                         * (-g * g * k["dbl"]
+                            + k["d"] / (1j * w * eps)))
+            zz[n + p, n + q] = zz[n + q, n + p] = val
+        # --- via-horizontal, every level ---
+        for ql, r in enumerate(ml.rz):
+            if_l = ml.ifaces[ql]
+            vresp = _vresp_at(k, li, kind, if_l, ml.stack)
+            wmode = VIA_SIGN * (2 / a) * (2 / b) * g * vresp * tp
+            col = _via_h_column(r, wmode, krho, kx, ky, t)
+            o = ml.off[ql]
+            zz[o:o + r.n, n + p] = col
+            zz[n + p, o:o + r.n] = col
+    return zz
+
+
+def _vresp_at(k, li, kind, if_l, stack):
+    """TL voltage at interface if_l per unit-density via source.
+    Section ends: bottom interface = li (or floor for ground vias),
+    top interface = li + 1. Propagate outward with _vratio."""
+    bot = li if kind == 'span' else None       # ground via: floor
+    top = li + 1
+    if if_l == top:
+        v = k["v_hi"]
+    elif bot is not None and if_l == bot:
+        v = k["v_lo"]
+    elif if_l > top:
+        v = k["v_hi"]
+        for i in range(top, if_l):
+            kz, zctm, _, d = k["lay"][i]
+            v = v * _vratio(kz, zctm, d, k["zup"][i + 1][0])
+    elif bot is not None and if_l < bot:
+        v = k["v_lo"]
+        for i in range(bot - 1, if_l - 1, -1):
+            kz, zctm, _, d = k["lay"][i]
+            v = v * _vratio(kz, zctm, d, k["zdn"][i][0])
+    else:
+        v = np.zeros_like(k["v_hi"])
+    return v
+
+
+def _via_h_column(r, wmode, krho, kx, ky, t):
+    """<B_h, Ex/Ey from the via> for every DOF of one level:
+    Ex = (kx/krho) V phi_cos_sin; test transforms are the level's
+    rooftop transforms (Fx Fy / Gx Gy are inside t's prefactors -
+    rebuild the bare transforms here)."""
+    a, b = r.a, r.b
+    dx, dy = a / r.nx, b / r.ny
+    fx = dx * np.sinc(kx * dx / 2 / np.pi) ** 2
+    fy = dy * np.sinc(ky * dy / 2 / np.pi)
+    gx = dx * np.sinc(kx * dx / 2 / np.pi)
+    gy = dy * np.sinc(ky * dy / 2 / np.pi) ** 2
+    wx = -wmode * (kx[:, None] / krho) * fx[:, None] * fy[None, :]
+    wy = -wmode * (ky[None, :] / krho) * gx[:, None] * gy[None, :]
+    col = np.empty(r.n, complex)
+    cosx = np.cos(np.outer(kx, r.ix * dx))
+    siny = np.sin(np.outer(ky, (r.jx + 0.5) * dy))
+    col[:r.nux] = np.einsum('mn,md,nd->d', wx, cosx, siny,
+                            optimize=True) * r.wx_half
+    sinx = np.sin(np.outer(kx, (r.iy + 0.5) * dx))
+    cosy = np.cos(np.outer(ky, r.jy * dy))
+    col[r.nux:] = np.einsum('mn,md,nd->d', wy, sinx, cosy,
+                            optimize=True) * r.wy_half
+    return col

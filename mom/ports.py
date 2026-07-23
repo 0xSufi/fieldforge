@@ -19,19 +19,31 @@ from __future__ import annotations
 import numpy as np
 
 
-def two_port_y(rz, freq):
+def two_port_y(rz, freq, ports=None):
     """2x2 Y of a structure with wall gaps at both x-walls. Port
     convention: V = strip minus wall, I into the network. At the xa
     wall +x current EXITS the network and the mirror flips the gap
-    polarity, so port 2's row and column carry a minus sign."""
+    polarity, so port 2's row and column carry a minus sign.
+    ports: optional ((side, level), (side, level)) for multi-level
+    solvers (MultiRooftopZ); default single-level x0/xa."""
     z = rz.assemble(freq)
-    v1, s1 = rz.wall_port_rhs('x0')
-    v2, s2 = rz.wall_port_rhs('xa')
-    sol = np.linalg.solve(z, np.stack([v1, -v2], axis=1))
-    return np.array([[rz.port_current(sol[:, 0], s1),
-                      rz.port_current(sol[:, 1], s1)],
-                     [-rz.port_current(sol[:, 0], s2),
-                      -rz.port_current(sol[:, 1], s2)]])
+    if ports is None:
+        v1, s1 = rz.wall_port_rhs('x0')
+        v2, s2 = rz.wall_port_rhs('xa')
+        sgn = [1.0, -1.0]
+    else:
+        (sd1, lv1), (sd2, lv2) = ports
+        v1, s1 = rz.wall_port_rhs(sd1, lv1)
+        v2, s2 = rz.wall_port_rhs(sd2, lv2)
+        sgn = [1.0 if sd1 == 'x0' else -1.0,
+               1.0 if sd2 == 'x0' else -1.0]
+    sol = np.linalg.solve(z, np.stack([sgn[0] * v1, sgn[1] * v2],
+                                      axis=1))
+    return np.array(
+        [[sgn[0] * rz.port_current(sol[:, 0], s1),
+          sgn[0] * rz.port_current(sol[:, 1], s1)],
+         [sgn[1] * rz.port_current(sol[:, 0], s2),
+          sgn[1] * rz.port_current(sol[:, 1], s2)]])
 
 
 def s_from_y(y, z0=50.0):
