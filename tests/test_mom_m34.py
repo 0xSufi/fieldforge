@@ -135,6 +135,57 @@ def _eps_z0(geometry_fn, plane_cover, lvl, f0=2.0e9):
     return eps, z0
 
 
+# ---------------- M3.4b: outer routing / mirrored sandwich -------
+
+def _mirrored_geometry(a_mm=16.0, b_mm=8.4):
+    """Plane on TOP (In1.Cu), signal strip on the BOTTOM (B.Cu):
+    the outer-routing case that must be z-mirrored."""
+    st = Stackup(layers=(
+        StackupLayer("In1.Cu", LayerRole.COPPER, 0, kicad_layer=1),
+        StackupLayer("core1", LayerRole.DIELECTRIC_CORE, 1_000_000,
+                     epsilon_r=2.2),
+        StackupLayer("B.Cu", LayerRole.COPPER, 0, kicad_layer=34),
+    ))
+    return BoardGeometry(
+        source="synthetic://m34-flip", stackup=st,
+        outline=rect(0, 0, a_mm, b_mm),
+        copper=(
+            CopperLayerGeometry("In1.Cu",
+                                (rect(0, 0, a_mm, b_mm),),
+                                net="GND"),
+            CopperLayerGeometry("B.Cu",
+                                (rect(0, 3.6, a_mm, 4.8),),
+                                net="SIG"),
+        ), nets=("SIG", "GND"))
+
+
+def test_gate_flip_identity_and_hammerstad():
+    """Gate (2a+2b): the mirrored fixture maps flipped and is
+    BIT-IDENTICAL to its upright twin; its eps_eff sits within 2%
+    of Hammerstad (boxed-microstrip tolerance, M3.2 anchor)."""
+    mf = board_to_mom_ml(_mirrored_geometry(), dx_mm=0.3)
+    mu = board_to_mom_ml(_microstrip_geometry(), dx_mm=0.3)
+    assert mf.meta["flipped"] and not mu.meta["flipped"]
+    assert mf.meta["mode"] == "sandwich"
+    assert mf.meta["floor"] == "In1.Cu"
+    assert mf.meta["stack"] == mu.meta["stack"]
+    assert np.array_equal(mf.rz.rz[0].mask, mu.rz.rz[0].mask)
+    f = 2.0e9
+    sf = s_from_y(two_port_y(mf.rz, f, ports=(('x0', 0),
+                                              ('xa', 0))))
+    su = s_from_y(two_port_y(mu.rz, f, ports=(('x0', 0),
+                                              ('xa', 0))))
+    assert np.max(np.abs(sf - su)) == 0.0
+    # eps_eff of the flipped bridge vs Hammerstad (open microstrip;
+    # the box perturbs it slightly - 2% gate per M3.2)
+    from pyff.analytic import microstrip_eps_eff
+    def geo(a_mm):
+        return _mirrored_geometry(a_mm=a_mm)
+    eps_f, _ = _eps_z0(geo, 0.80, 0)
+    eps_ref = microstrip_eps_eff(1.2 / 1.0, 2.2)
+    assert abs(eps_f / eps_ref - 1) < 0.02, (eps_f, eps_ref)
+
+
 def test_gate_b_pour_metal_vs_idealized_floor():
     """Gate (b): the SAME dense pour modeled as a metal level
     (wall-attach grounded, air standoff below) vs idealized as the

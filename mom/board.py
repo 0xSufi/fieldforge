@@ -315,33 +315,80 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
                     return l.epsilon_r or 1.0
         return 1.0
 
+    flip = False
     if refs:
-        # ---- sandwich mode: reference floor (+ optional cover) ----
+        # ---- sandwich mode: reference floor (+ optional cover).
+        # Routed layers are partitioned into groups by the reference
+        # planes; a group's floor = the NEAREST ref below it, cover
+        # = the nearest ref above (else air). A group with a ref
+        # only ABOVE it (outer routing, e.g. B.Cu under the deepest
+        # plane) is modeled by MIRRORING z - metal behind the new
+        # floor is shielded away and excluded. Group choice: the one
+        # sitting on the globally deepest ref when it exists (the
+        # M3.3 model, bit-compatible), else the group with the
+        # largest signal area. ----
         mode = "sandwich"
         routed_z = sorted((z_of[n], n) for n in routed)
         if not routed_z:
             raise BridgeError("no routed layers")
         ref_z = sorted((z_of[n], n) for n in refs)
-        # floor = DEEPEST reference; routed layers below it are
-        # truncated at the plane (segment model, like signal-on-ref)
-        floor_z, floor = ref_z[-1]
-        covers = [(z, n) for z, n in ref_z if z < floor_z and
-                  any(z < zr < floor_z for zr, _ in routed_z)]
-        cover_z, cover = (min(covers) if covers else (None, None))
-        keep = [(z, n) for z, n in routed_z
-                if z < floor_z and (cover_z is None or z > cover_z)]
-        if not keep:
-            raise BridgeError("no routed level inside the reference "
-                              "sandwich")
+
+        def _area(names):
+            tot = 0.0
+            for n in names:
+                for cl in by_name[n]:
+                    if cl.net not in sig_nets:
+                        continue
+                    for p in cl.polygons:
+                        v = np.asarray(p.outline, float) / NM
+                        x, y = v[:, 0], v[:, 1]
+                        tot += 0.5 * abs(np.sum(
+                            x * np.roll(y, -1) - np.roll(x, -1) * y))
+            return tot
+        bounds = [-np.inf] + [z for z, _ in ref_z] + [np.inf]
+        groups = []
+        for lo, hi in zip(bounds[:-1], bounds[1:]):
+            g = [(z, n) for z, n in routed_z if lo < z < hi]
+            if not g:
+                continue
+            below = [(z, n) for z, n in ref_z if z > g[-1][0]]
+            above = [(z, n) for z, n in ref_z if z < g[0][0]]
+            fl = min(below) if below else None
+            cv = max(above) if above else None
+            groups.append({"g": g, "floor": fl, "cover": cv,
+                           "area": _area([n for _, n in g])})
+        deepest = ref_z[-1]
+        prio = [gr for gr in groups if gr["floor"] == deepest]
+        pick = (prio[0] if prio else
+                max(groups, key=lambda gr: gr["area"], default=None))
+        if pick is None or (pick["floor"] is None
+                            and pick["cover"] is None):
+            raise BridgeError("no routed level adjacent to a "
+                              "reference plane")
+        if pick["floor"] is None:
+            # outer routing: only a ref above the group - mirror z
+            flip = True
+            z_of = {n: -z for n, z in z_of.items()}
+            keep = sorted((-z, n) for z, n in pick["g"])
+            floor_z, floor = -pick["cover"][0], pick["cover"][1]
+            cover_z, cover = None, None
+        else:
+            keep = pick["g"]
+            floor_z, floor = pick["floor"]
+            cover_z, cover = (pick["cover"] if pick["cover"]
+                              else (None, None))
         lv_names = [n for z, n in sorted(keep, reverse=True)]
         zs_desc = [floor_z] + [z for z, n in
                                sorted(keep, reverse=True)]
+
+        def eps_q(zmid):
+            return eps_at(-zmid if flip else zmid)
         layers = []
         for za, zb in zip(zs_desc[:-1], zs_desc[1:]):
-            layers.append((eps_at((za + zb) / 2), (za - zb) * 1e-3))
+            layers.append((eps_q((za + zb) / 2), (za - zb) * 1e-3))
         h_total = (floor_z - zs_desc[-1])
         if cover is not None:
-            layers.append((eps_at((zs_desc[-1] + cover_z) / 2),
+            layers.append((eps_q((zs_desc[-1] + cover_z) / 2),
                            (zs_desc[-1] - cover_z) * 1e-3))
         else:
             layers.append((1.0, 8.0 * h_total * 1e-3))
@@ -525,7 +572,7 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
                        stack, km=km)
     meta = {"levels": lv_names, "floor": floor,
             "cover": cover or "air", "vias": span_vias,
-            "mode": mode,
+            "mode": mode, "flipped": flip,
             "truncated_signal_on_refs": truncated,
             "pours_in_mask": pours_in_mask,
             "pours_dropped": pours_dropped,
