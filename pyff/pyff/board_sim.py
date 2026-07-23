@@ -198,7 +198,10 @@ def clip_geometry(geometry: BoardGeometry, nets: list[str],
             clipped.append(replace(c, polygons=polys))
     vias = tuple(v for v in geometry.vias
                  if x0 <= v.x_nm <= x1 and y0 <= v.y_nm <= y1)
-    return replace(geometry, copper=tuple(clipped), vias=vias)
+    ports = tuple(p for p in geometry.ports
+                  if x0 <= p.x_nm <= x1 and y0 <= p.y_nm <= y1)
+    return replace(geometry, copper=tuple(clipped), vias=vias,
+                   ports=ports)
 
 
 def build_board_simspec(

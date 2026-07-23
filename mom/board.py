@@ -234,15 +234,25 @@ def board_to_mom(geometry, routed_layer=None, cells_per_w=8,
 
 
 def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
-                    plane_cover=0.80):
-    """Multi-level bridge (M3.3): several routed copper levels
-    between a reference floor and cover. Reference planes may be
-    GND POURS: a layer is a reference when its GND copper covers
-    >= plane_cover of the board box (rasterized test). Signal vias
-    between modeled levels become 'span' via DOFs; signal vias
-    leaving the modeled stack (through a reference plane) become
-    INTERIOR via-gap PORT sites; pad port sites (geometry.ports)
-    become ground-via interior ports. Returns MomBoardModel with
+                    plane_cover=0.80, pour_mode="mask"):
+    """Multi-level bridge (M3.3, pours v3 in M3.4): several routed
+    copper levels between a reference floor and cover. Reference
+    planes may be GND POURS: a layer is a reference when its GND
+    copper covers >= plane_cover of the dilated signal footprint.
+    Coplanar pours on modeled levels JOIN the mask as metal
+    (pour_mode="mask"; "drop" restores the M3.3 signal-only masks).
+    When NO layer qualifies as a reference (sparse-pour 2-layer
+    boards) the bridge falls back to POUR-AS-METAL mode: every
+    copper layer becomes a modeled level (signal + pour merged),
+    the box floor/cover are synthetic air standoffs, pours ground
+    through their wall attach (the clip cuts them at the box edge)
+    and their GND stitching vias (span DOFs), and pad ports become
+    SERIES-V SPAN vias between the signal cell and the facing pour
+    cell - a floor ground-via would be an unphysical stub through
+    the air standoff. Signal vias between modeled levels become
+    'span' via DOFs; signal vias leaving a reference sandwich become
+    INTERIOR via-gap PORT sites; pad port sites (geometry.ports,
+    net-filtered) become interior ports. Returns MomBoardModel with
     model.levels / model.vias / model.iports in meta."""
     from .rooftop import MultiRooftopZ
     NM = 1e6
@@ -273,6 +283,8 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
     fd[:-1, :] |= foot[1:, :]
     fd[:, 1:] |= foot[:, :-1]
     fd[:, :-1] |= foot[:, 1:]
+    sig_nets = {cl.net for cl in geometry.copper
+                if cl.net not in ("", "GND")}
     refs, routed, truncated = [], [], []
     for name, cls in by_name.items():
         gnd = [p for cl in cls if cl.net in ("", "GND")
@@ -292,35 +304,9 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
                 truncated.append(name)
         else:
             routed.append(name)
-    if not refs:
-        raise BridgeError("no reference layer (GND coverage >= "
-                          f"{plane_cover}) found")
     z_of = {n: st.copper_sheet_z_nm(n) / NM
             for n in list(by_name)}
-    # keep routed levels BETWEEN the top-most ref above none... pick
-    # floor = ref with LARGEST z below the routed set that has at
-    # least one routed layer above it; cover = nearest ref above,
-    # else synthetic air
-    routed_z = sorted((z_of[n], n) for n in routed)
-    if not routed_z:
-        raise BridgeError("no routed layers")
-    ref_z = sorted((z_of[n], n) for n in refs)
-    # floor = DEEPEST reference; routed layers below it are
-    # truncated at the plane (segment model, like signal-on-ref)
-    floor_z, floor = ref_z[-1]
-    covers = [(z, n) for z, n in ref_z
-              if any(z < zr for zr, _ in routed_z if zr < floor_z)
-              and z < floor_z]
-    covers = [(z, n) for z, n in ref_z if z < floor_z and
-              any(z < zr < floor_z for zr, _ in routed_z)]
-    cover_z, cover = (min(covers) if covers else (None, None))
-    # drop routed layers outside floor..cover
-    keep = [(z, n) for z, n in routed_z
-            if z < floor_z and (cover_z is None or z > cover_z)]
-    if not keep:
-        raise BridgeError("no routed level inside the reference "
-                          "sandwich")
-    # ---- stack: bottom-up from floor; interfaces at each level ----
+
     def eps_at(zmid):
         for l in st.layers:
             if l.role.value in ("core", "prepreg"):
@@ -328,39 +314,87 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
                 if zt / NM <= zmid <= zb / NM:
                     return l.epsilon_r or 1.0
         return 1.0
-    zs_desc = [floor_z] + [z for z, n in sorted(keep, reverse=True)]
-    layers = []
-    for za, zb in zip(zs_desc[:-1], zs_desc[1:]):
-        layers.append((eps_at((za + zb) / 2), (za - zb) * 1e-3))
-    h_total = (floor_z - zs_desc[-1])
-    if cover is not None:
-        layers.append((eps_at((zs_desc[-1] + cover_z) / 2),
-                       (zs_desc[-1] - cover_z) * 1e-3))
+
+    if refs:
+        # ---- sandwich mode: reference floor (+ optional cover) ----
+        mode = "sandwich"
+        routed_z = sorted((z_of[n], n) for n in routed)
+        if not routed_z:
+            raise BridgeError("no routed layers")
+        ref_z = sorted((z_of[n], n) for n in refs)
+        # floor = DEEPEST reference; routed layers below it are
+        # truncated at the plane (segment model, like signal-on-ref)
+        floor_z, floor = ref_z[-1]
+        covers = [(z, n) for z, n in ref_z if z < floor_z and
+                  any(z < zr < floor_z for zr, _ in routed_z)]
+        cover_z, cover = (min(covers) if covers else (None, None))
+        keep = [(z, n) for z, n in routed_z
+                if z < floor_z and (cover_z is None or z > cover_z)]
+        if not keep:
+            raise BridgeError("no routed level inside the reference "
+                              "sandwich")
+        lv_names = [n for z, n in sorted(keep, reverse=True)]
+        zs_desc = [floor_z] + [z for z, n in
+                               sorted(keep, reverse=True)]
+        layers = []
+        for za, zb in zip(zs_desc[:-1], zs_desc[1:]):
+            layers.append((eps_at((za + zb) / 2), (za - zb) * 1e-3))
+        h_total = (floor_z - zs_desc[-1])
+        if cover is not None:
+            layers.append((eps_at((zs_desc[-1] + cover_z) / 2),
+                           (zs_desc[-1] - cover_z) * 1e-3))
+        else:
+            layers.append((1.0, 8.0 * h_total * 1e-3))
     else:
-        layers.append((1.0, 8.0 * h_total * 1e-3))
+        # ---- pour-as-metal mode (M3.4): no layer qualifies as a
+        # reference. EVERY copper layer becomes a modeled level with
+        # signal + pour merged; the box floor/cover are synthetic air
+        # standoffs (8x the copper span, the cover_air convention).
+        # The pour is the return path: it grounds through its wall
+        # attach (the clip cut it at the box edge) and its GND
+        # stitching vias become span DOFs below. ----
+        mode = "pour_metal"
+        all_z = sorted((z_of[n], n) for n in by_name)
+        lv_names = [n for z, n in sorted(all_z, reverse=True)]
+        floor, cover = "air", "air"
+        span_mm = max(all_z[-1][0] - all_z[0][0], 0.2)
+        zs_desc = [z for z, n in sorted(all_z, reverse=True)]
+        layers = [(1.0, 8.0 * span_mm * 1e-3)]
+        for za, zb in zip(zs_desc[:-1], zs_desc[1:]):
+            layers.append((eps_at((za + zb) / 2), (za - zb) * 1e-3))
+        layers.append((1.0, 8.0 * span_mm * 1e-3))
     stack = Stack(tuple(layers), 1)
-    # ---- grid + masks per level ----
-    lv_names = [n for z, n in sorted(keep, reverse=True)]
+
+    # ---- grid + masks per level (signal + pour) ----
     sig_polys_all = [p for n in lv_names for cl in by_name[n]
                      if cl.net not in ("", "GND")
                      for p in cl.polygons]
     w_min = _est_min_width_mm(sig_polys_all)
     dx = dx_mm if dx_mm is not None else w_min / cells_per_w
+    merge_pours = (pour_mode == "mask") or mode == "pour_metal"
+
+    def _masks(nx, ny, xs, ys):
+        """(iface, mask) per level + signal-only rasters (ports)."""
+        lv, msig, pin, pdrop = [], [], [], []
+        for q, n in enumerate(lv_names):
+            sigp = [p for cl in by_name[n] if cl.net in sig_nets
+                    for p in cl.polygons]
+            gndp = [p for cl in by_name[n]
+                    if cl.net in ("", "GND") for p in cl.polygons]
+            if gndp:
+                (pin if merge_pours else pdrop).append(n)
+            polys = sigp + gndp if merge_pours else sigp
+            lv.append((q + 1, _point_in_polys(xs, ys, polys)))
+            msig.append(_point_in_polys(xs, ys, sigp) if gndp and
+                        merge_pours else lv[-1][1])
+        return lv, msig, pin, pdrop
+
     nx = max(2, int(round(a_mm / dx)))
     ny = max(2, int(round(b_mm / dx)))
     xs = x0 + (np.arange(nx) + 0.5) * (a_mm / nx)
     ys = y0 + (np.arange(ny) + 0.5) * (b_mm / ny)
-    levels = []
-    pours_dropped = []
-    for q, n in enumerate(lv_names):
-        # SIGNAL copper only: coplanar GND pours are dropped (and
-        # recorded) - they multiply DOFs by ~10x for a secondary
-        # eps_eff effect; pour-aware masks are future work
-        polys = [p for cl in by_name[n]
-                 if cl.net not in ("", "GND") for p in cl.polygons]
-        if any(cl.net in ("", "GND") for cl in by_name[n]):
-            pours_dropped.append(n)
-        levels.append((q + 1, _point_in_polys(xs, ys, polys)))
+    levels, msig, pours_in_mask, pours_dropped = _masks(nx, ny,
+                                                        xs, ys)
     ndof_est = sum(2 * int(m.sum()) for _, m in levels)
     if ndof_est > 9000:
         # auto-coarsen once (recorded); floors at 4 cells/w
@@ -375,15 +409,41 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
         ny = max(2, int(round(b_mm / dx2)))
         xs = x0 + (np.arange(nx) + 0.5) * (a_mm / nx)
         ys = y0 + (np.arange(ny) + 0.5) * (b_mm / ny)
-        levels = []
-        for q, n in enumerate(lv_names):
-            polys = [p for cl in by_name[n]
-                     if cl.net not in ("", "GND")
-                     for p in cl.polygons]
-            levels.append((q + 1, _point_in_polys(xs, ys, polys)))
+        levels, msig, pours_in_mask, pours_dropped = _masks(
+            nx, ny, xs, ys)
+        # the 4 cells/w floor may leave the model over the dense
+        # cap (pour-heavy masks) - recorded, not hidden; solving
+        # such a model is a solver-scale question, not a map error
+
+    # ---- floating pour islands (recorded, kept in the mask):
+    # pour polygon not reaching the clip edge and stitched by no
+    # via - physically floating copper ----
+    floating = 0
+    tolx = 1e-6 * a_mm + 1e-9
+    toly = 1e-6 * b_mm + 1e-9
+    vxy = [(v.x_nm / NM, v.y_nm / NM) for v in geometry.vias]
+    if merge_pours:
+        for n in lv_names:
+            for cl in by_name[n]:
+                if cl.net not in ("", "GND"):
+                    continue
+                for p in cl.polygons:
+                    bb = np.asarray(p.outline, float) / NM
+                    at_wall = (bb[:, 0].min() - x0 < tolx
+                               or x1 - bb[:, 0].max() < tolx
+                               or bb[:, 1].min() - y0 < toly
+                               or y1 - bb[:, 1].max() < toly)
+                    if at_wall:
+                        continue
+                    hit = any(_point_in_polys(
+                        np.array([vx]), np.array([vy]), [p])[0, 0]
+                        for vx, vy in vxy)
+                    if not hit:
+                        floating += 1
+
     # ---- vias ----
     lvl_of = {n: q + 1 for q, n in enumerate(lv_names)}
-    span_vias, iports = [], []
+    span_vias, iports, vias_skipped = [], [], 0
     for via in geometry.vias:
         ic = int((via.x_nm / NM - x0) / (a_mm / nx))
         jc = int((via.y_nm / NM - y0) / (b_mm / ny))
@@ -395,29 +455,69 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
             la, lb = sorted(lvl_of[n] for n in inside)
             for li in range(la, lb):
                 span_vias.append((li, ic, jc, 'span'))
-        elif inside:
+        elif inside and mode == "sandwich":
             # leaves the modeled stack: interior port site (ground
             # via with a series gap) at the lowest modeled level
             iports.append((0, ic, jc, 'ground'))
-        # via entirely among reference layers: ignore
+        elif inside:
+            vias_skipped += 1     # pour-metal: no plane to leave to
+    # ---- pad port sites (net-filtered; clip_geometry keeps only
+    # in-window sites since M3.4) ----
     for ps in geometry.ports:
+        if getattr(ps, "net", None) is not None and \
+                ps.net not in sig_nets:
+            continue
         ic = int((ps.x_nm / NM - x0) / (a_mm / nx))
         jc = int((ps.y_nm / NM - y0) / (b_mm / ny))
-        if 0 <= ic < nx and 0 <= jc < ny:
+        if not (0 <= ic < nx and 0 <= jc < ny):
+            continue
+        if mode == "sandwich":
             iports.append((0, ic, jc, 'ground'))
-    # sanitize: dedup; keep only sites UNDER routed metal on the
-    # lowest level (the ground via must land on the strip); if fewer
-    # than 2 remain, auto-place segment-end feeds at the extremal
-    # metal cells of the lowest routed level (extraction PortSpec
-    # coords are not clip-adjusted upstream - recorded caveat)
-    m0 = levels[0][1]
-    iports = [p for p in dict.fromkeys(iports) if m0[p[1], p[2]]]
+        else:
+            # pour-metal: series-V span via between the signal cell
+            # on the port's own level and the FACING metal cell on
+            # the adjacent level (the physical jack: tip = trace,
+            # sleeve = pour)
+            q = lvl_of.get(getattr(ps, "layer_name", None))
+            if q is None:
+                continue
+            q -= 1                              # 0-based level idx
+            for r in ([q - 1, q + 1] if q > 0 else [q + 1]):
+                if 0 <= r < len(levels) and \
+                        levels[r][1][ic, jc] and msig[q][ic, jc]:
+                    iports.append((min(q, r) + 1, ic, jc, 'span'))
+                    break
+    # sanitize: dedup; ground iports must land on SIGNAL metal of
+    # the lowest level (the via must feed the strip, not a pour
+    # cell); span iports were metal-checked at creation and must not
+    # coincide with a real span via (two identical DOFs -> singular)
+    taken = {(li, ic, jc) for li, ic, jc, _ in span_vias}
+    iports = [p for p in dict.fromkeys(iports)
+              if (msig[0][p[1], p[2]] if p[3] == 'ground'
+                  else p[:3] not in taken)]
     if len(iports) < 2:
-        cells = np.argwhere(m0)
+        # auto segment-end feeds at the extremal signal cells
+        qb = int(np.argmax([m.sum() for m in msig]))
+        cells = np.argwhere(msig[qb])
         lo = cells[np.argmin(cells[:, 0])]
         hi = cells[np.argmax(cells[:, 0])]
-        iports = [(0, int(lo[0]), int(lo[1]), 'ground'),
-                  (0, int(hi[0]), int(hi[1]), 'ground')]
+        if mode == "sandwich":
+            iports = [(0, int(lo[0]), int(lo[1]), 'ground'),
+                      (0, int(hi[0]), int(hi[1]), 'ground')]
+        else:
+            iports = []
+            for cell in (lo, hi):
+                ic, jc = int(cell[0]), int(cell[1])
+                for r in ([qb - 1, qb + 1] if qb > 0 else [qb + 1]):
+                    if 0 <= r < len(levels) and \
+                            levels[r][1][ic, jc]:
+                        iports.append((min(qb, r) + 1, ic, jc,
+                                       'span'))
+                        break
+            if len(iports) < 2:
+                raise BridgeError("pour-metal mode: no pad site "
+                                  "with facing pour metal - cannot "
+                                  "place differential ports")
         auto_ports = True
     else:
         auto_ports = False
@@ -425,9 +525,14 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
                        stack, km=km)
     meta = {"levels": lv_names, "floor": floor,
             "cover": cover or "air", "vias": span_vias,
+            "mode": mode,
             "truncated_signal_on_refs": truncated,
+            "pours_in_mask": pours_in_mask,
             "pours_dropped": pours_dropped,
+            "floating_pours": floating,
+            "vias_skipped": vias_skipped,
             "auto_end_ports": auto_ports,
+            "over_dense_cap": ml.n > 9000,
             "iports": iports, "nx": nx, "ny": ny,
             "dx_mm": round(a_mm / nx, 5),
             "stack": [(round(e, 3), round(t, 6))
