@@ -234,7 +234,8 @@ def board_to_mom(geometry, routed_layer=None, cells_per_w=8,
 
 
 def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
-                    plane_cover=0.80, pour_mode="mask"):
+                    plane_cover=0.80, pour_mode="mask",
+                    dense_cap=9000):
     """Multi-level bridge (M3.3, pours v3 in M3.4): several routed
     copper levels between a reference floor and cover. Reference
     planes may be GND POURS: a layer is a reference when its GND
@@ -443,9 +444,9 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
     levels, msig, pours_in_mask, pours_dropped = _masks(nx, ny,
                                                         xs, ys)
     ndof_est = sum(2 * int(m.sum()) for _, m in levels)
-    if ndof_est > 9000:
+    if dense_cap is not None and ndof_est > dense_cap:
         # auto-coarsen once (recorded); floors at 4 cells/w
-        scale = max(np.sqrt(ndof_est / 9000.0), 1.0)
+        scale = max(np.sqrt(ndof_est / dense_cap), 1.0)
         dx2 = min(dx * scale, w_min / 4.0)
         if dx2 <= dx * 1.01:
             raise BridgeError(f"~{ndof_est} DOFs at dx="

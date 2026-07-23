@@ -3,9 +3,10 @@
 
 A via DOF = uniform vertical current tube over ONE cell footprint
 spanning ONE dielectric layer between two metal interfaces (thru-via
-= stacked DOFs; their mutual z-coupling across different layers is
-NEGLECTED in v1 - documented). Per box mode, vertical current
-excites the TM line only (Jz makes no Hz):
+= stacked DOFs; M3.4 adds their cross-layer mutual z-coupling via
+the chained current integral cross_layer_x, validated against the
+stacked dense reference tl_stack_bvp). Per box mode, vertical
+current excites the TM line only (Jz makes no Hz):
 
     series source density  v_s(z) = -g j~z
     longitudinal field     Ez(z)  = -g I_line(z) - j~z/(j w eps)
@@ -75,6 +76,52 @@ def tl_section_bvp(kz, zc, d, z_lo, z_hi, npts=3001):
     return z, x[:n], x[n:]
 
 
+def tl_stack_bvp(sections, src_idx, z_lo, z_hi, npts_per=1200):
+    """Dense FD reference over a CASCADE of uniform sections
+    [(kz, zc, d), ...], UNIT-density series source over section
+    src_idx only, terminated z_lo / z_hi (looking out) at the outer
+    ends. V and I continuous at the joints. Returns (z, V, I,
+    bounds) with bounds = cumulative section edges. The stacked
+    ground truth for the M3.4 cross-layer via mutuals."""
+    zs, kzs, zcs, src = [], [], [], []
+    z0 = 0.0
+    bounds = [0.0]
+    for s, (kz, zc, d) in enumerate(sections):
+        pts = np.linspace(z0, z0 + d, npts_per + 1)
+        take = pts if s == 0 else pts[1:]
+        zs.append(take)
+        kzs.append(np.full(len(pts) - 1, kz, complex))
+        zcs.append(np.full(len(pts) - 1, zc, complex))
+        src.append(np.full(len(pts) - 1, 1.0 if s == src_idx
+                           else 0.0))
+        z0 += d
+        bounds.append(z0)
+    z = np.concatenate(zs)
+    kz_e = np.concatenate(kzs)      # per-interval parameters
+    zc_e = np.concatenate(zcs)
+    src_e = np.concatenate(src)
+    n = len(z)
+    a = np.zeros((2 * n, 2 * n), complex)
+    b = np.zeros(2 * n, complex)
+    for i in range(n - 1):
+        h = z[i + 1] - z[i]
+        a[i, i] = -1.0
+        a[i, i + 1] = 1.0
+        a[i, n + i] = 0.5 * 1j * kz_e[i] * zc_e[i] * h
+        a[i, n + i + 1] = 0.5 * 1j * kz_e[i] * zc_e[i] * h
+        b[i] = h * src_e[i]
+        a[n + i, n + i] = -1.0
+        a[n + i, n + i + 1] = 1.0
+        a[n + i, i] = 0.5 * 1j * (kz_e[i] / zc_e[i]) * h
+        a[n + i, i + 1] = 0.5 * 1j * (kz_e[i] / zc_e[i]) * h
+    a[n - 1, 0] = 1.0
+    a[n - 1, n] = z_lo
+    a[2 * n - 1, n - 1] = 1.0
+    a[2 * n - 1, 2 * n - 1] = -z_hi
+    x = np.linalg.solve(a, b)
+    return z, x[:n], x[n:], bounds
+
+
 def _flo(kz, rl, z):
     return np.cos(kz * z) + 1j * rl * np.sin(kz * z)
 
@@ -86,6 +133,26 @@ def _fhi(kz, rh, d, z):
 def _wro(kz, rl, rh, d):
     return kz * ((1 + rl * rh) * np.sin(kz * d)
                  - 1j * (rl + rh) * np.cos(kz * d))
+
+
+def _dbl_exact(kz, zc, rl, rh, d):
+    """Exact int_0^d int_0^d G_I dz dz' in the decaying-exponential
+    basis (numerically stable for arbitrary |Im kz| d):
+      G_I 2 zc [1 - rho_l rho_h E2] = E(|z-z'|) + rho_l E(z+z')
+        + rho_h E(2d-z-z') + rho_l rho_h E2 E(-(z-z'))
+    with E(x) = e^{-j kz x} (|E| <= 1 for Im kz <= 0),
+    E2 = E(2d), rho = (1 - r)/(1 + r)."""
+    with np.errstate(over="ignore", invalid="ignore"):
+        rol = (1.0 - rl) / (1.0 + rl)
+        roh = (1.0 - rh) / (1.0 + rh)
+        jk = 1j * kz
+        e1 = np.exp(-jk * d)
+        e2 = e1 * e1
+        t1 = 2.0 * (d - (1.0 - e1) / jk) / jk
+        tref = 2.0 / jk * ((1.0 - e1) / jk - (1.0 - e2) / (2 * jk))
+        t4 = 2.0 * rol * roh * ((e1 - e2) / jk - d * e2) / jk
+        return ((t1 + (rol + roh) * tref + t4)
+                / (2.0 * zc * (1.0 - rol * roh * e2)))
 
 
 def section_kernels(kz, zc, d, z_lo, z_hi, nq=16):
@@ -106,20 +173,29 @@ def section_kernels(kz, zc, d, z_lo, z_hi, nq=16):
     xg, wg = np.polynomial.legendre.leggauss(nq)
     zq = 0.5 * d * (xg + 1.0)
     wq = 0.5 * d * wg
-    flo_q = [_flo(kz, rl, z) for z in zq]
     fhi_q = [_fhi(kz, rh, d, z) for z in zq]
     # dbl = 2 int_0^d f_hi(z) F_lo(z) dz with the INNER integral
     # analytic: F_lo(z) = sin(kz z)/kz - j rl (cos(kz z) - 1)/kz.
-    # The integrand is smooth (the z=z' derivative kink is resolved
-    # exactly), so Gauss converges spectrally.
-    dbl = 0.0
+    # The integrand is smooth in z BUT carries an exp(|kz|(2z-d))
+    # boundary layer for evanescent modes - Gauss-16 is converged
+    # only up to |Im kz| d ~ 15 (the M3.4 split-layer identity
+    # caught 2e-4 errors at 31). Deep-evanescent modes use the
+    # EXACT closed form in the decaying-exponential basis instead
+    # (stable at any |kz| d; reflection coefficients
+    # rho = (1-r)/(1+r) are well-conditioned there because the
+    # outward ladder impedances approach the half-space zc ratios).
+    dbl_g = 0.0
     for q in range(nq):
         f_lo_run = (np.sin(kz * zq[q]) / kz
                     - 1j * rl * (np.cos(kz * zq[q]) - 1.0) / kz)
-        dbl = dbl + wq[q] * fhi_q[q] * f_lo_run
-    dbl = 2.0 * pref * dbl
-    i_flo = sum(wq[q] * flo_q[q] for q in range(nq))
-    i_fhi = sum(wq[q] * fhi_q[q] for q in range(nq))
+        dbl_g = dbl_g + wq[q] * fhi_q[q] * f_lo_run
+    dbl_g = 2.0 * pref * dbl_g
+    dbl = np.where(np.abs(np.imag(kz)) * d < 15.0, dbl_g,
+                   _dbl_exact(kz, zc, rl, rh, d))
+    # end-current weights: analytic (the Gauss form carries the
+    # same evanescent boundary layer as dbl - exact is free here)
+    i_flo = _int_flo(kz, rl, d)
+    i_fhi = _int_fhi(kz, rh, d)
     i_lo = pref * _flo(kz, rl, 0.0) * i_fhi     # f_lo(0) = 1
     i_hi = pref * _fhi(kz, rh, d, d) * i_flo    # f_hi(d) = 1
     return {"dbl": dbl, "i_lo": i_lo, "i_hi": i_hi,
@@ -140,8 +216,10 @@ def via_tm_tables(freq, krho2, stack, layer_idx, wall_zs=0.0):
         raise ValueError("via in the bottom layer touches the floor "
                          "wall; ground vias span layer 0..iface - "
                          "use z_lo = wall (0.0)")
+    # top layer: the termination above is the PEC cover wall (the
+    # mirror of the ground-via floor short)
     z_hi = zup[layer_idx + 1][0] if layer_idx + 1 <= len(lay) - 1 \
-        else None
+        else np.zeros_like(zctm) + wall_zs
     k = section_kernels(kz, zctm, d, z_lo, z_hi)
     k.update({"kz": kz, "zc": zctm, "d": d, "lay": lay,
               "zdn": zdn, "zup": zup,
@@ -163,6 +241,59 @@ def ground_via_tm_tables(freq, krho2, stack, wall_zs=0.0):
     return k
 
 
+def _int_flo(kz, rl, d):
+    """int_0^d f_lo dz (analytic)."""
+    return (np.sin(kz * d) / kz
+            - 1j * rl * (np.cos(kz * d) - 1.0) / kz)
+
+
+def _int_fhi(kz, rh, d):
+    """int_0^d f_hi dz (analytic)."""
+    return (np.sin(kz * d) / kz
+            + 1j * rh * (1.0 - np.cos(kz * d)) / kz)
+
+
+def cross_layer_x(k, li, kind, lj):
+    """X = int_{layer lj} I(z) dz per UNIT-density series source
+    over the via section (li, kind) - the cross-layer analogue of
+    `dbl` (M3.4). Current is CONTINUOUS across the shunt-free
+    interface cascade, so: end current of the source section
+    (i_hi / i_lo), times per-layer current transfer ratios
+    (1 / f_hi(0) upward, 1 / f_lo(d) downward - the source-free
+    shapes pinned to the outward terminations), times the analytic
+    integral of the shape in layer lj. No direct term off the
+    source layer. Validated against tl_stack_bvp."""
+    lay, zdn, zup = k["lay"], k["zdn"], k["zup"]
+    nlay = len(lay)
+    top = li + 1
+    bot = li if kind == 'span' else None
+
+    def _rh(i, zc):
+        # termination above layer i: interface ladder, or the PEC
+        # cover wall for the topmost layer
+        return (zup[i + 1][0] / zc) if i + 1 <= nlay - 1 else \
+            np.zeros_like(zc)
+    if lj >= top:
+        cur = k["i_hi"]
+        for i in range(top, lj):
+            kz, zc, _, d = lay[i]
+            cur = cur / _fhi(kz, _rh(i, zc), d, 0.0)
+        kz, zc, _, d = lay[lj]
+        rh = _rh(lj, zc)
+        return cur * _int_fhi(kz, rh, d) / _fhi(kz, rh, d, 0.0)
+    if bot is not None and lj < bot:
+        cur = k["i_lo"]
+        for i in range(bot - 1, lj, -1):
+            kz, zc, _, d = lay[i]
+            rl = (zdn[i][0] / zc) if i > 0 else \
+                np.zeros_like(zc)               # floor short
+            cur = cur / _flo(kz, rl, d)
+        kz, zc, _, d = lay[lj]
+        rl = (zdn[lj][0] / zc) if lj > 0 else np.zeros_like(zc)
+        return cur * _int_flo(kz, rl, d) / _flo(kz, rl, d)
+    raise ValueError("cross_layer_x called on the source layer")
+
+
 VIA_SIGN = 1.0      # Z_vh sign convention; pinned by the grounded-
                     # stub test (inductive Im(Zin) > 0 at low f)
 
@@ -172,8 +303,8 @@ def extend_with_vias(ml, freq, z, vias):
     [(layer_idx, ic, jc, kind), ...], kind in ('span', 'ground'):
     'span' = between interfaces layer_idx..layer_idx+1, 'ground' =
     layer 0 floor via (layer_idx must be 0). Returns the augmented
-    (n+nv) x (n+nv) matrix. v1: via-via coupling within the SAME
-    layer only (cross-layer mutuals neglected, documented)."""
+    (n+nv) x (n+nv) matrix. M3.4: via-via coupling includes CROSS
+    LAYER mutuals (chained current integral, cross_layer_x)."""
     t = ml.rz[0]._tables()
     a, b = ml.a, ml.b
     nx, ny = ml.nx, ml.ny
@@ -191,6 +322,7 @@ def extend_with_vias(ml, freq, z, vias):
     sx = dx * np.sinc(kx * dx / 2 / np.pi)
     sy = dy * np.sinc(ky * dy / 2 / np.pi)
     tabs = {}
+    xtabs = {}
     for p, (li, ic, jc, kind) in enumerate(vias):
         key = (li, kind)
         if key not in tabs:
@@ -207,18 +339,29 @@ def extend_with_vias(ml, freq, z, vias):
         tp = (sx[:, None] * sy[None, :]
               * np.sin(kx * (ic + 0.5) * dx)[:, None]
               * np.sin(ky * (jc + 0.5) * dy)[None, :]) / (dx * dy)
-        # --- via-via (same layer only): TL term + DIRECT term ---
+        # --- via-via: same layer = TL term + DIRECT term; cross
+        # layer (M3.4) = -g_i g_j X with X the chained current
+        # integral (no direct term off the source layer) ---
         eps = EPS0 * eps_r
         for q, (lj, ic2, jc2, kind2) in enumerate(vias):
-            if q < p or (lj, kind2) != (li, kind):
+            if q < p:
                 continue
             tq = (sx[:, None] * sy[None, :]
                   * np.sin(kx * (ic2 + 0.5) * dx)[:, None]
                   * np.sin(ky * (jc2 + 0.5) * dy)[None, :]) \
                 / (dx * dy)
-            val = np.sum((2 / a) * (2 / b) * tp * tq
-                         * (-g * g * k["dbl"]
-                            + k["d"] / (1j * w * eps)))
+            if (lj, kind2) == (li, kind):
+                val = np.sum((2 / a) * (2 / b) * tp * tq
+                             * (-g * g * k["dbl"]
+                                + k["d"] / (1j * w * eps)))
+            else:
+                ckey = (li, kind, lj)
+                if ckey not in xtabs:
+                    xtabs[ckey] = cross_layer_x(k, li, kind, lj)
+                g_j = krho / (1j * w * EPS0
+                              * ml.stack.layers[lj][0])
+                val = np.sum((2 / a) * (2 / b) * tp * tq
+                             * (-g * g_j * xtabs[ckey]))
             zz[n + p, n + q] = zz[n + q, n + p] = val
         # --- via-horizontal, every level ---
         for ql, r in enumerate(ml.rz):

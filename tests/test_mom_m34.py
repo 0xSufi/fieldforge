@@ -199,3 +199,105 @@ def test_gate_b_pour_metal_vs_idealized_floor():
     # sanity: the idealized twin sits where boxed microstrip should
     assert 1.5 < eps_i < 2.2
     assert 30.0 < z0_i < 120.0
+
+
+# ---------------- M3.4c: cross-layer via mutuals -----------------
+
+ST3 = Stack(((2.2, 0.4e-3), (4.3, 0.3e-3), (1.0, 0.5e-3)), 1)
+
+
+def _kr2():
+    return (2 * np.pi * np.array([80.0, 220.0, 600.0]) / 0.024) ** 2
+
+
+def test_gate_c_bvp_cross_layer_reference():
+    """Source algebra BEFORE the matrix (the M3.3 rule): the
+    chained cross-layer current integral X vs the stacked dense FD
+    reference tl_stack_bvp, per mode, layers above AND below."""
+    from mom.via import (cross_layer_x, tl_stack_bvp,
+                         via_tm_tables)
+    f = 3.0e9
+    kr2 = _kr2()
+    k = via_tm_tables(f, kr2, ST3, 1)
+    for lj in (0, 2):
+        x = cross_layer_x(k, 1, 'span', lj)
+        for q in range(len(kr2)):
+            sections = [(k["lay"][i][0][q], k["lay"][i][1][q],
+                         k["lay"][i][3]) for i in range(3)]
+            z, v, i, bounds = tl_stack_bvp(sections, 1, 0.0, 0.0)
+            sel = (z >= bounds[lj]) & (z <= bounds[lj + 1])
+            x_ref = np.trapz(i[sel], z[sel])
+            assert abs(x[q] / x_ref - 1) < 1e-6, (lj, q, x[q],
+                                                  x_ref)
+    # and the same-layer dbl against the stacked reference too:
+    # ladder terminations == explicit cascade
+    for q in range(len(kr2)):
+        sections = [(k["lay"][i][0][q], k["lay"][i][1][q],
+                     k["lay"][i][3]) for i in range(3)]
+        z, v, i, bounds = tl_stack_bvp(sections, 1, 0.0, 0.0)
+        sel = (z >= bounds[1]) & (z <= bounds[2])
+        dbl_ref = np.trapz(i[sel], z[sel])
+        assert abs(k["dbl"][q] / dbl_ref - 1) < 1e-6
+
+
+def test_gate_c2_split_layer_via_identity():
+    """Gate (3a): a via DOF split into two stacked sub-DOFs (same
+    eps, d/2 + d/2) with the cross mutual included must reproduce
+    the unsplit via kernel EXACTLY in series:
+    Zaa + Zbb + 2 Zab = Z_unsplit, per mode, <1e-12."""
+    from mom.via import EPS0, cross_layer_x, via_tm_tables
+    f = 3.0e9
+    kr2 = _kr2()
+    w = 2 * np.pi * f
+    st_u = Stack(((2.2, 0.4e-3), (4.3, 0.4e-3), (1.0, 0.5e-3)), 1)
+    st_s = Stack(((2.2, 0.4e-3), (4.3, 0.2e-3), (4.3, 0.2e-3),
+                  (1.0, 0.5e-3)), 1)
+    ku = via_tm_tables(f, kr2, st_u, 1)
+    g_u = np.sqrt(kr2) / (1j * w * EPS0 * 4.3)
+    z_u = -g_u * g_u * ku["dbl"] + ku["d"] / (1j * w * EPS0 * 4.3)
+    ka = via_tm_tables(f, kr2, st_s, 1)
+    kb = via_tm_tables(f, kr2, st_s, 2)
+    x_ab = cross_layer_x(ka, 1, 'span', 2)
+    x_ba = cross_layer_x(kb, 2, 'span', 1)
+    z_a = -g_u * g_u * ka["dbl"] + ka["d"] / (1j * w * EPS0 * 4.3)
+    z_b = -g_u * g_u * kb["dbl"] + kb["d"] / (1j * w * EPS0 * 4.3)
+    z_ab = -g_u * g_u * x_ab
+    z_s = z_a + z_b + 2 * z_ab
+    assert np.max(np.abs(z_s / z_u - 1)) < 1e-12
+    # gate (3b) reciprocity of the cross kernel itself
+    assert np.max(np.abs(x_ab / x_ba - 1)) < 1e-12
+
+
+def test_gate_c3_cross_reciprocity_mixed():
+    """Gate (3b): reciprocity across DIFFERENT eps layers and for
+    ground-via sources. G_I(z, z') is symmetric, so the chained
+    current integral itself is reciprocal: X(i->j) == X(j->i)
+    <1e-12 (the matrix kernel -g_i g_j X is then symmetric by
+    construction)."""
+    from mom.via import (cross_layer_x, ground_via_tm_tables,
+                         via_tm_tables)
+    f = 3.0e9
+    kr2 = _kr2()
+    k1 = via_tm_tables(f, kr2, ST3, 1)
+    x12 = cross_layer_x(k1, 1, 'span', 2)
+    k2 = via_tm_tables(f, kr2, ST3, 2)
+    x21 = cross_layer_x(k2, 2, 'span', 1)
+    assert np.max(np.abs(x12 / x21 - 1)) < 1e-12
+    kg = ground_via_tm_tables(f, kr2, ST3)
+    xg2 = cross_layer_x(kg, 0, 'ground', 2)
+    # ground-via source, far (two-interface) cross check vs the
+    # stacked dense reference. Only modes the BVP can RESOLVE: the
+    # reference carries (h kappa)^2/12 trapz error and a float64
+    # solve floor - at kappa (d0+d1) ~ 110 the true coupling
+    # (e^-110) sits far below that floor and the 'reference' is
+    # noise, while the analytic chain (all decaying factors, no
+    # cancellation) stays exact. Modes 0-1 (kappa d <= 40) at 1e-3:
+    # the reference's own h^2 floor is ~3e-4 at mode 1 (the 1e-6
+    # grade validation is the span-source near-layer gate above).
+    from mom.via import tl_stack_bvp
+    for q in (0, 1):
+        sections = [(kg["lay"][i][0][q], kg["lay"][i][1][q],
+                     kg["lay"][i][3]) for i in range(3)]
+        z, v, i, bounds = tl_stack_bvp(sections, 0, 0.0, 0.0)
+        sel = (z >= bounds[2]) & (z <= bounds[3])
+        assert abs(xg2[q] / np.trapz(i[sel], z[sel]) - 1) < 1e-3
