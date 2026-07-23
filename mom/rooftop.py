@@ -118,7 +118,12 @@ class RooftopZ:
                 g[a, bq] = g[bq, a] = dx * dy / 6.0
         return g
 
-    def assemble(self, freq):
+    def _tables(self):
+        """Frequency-INDEPENDENT tables, built once (item 3 sweeps):
+        mode grids, sinc spectral prefactors, cos/sin GEMM tables,
+        gather lattices with the sine-branch signs, and the Gram."""
+        if getattr(self, "_tb", None) is not None:
+            return self._tb
         a, b, nx, ny = self.a, self.b, self.nx, self.ny
         dx, dy = a / nx, b / ny
         mm = np.arange(0, self.km * nx + 1)
@@ -131,6 +136,62 @@ class RooftopZ:
         ky2 = (ky * ky)[None, :]
         krho2 = kx2 + ky2
         krho2[0, 0] = 1.0     # (0,0) never used: weights vanish
+        fx = dx * _sinc(kx * dx / 2) ** 2
+        fy = dy * _sinc(ky * dy / 2)
+        gx = dx * _sinc(kx * dx / 2)
+        gy = dy * _sinc(ky * dy / 2) ** 2
+        # spectral prefactors (minus sign: Z = -<B, E(B)>)
+        pre_xx = -(em[:, None] / a) * (2.0 / b) \
+            * (fx ** 2)[:, None] * (fy ** 2)[None, :]
+        pre_yy = -(2.0 / a) * (en[None, :] / b) \
+            * (gx ** 2)[:, None] * (gy ** 2)[None, :]
+        pre_xy = -(2.0 / a) * (en[None, :] / b) \
+            * (fx * gx)[:, None] * (fy * gy)[None, :]
+        # cosine kernel tables: Kc[r, s] = sum W cos(pi m r / nx)
+        #   cos(pi n s / ny), r on 0..2nx, s on 0..2ny; sine tables
+        #   on the half-integer lattice uh[t] = t - 1/2.
+        r = np.arange(0, 2 * nx + 1)
+        s = np.arange(0, 2 * ny + 1)
+        cmr = np.cos(np.pi * np.outer(mm, r) / nx)
+        cns = np.cos(np.pi * np.outer(nn, s) / ny)
+        uh = (np.arange(0, 2 * nx + 2) - 0.5)
+        vh = (np.arange(0, 2 * ny + 2) - 0.5)
+        smu = np.sin(np.pi * np.outer(mm, uh) / nx)
+        snv = np.sin(np.pi * np.outer(nn, vh) / ny)
+        # gather lattices
+        i32 = np.int32
+        xx = (np.abs(self.ix[:, None] - self.ix[None, :]).astype(i32),
+              (self.ix[:, None] + self.ix[None, :]).astype(i32),
+              np.abs(self.jx[:, None] - self.jx[None, :]).astype(i32),
+              (self.jx[:, None] + self.jx[None, :] + 1).astype(i32))
+        yy = (np.abs(self.iy[:, None] - self.iy[None, :]).astype(i32),
+              (self.iy[:, None] + self.iy[None, :] + 1).astype(i32),
+              np.abs(self.jy[:, None] - self.jy[None, :]).astype(i32),
+              (self.jy[:, None] + self.jy[None, :]).astype(i32))
+        ib = self.ix[:, None]
+        ia = self.iy[None, :]
+        jb = self.jx[:, None]
+        ja = self.jy[None, :]
+
+        def shx(u):
+            # sin at (u - 1/2) grid units; uh[t] = t - 1/2 covers
+            # t >= 0; u < 0 maps to index 1 - u with a sign flip.
+            neg = u < 0
+            sgn = np.where(neg, -1.0, 1.0)
+            return sgn, np.where(neg, 1 - u, u).astype(i32)
+
+        xy = (*shx(ia + ib + 1), *shx(ia - ib + 1),
+              *shx(ja + jb + 1), *shx(jb - ja + 1))
+        gram = self._gram() if self.sigma is not None else None
+        self._tb = dict(kx=kx, ky=ky, kx2=kx2, ky2=ky2, krho2=krho2,
+                        pre_xx=pre_xx, pre_yy=pre_yy, pre_xy=pre_xy,
+                        cmr=cmr, cns=cns, smu=smu, snv=snv,
+                        xx=xx, yy=yy, xy=xy, gram=gram)
+        return self._tb
+
+    def assemble(self, freq):
+        t = self._tables()
+        krho2 = t["krho2"]
         if self.sigma is None:
             zs = None
             z_tm, z_te = z_pars(freq, krho2, self.stack)
@@ -139,81 +200,34 @@ class RooftopZ:
             zs = rs * (1 + 1j)
             z_tm, z_te = z_pars(freq, krho2, self.stack,
                                 wall_zs=zs)
+        kx2, ky2 = t["kx2"], t["ky2"]
         gxx = -(kx2 * z_tm + ky2 * z_te) / krho2
         gyy = -(ky2 * z_tm + kx2 * z_te) / krho2
-        gxy = -(kx[:, None] * ky[None, :]) * (z_tm - z_te) / krho2
+        gxy = -(t["kx"][:, None] * t["ky"][None, :]) \
+            * (z_tm - z_te) / krho2
         gxx[:, 0] = 0.0       # Jx has no n=0 modes
         gyy[0, :] = 0.0       # Jy has no m=0 modes
         gxy[0, :] = 0.0
         gxy[:, 0] = 0.0
-        fx = dx * _sinc(kx * dx / 2) ** 2
-        fy = dy * _sinc(ky * dy / 2)
-        gx = dx * _sinc(kx * dx / 2)
-        gy = dy * _sinc(ky * dy / 2) ** 2
-        # block weights (minus sign: Z = -<B, E(B)>)
-        wxx = -(em[:, None] / a) * (2.0 / b) * gxx \
-            * (fx ** 2)[:, None] * (fy ** 2)[None, :]
-        wyy = -(2.0 / a) * (en[None, :] / b) * gyy \
-            * (gx ** 2)[:, None] * (gy ** 2)[None, :]
-        wxy = -(2.0 / a) * (en[None, :] / b) * gxy \
-            * (fx * gx)[:, None] * (fy * gy)[None, :]
-        # cosine kernel tables: Kc[r, s] = sum W cos(pi m r / nx)
-        #                                        cos(pi n s / ny)
-        # r on 0..2nx (integer), s on 0..2ny; sine kernel on the
-        # half-integer lattice u = t + 1/2, t in -? -> use odd index.
-        r = np.arange(0, 2 * nx + 1)
-        s = np.arange(0, 2 * ny + 1)
-        cmr = np.cos(np.pi * np.outer(mm, r) / nx)
-        cns = np.cos(np.pi * np.outer(nn, s) / ny)
-        kc_xx = cmr.T @ wxx @ cns
-        kc_yy = cmr.T @ wyy @ cns
-        # sine tables on half-integer args for the cross block
-        uh = (np.arange(0, 2 * nx + 2) - 0.5)
-        vh = (np.arange(0, 2 * ny + 2) - 0.5)
-        smu = np.sin(np.pi * np.outer(mm, uh) / nx)
-        snv = np.sin(np.pi * np.outer(nn, vh) / ny)
-        ks_xy = smu.T @ wxy @ snv
+        # pre_* carry the Z = -<B, E(B)> minus sign
+        wxx = t["pre_xx"] * gxx
+        wyy = t["pre_yy"] * gyy
+        wxy = t["pre_xy"] * gxy
+        kc_xx = t["cmr"].T @ wxx @ t["cns"]
+        kc_yy = t["cmr"].T @ wyy @ t["cns"]
+        ks_xy = t["smu"].T @ wxy @ t["snv"]
         z = np.empty((self.n, self.n), complex)
-        # xx block
-        di = np.abs(self.ix[:, None] - self.ix[None, :])
-        si = self.ix[:, None] + self.ix[None, :]
-        dj = np.abs(self.jx[:, None] - self.jx[None, :])
-        sj = self.jx[:, None] + self.jx[None, :] + 1
+        di, si, dj, sj = t["xx"]
         z_xx = 0.25 * (kc_xx[di, dj] - kc_xx[di, sj]
                        + kc_xx[si, dj] - kc_xx[si, sj])
         z_xx *= self.wx_half[:, None] * self.wx_half[None, :]
         z[:self.nux, :self.nux] = z_xx
-        # yy block
-        di = np.abs(self.iy[:, None] - self.iy[None, :])
-        si = self.iy[:, None] + self.iy[None, :] + 1
-        dj = np.abs(self.jy[:, None] - self.jy[None, :])
-        sj = self.jy[:, None] + self.jy[None, :]
+        di, si, dj, sj = t["yy"]
         z_yy = 0.25 * (kc_yy[di, dj] + kc_yy[di, sj]
                        - kc_yy[si, dj] - kc_yy[si, sj])
         z_yy *= self.wy_half[:, None] * self.wy_half[None, :]
         z[self.nux:, self.nux:] = z_yy
-        # xy block: test x-rooftop (ib, jb), source y-rooftop (ia, ja)
-        # x: cos(pi m ib/nx) sin(pi m (ia+1/2)/nx)
-        #  = 1/2[ sin(pi m (ia+ib+1/2)/nx) + sin(pi m (ia-ib+1/2)/nx)]
-        # y: sin(pi n (jb+1/2)/ny) cos(pi n ja/ny)
-        #  = 1/2[ sin(pi n (jb+ja+1/2)/ny) + sin(pi n (jb-ja+1/2)/ny)]
-        ib = self.ix[:, None]
-        ia = self.iy[None, :]
-        jb = self.jx[:, None]
-        ja = self.jy[None, :]
-
-        def shx(u):
-            # need sin at (u - 1/2) grid units; table uh[t] = t - 1/2
-            # covers t >= 0. For u < 0, (u - 1/2) = -((1 - u) - 1/2):
-            # odd symmetry maps to index 1 - u with a sign flip.
-            neg = u < 0
-            sgn = np.where(neg, -1.0, 1.0)
-            return sgn, np.where(neg, 1 - u, u)
-
-        s1, u1 = shx(ia + ib + 1)      # (ia+ib+1/2) -> t = ia+ib+1
-        s2, u2 = shx(ia - ib + 1)      # (ia-ib+1/2) -> t = ia-ib+1
-        t1, v1 = shx(ja + jb + 1)
-        t2, v2 = shx(jb - ja + 1)
+        s1, u1, s2, u2, t1, v1, t2, v2 = t["xy"]
         z_xy = 0.25 * (
             s1 * t1 * ks_xy[u1, v1] + s1 * t2 * ks_xy[u1, v2]
             + s2 * t1 * ks_xy[u2, v1] + s2 * t2 * ks_xy[u2, v2])
@@ -221,7 +235,7 @@ class RooftopZ:
         z[:self.nux, self.nux:] = z_xy
         z[self.nux:, :self.nux] = z_xy.T
         if zs is not None:
-            z += (zs / 2.0) * self._gram()
+            z += (zs / 2.0) * t["gram"]
         return z
 
     def wall_port_rhs(self, side='x0'):
