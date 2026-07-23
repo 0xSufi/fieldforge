@@ -150,3 +150,81 @@ def test_bridge_errors():
                        copper=cop, nets=g.nets)
     with pytest.raises(BridgeError, match="y edge"):
         board_to_mom(g4, dx_mm=0.3)
+
+
+# ------------------------------------------------- item 2: loss --
+
+from mom.ports import gamma_from_l2l  # noqa: E402
+
+ETA0 = 376.730313668
+
+
+def _thru(a_mm, nx, wc, dy_mm, margin, stack, sigma=None):
+    ny = wc + 2 * margin
+    mask = np.zeros((nx, ny), bool)
+    mask[:, margin:margin + wc] = True
+    return RooftopZ(a_mm * 1e-3, ny * dy_mm * 1e-3, nx, ny, mask,
+                    stack, km=8, sigma=sigma)
+
+
+def _alpha_l2l(stack, sigma, f, wc=12, w_mm=1.2):
+    dy = w_mm / wc
+    margin = int(round(4.0 / dy))
+    rz1 = _thru(18.0, 48, wc, dy, margin, stack, sigma)
+    rz2 = _thru(36.0, 96, wc, dy, margin, stack, sigma)
+    g = gamma_from_l2l(s_from_y(two_port_y(rz1, f)),
+                       s_from_y(two_port_y(rz2, f)), 18e-3)
+    return g.real                            # Np/m
+
+
+def test_gate_loss_pec_regression():
+    """Gate (2a): sigma=None bit-identical; sigma=1e13 within 1e-3
+    of the PEC S-params."""
+    er, c = 2.2, 2e-3
+    st = Stack(((er, c / 2), (er, c / 2)), 1)
+    dy = 1.2 / 12
+    margin = int(round(4.0 / dy))
+    rz_pec = _thru(18.0, 48, 12, dy, margin, st, None)
+    rz_hi = _thru(18.0, 48, 12, dy, margin, st, 1e13)
+    f = 2.5e9
+    s_pec = s_from_y(two_port_y(rz_pec, f))
+    s_hi = s_from_y(two_port_y(rz_hi, f))
+    assert np.max(np.abs(s_pec - s_hi)) < 1e-3
+    # and sigma=None is EXACTLY the old path
+    z1 = rz_pec.assemble(f)
+    rz_pec2 = _thru(18.0, 48, 12, dy, margin, st)
+    assert np.array_equal(z1, rz_pec2.assemble(f))
+
+
+def test_gate_loss_stripline_alpha():
+    """Gate (2c): WIDE-strip stripline alpha_c vs the exact
+    parallel-plate closed form alpha = 2 Rs sqrt(er) / (eta0 b)
+    (strip two faces at J/2 each + both planes; fringing at w/b = 4
+    is inside the [0.80, 1.20] window). The w-2d/b+2d incremental
+    form is NOT used: with a zero-thickness Z0 formula it has no
+    strip-face term and undercounts by ~2x."""
+    er, b_gs = 2.2, 0.3e-3
+    st = Stack(((er, b_gs / 2), (er, b_gs / 2)), 1)
+    sigma = 5.8e7
+    for f in (2.0e9, 4.0e9):
+        a_sim = _alpha_l2l(st, sigma, f, wc=12, w_mm=1.2)
+        rs = np.sqrt(np.pi * f * 4e-7 * np.pi / sigma)
+        a_ref = 2.0 * rs * np.sqrt(er) / (ETA0 * b_gs)
+        ratio = a_sim / a_ref
+        assert 0.80 <= ratio <= 1.20, (f, a_sim, a_ref, ratio)
+
+
+def test_gate_loss_microstrip_alpha():
+    """Gate (2b): canonical microstrip cross-section (w 1.2 mm,
+    h 0.6 mm, er 4.3, sigma 5.8e7) alpha_c vs wheeler_alpha_c,
+    ratio in [0.80, 1.20] at 2 freqs (f capped so beta*dL < pi,
+    the L/2L branch validity limit - 6 GHz flips the branch and
+    reads a negative alpha)."""
+    from pyff.msl_sibc import wheeler_alpha_c
+    st = Stack(((4.3, 0.6e-3), (1.0, 4.8e-3)), 1)
+    sigma = 5.8e7
+    for f in (2.0e9, 3.5e9):
+        a_sim = _alpha_l2l(st, sigma, f, wc=12, w_mm=1.2)
+        a_ref = float(wheeler_alpha_c(np.array([f]))[0]) * 1000.0
+        ratio = a_sim / a_ref                   # both Np/m
+        assert 0.80 <= ratio <= 1.20, (f, a_sim, a_ref, ratio)

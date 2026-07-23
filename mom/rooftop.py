@@ -66,13 +66,23 @@ def dofs_from_mask(mask):
 
 
 class RooftopZ:
-    """Dense Galerkin Z over the DOFs of a metal mask."""
+    """Dense Galerkin Z over the DOFs of a metal mask.
 
-    def __init__(self, a, b, nx, ny, mask, stack, km=8):
+    sigma (S/m) turns on conductor loss: the strip sheet gets the
+    impedance-boundary Gram term (Zs/2) <B_m, B_n> - the /2 is the
+    EQUAL TWO-FACE current split of a thin strip (total-current sheet
+    sees the two face impedances in parallel; the FDTD v1 lesson:
+    Zs(Jb+Jt)^2 overcounts, Zs(Jb^2+Jt^2) with Jb=Jt=J/2 is Zs/2 J^2)
+    - and the floor/cover planes terminate their TL cascades with the
+    full Leontovich Zs = Rs(1+j) instead of a PEC short. sigma=None
+    leaves every code path bit-identical to the PEC solver."""
+
+    def __init__(self, a, b, nx, ny, mask, stack, km=8, sigma=None):
         self.a, self.b, self.nx, self.ny = a, b, nx, ny
         self.stack = stack
         self.mask = mask
         self.km = km
+        self.sigma = sigma
         (self.ix, self.jx, self.iy, self.jy) = dofs_from_mask(mask)
         self.nux = len(self.ix)
         self.nuy = len(self.iy)
@@ -82,6 +92,31 @@ class RooftopZ:
                                 0.5, 1.0)
         self.wy_half = np.where((self.jy == 0) | (self.jy == ny),
                                 0.5, 1.0)
+
+    def _gram(self):
+        """<B_m, B_n>: block-diagonal per polarization (x.y = 0),
+        banded: self (2/3)dxdy (x wall halves), adjacent-in-line
+        neighbor (1/6)dxdy (same value for half rooftops - the
+        overlap integral is unchanged)."""
+        dx, dy = self.a / self.nx, self.b / self.ny
+        g = np.zeros((self.n, self.n))
+        d = np.r_[(2.0 / 3.0) * self.wx_half,
+                  (2.0 / 3.0) * self.wy_half] * dx * dy
+        np.fill_diagonal(g, d)
+        by_x = {(i, j): q for q, (i, j) in
+                enumerate(zip(self.ix, self.jx))}
+        for q, (i, j) in enumerate(zip(self.ix, self.jx)):
+            r = by_x.get((i + 1, j))
+            if r is not None:
+                g[q, r] = g[r, q] = dx * dy / 6.0
+        by_y = {(i, j): q for q, (i, j) in
+                enumerate(zip(self.iy, self.jy))}
+        for q, (i, j) in enumerate(zip(self.iy, self.jy)):
+            r = by_y.get((i, j + 1))
+            if r is not None:
+                a, bq = self.nux + q, self.nux + r
+                g[a, bq] = g[bq, a] = dx * dy / 6.0
+        return g
 
     def assemble(self, freq):
         a, b, nx, ny = self.a, self.b, self.nx, self.ny
@@ -96,7 +131,14 @@ class RooftopZ:
         ky2 = (ky * ky)[None, :]
         krho2 = kx2 + ky2
         krho2[0, 0] = 1.0     # (0,0) never used: weights vanish
-        z_tm, z_te = z_pars(freq, krho2, self.stack)
+        if self.sigma is None:
+            zs = None
+            z_tm, z_te = z_pars(freq, krho2, self.stack)
+        else:
+            rs = np.sqrt(np.pi * freq * 4e-7 * np.pi / self.sigma)
+            zs = rs * (1 + 1j)
+            z_tm, z_te = z_pars(freq, krho2, self.stack,
+                                wall_zs=zs)
         gxx = -(kx2 * z_tm + ky2 * z_te) / krho2
         gyy = -(ky2 * z_tm + kx2 * z_te) / krho2
         gxy = -(kx[:, None] * ky[None, :]) * (z_tm - z_te) / krho2
@@ -178,6 +220,8 @@ class RooftopZ:
         z_xy *= self.wx_half[:, None] * self.wy_half[None, :]
         z[:self.nux, self.nux:] = z_xy
         z[self.nux:, :self.nux] = z_xy.T
+        if zs is not None:
+            z += (zs / 2.0) * self._gram()
         return z
 
     def wall_port_rhs(self, side='x0'):

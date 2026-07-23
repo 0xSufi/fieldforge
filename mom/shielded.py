@@ -81,26 +81,28 @@ def _cascade(z_load_over_zc, zc, kz, d):
     return (zl + 1j * t) / (1.0 + 1j * zl * t)
 
 
-def z_pars(freq, krho2, stack):
+def z_pars(freq, krho2, stack, wall_zs=0.0):
     """(Z_TM, Z_TE) seen by the current sheet at stack.iface: the
-    shorted TL cascades looking down and up, in parallel. Vectorized
-    over krho2 (any shape)."""
+    TL cascades looking down and up, in parallel. Vectorized over
+    krho2 (any shape). wall_zs terminates the floor/cover with a
+    Leontovich surface impedance Rs(1+j) instead of the PEC short
+    (0.0) - conductor loss of the reference planes."""
     w = 2 * np.pi * freq
     krho2 = np.asarray(krho2, float)
     ztm, zte = [], []
     for half in (stack.layers[:stack.iface][::-1],
                  stack.layers[stack.iface:]):
-        # walk away from the interface toward the PEC short
+        # walk away from the interface toward the wall termination
         zn_tm = zn_te = None
-        # build from the short back: iterate from far end
+        # build from the wall back: iterate from far end
         for eps_r, d in half[::-1]:
             k2 = w * w * MU0 * EPS0 * eps_r
             kz = kz_of(k2, krho2)
             zc_tm = kz / (w * EPS0 * eps_r)
             zc_te = w * MU0 / kz
             if zn_tm is None:
-                zn_tm = _cascade(0.0, zc_tm, kz, d)
-                zn_te = _cascade(0.0, zc_te, kz, d)
+                zn_tm = _cascade(wall_zs / zc_tm, zc_tm, kz, d)
+                zn_te = _cascade(wall_zs / zc_te, zc_te, kz, d)
                 prev_tm, prev_te = zc_tm, zc_te
             else:
                 zn_tm = _cascade(zn_tm * prev_tm / zc_tm, zc_tm, kz, d)
