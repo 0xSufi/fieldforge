@@ -600,11 +600,14 @@ def solve_iports(model, freq):
     ml = model.rz
     vias = model.meta["vias"] + model.meta["iports"]
     np_ = len(model.meta["iports"])
+    from .rooftop import _free_pool
     xp = get_cupy() if want_gpu() else np
     nt = ml.n + len(vias)
     zz = xp.zeros((nt, nt), complex)
     ml.assemble(freq, xp=xp, out=zz[:ml.n, :ml.n])
+    _free_pool(xp)
     extend_with_vias(ml, freq, None, vias, xp=xp, out=zz)
+    _free_pool(xp)
     n0 = ml.n + len(model.meta["vias"])
     rhs = xp.zeros((zz.shape[0], np_))
     for q in range(np_):

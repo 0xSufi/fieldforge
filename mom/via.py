@@ -306,11 +306,147 @@ VIA_SIGN = 1.0      # Z_vh sign convention; pinned by the grounded-
                     # stub test (inductive Im(Zin) > 0 at low f)
 
 
+def _via_blocks_chunked(ml, freq, vias, xp, t):
+    """via_blocks with the mode grid processed in m-axis chunks
+    (M3.6): the full-grid via tables alone (~10 arrays through the
+    interface ladder) exceed 24 GB VRAM on board-spanning nets.
+    Accumulates the via-h GEMM partials (P += cmr[sl].T @ wx[sl])
+    and the via-via reductions per chunk; live memory is
+    O(chunk x N) + O(nv x levels x lattice x N) accumulators
+    (nv is small on the chunked nets - they are drop-mode)."""
+    a, b = ml.a, ml.b
+    nx, ny = ml.nx, ml.ny
+    dx, dy = a / nx, b / ny
+    kx, ky = t["kx"], t["ky"]
+    m_n = kx.shape[0]
+    n_n = ky.shape[0]
+    w = 2 * np.pi * freq
+    nv = len(vias)
+    n = ml.n
+    nlev = len(ml.rz)
+    sy = dy * xp.sinc(ky * dy / 2 / np.pi)
+    fy = dy * xp.sinc(ky * dy / 2 / np.pi)
+    gy = dy * xp.sinc(ky * dy / 2 / np.pi) ** 2
+    dvv = xp.zeros((nv, nv), complex)
+    # fold accumulators (see rooftop._kc_tables): mode-index
+    # periodicity folds the m/n sums onto one 2nx x 2ny period in
+    # exact c128; the lattice GEMMs after the loop are tiny.
+    # krho2 slices come from the separable kx2/ky2 factors (no
+    # full-grid arrays on the device).
+    two_nx = t["cmr2"].shape[0]
+    two_ny = t["cns2"].shape[0]
+    px = [[xp.zeros((two_nx, two_ny), complex)
+           for _ in range(nlev)] for _ in range(nv)]
+    py = [[xp.zeros((two_nx, two_ny), complex)
+           for _ in range(nlev)] for _ in range(nv)]
+
+    def nfold(wv, alt):
+        out = xp.zeros((wv.shape[0], two_ny), complex)
+        for k0 in range(0, wv.shape[1], two_ny):
+            blk = wv[:, k0:k0 + two_ny]
+            if alt and (k0 // two_ny) % 2:
+                out[:, :blk.shape[1]] -= blk
+            else:
+                out[:, :blk.shape[1]] += blk
+        return out
+
+    kinds = sorted({(li, kind) for li, ic, jc, kind in vias})
+    from .via import ground_via_tm_tables, via_tm_tables
+    # sub-chunk within fold blocks (sign depends only on kb; the
+    # via tables' quadrature temps alone are ~16 chunk arrays)
+    sub = max(1, (24 << 20) // (16 * n_n))
+    subs = [(kb, m0, rem)
+            for kb, b0 in enumerate(range(0, m_n, two_nx))
+            for m0, rem in
+            ((mm, mm - b0)
+             for mm in range(b0, min(b0 + two_nx, m_n), sub))]
+    for kb, m0, rem in subs:
+        b0 = m0 - rem
+        sl = slice(m0, min(m0 + sub, min(b0 + two_nx, m_n)))
+        kxs = kx[sl]
+        kr2 = t["kx2"][sl] + t["ky2"]
+        if m0 == 0:
+            kr2[0, 0] = 1.0   # (0,0) never used: sin(0) kills it
+        krho = xp.sqrt(kr2)
+        sx = dx * xp.sinc(kxs * dx / 2 / np.pi)
+        fx = dx * xp.sinc(kxs * dx / 2 / np.pi) ** 2
+        gx = dx * xp.sinc(kxs * dx / 2 / np.pi)
+        tabs = {}
+        for li, kind in kinds:
+            tabs[(li, kind)] = (
+                ground_via_tm_tables(freq, kr2, ml.stack)
+                if kind == 'ground' else
+                via_tm_tables(freq, kr2, ml.stack, li))
+        tps = []
+        for li, ic, jc, kind in vias:
+            tps.append((sx[:, None] * sy[None, :]
+                        * xp.sin(kxs * (ic + 0.5) * dx)[:, None]
+                        * xp.sin(ky * (jc + 0.5) * dy)[None, :])
+                       / (dx * dy))
+        for p, (li, ic, jc, kind) in enumerate(vias):
+            k = tabs[(li, kind)]
+            eps_r = ml.stack.layers[li][0]
+            g = krho / (1j * w * EPS0 * eps_r)
+            eps = EPS0 * eps_r
+            tp = tps[p]
+            for q, (lj, ic2, jc2, kind2) in enumerate(vias):
+                if q < p:
+                    continue
+                tq = tps[q]
+                if (lj, kind2) == (li, kind):
+                    val = xp.sum((2 / a) * (2 / b) * tp * tq
+                                 * (-g * g * k["dbl"]
+                                    + k["d"] / (1j * w * eps)))
+                else:
+                    xt = cross_layer_x(k, li, kind, lj)
+                    g_j = krho / (1j * w * EPS0
+                                  * ml.stack.layers[lj][0])
+                    val = xp.sum((2 / a) * (2 / b) * tp * tq
+                                 * (-g * g_j * xt))
+                dvv[p, q] += val
+                if q != p:
+                    dvv[q, p] += val
+            for ql in range(nlev):
+                if_l = ml.ifaces[ql]
+                vresp = _vresp_at(k, li, kind, if_l, ml.stack)
+                wmode = VIA_SIGN * (2 / a) * (2 / b) * g * vresp \
+                    * tp
+                nr = wmode.shape[0]
+                # wx projects via cmr (m: +1) and snv (n: (-1)^k);
+                # wy via smu (m: (-1)^k) and cns (n: +1)
+                wx = -wmode * (kxs[:, None] / krho) \
+                    * fx[:, None] * fy[None, :]
+                px[p][ql][rem:rem + nr] += nfold(wx, True)
+                del wx
+                wy = -wmode * (ky[None, :] / krho) \
+                    * gx[:, None] * gy[None, :]
+                if kb % 2:
+                    py[p][ql][rem:rem + nr] -= nfold(wy, False)
+                else:
+                    py[p][ql][rem:rem + nr] += nfold(wy, False)
+                del wy, wmode
+    cols = xp.empty((n, nv), complex)
+    for p in range(nv):
+        for ql, r in enumerate(ml.rz):
+            ix, jx, iy, jy, wxh, wyh = r._dofs_dev(xp)
+            o = ml.off[ql]
+            tx = t["cmr2"].T @ px[p][ql] @ t["snv2"]
+            cols[o:o + r.nux, p] = tx[ix, jx + 1] * wxh
+            ty = t["smu2"].T @ py[p][ql] @ t["cns2"]
+            cols[o + r.nux:o + r.n, p] = ty[iy + 1, jy] * wyh
+    return cols, dvv
+
+
 def via_blocks(ml, freq, vias, xp=np):
     """(cols, dvv): via-to-horizontal coupling columns (n, nv) and
     the via-via block (nv, nv). Shared by the dense extension
-    (extend_with_vias) and the M3.5 matrix-free bordered solve."""
+    (extend_with_vias) and the M3.5 matrix-free bordered solve.
+    Big mode grids on the GPU chunk over the m-axis (M3.6)."""
+    from .rooftop import _CHUNK_MODES
     t = ml.rz[0]._tables_dev(xp)
+    if xp is not np and \
+            t["kx"].shape[0] * t["ky"].shape[0] > _CHUNK_MODES:
+        return _via_blocks_chunked(ml, freq, vias, xp, t)
     a, b = ml.a, ml.b
     nx, ny = ml.nx, ml.ny
     dx, dy = a / nx, b / ny

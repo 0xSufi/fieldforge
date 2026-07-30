@@ -36,9 +36,126 @@ def _to_dev(xp, a):
     return a if (xp is np or a is None) else xp.asarray(a)
 
 
+def _free_pool(xp):
+    """Return the cupy pool's free blocks to CUDA. Multi-level
+    big-grid assembly cycles through 300 MB fold arrays, 60 MB
+    sub-chunks and 400 MB gather tiles - without defragmentation
+    the retained free lists exhaust 24 GB while holding plenty of
+    'free' bytes (convicted on jetson_can, 4 levels)."""
+    if xp is not np:
+        xp.get_default_memory_pool().free_all_blocks()
+
+
 _TILE = 4096          # gather rows per pass: bounds temp memory to
                       # O(_TILE x n) so the 24 GB GPU fits real
                       # boards (per-element ops - tiling is exact)
+
+_CHUNK_MODES = 16 << 20   # m-chunk the spectral stage above this
+                          # mode count, GPU only (M3.6: jetson_can
+                          # carries a 307M-mode grid ~ 49 GB of
+                          # full-grid arrays; the CPU/small path
+                          # stays single-pass and bit-identical)
+
+
+def _kc_tables(t, xp, gfun):
+    """kc_xx, kc_yy, ks_xy from per-mode immittances. gfun(krho2
+    rows, row-slice) -> (z_tm, z_te). One pass on numpy or small
+    grids (bit-identical to M3.5); on the GPU above _CHUNK_MODES
+    the m-axis is chunked with partial GEMM accumulation
+    (P += cmr[sl].T @ w[sl]; the trailing @ cns after the sum) so
+    live memory is O(chunk x N + lattice x N), not O(M x N)."""
+    m_n = t["kx"].shape[0]
+    n_n = t["ky"].shape[0]
+    if xp is np or m_n * n_n <= _CHUNK_MODES:
+        krho2 = t["krho2"]
+        z_tm, z_te = gfun(krho2, slice(None))
+        kx2, ky2 = t["kx2"], t["ky2"]
+        gxx = -(kx2 * z_tm + ky2 * z_te) / krho2
+        gyy = -(ky2 * z_tm + kx2 * z_te) / krho2
+        gxy = -(t["kx"][:, None] * t["ky"][None, :]) \
+            * (z_tm - z_te) / krho2
+        gxx[:, 0] = 0.0       # Jx has no n=0 modes
+        gyy[0, :] = 0.0       # Jy has no m=0 modes
+        gxy[0, :] = 0.0
+        gxy[:, 0] = 0.0
+        # pre_* carry the Z = -<B, E(B)> minus sign
+        kc_xx = t["cmr"].T @ (t["pre_xx"] * gxx) @ t["cns"]
+        kc_yy = t["cmr"].T @ (t["pre_yy"] * gyy) @ t["cns"]
+        ks_xy = t["smu"].T @ (t["pre_xy"] * gxy) @ t["snv"]
+        return kc_xx, kc_yy, ks_xy
+    # Fold path: the transform tables are periodic in the MODE
+    # index - cmr/cns repeat every 2nx/2ny rows exactly, smu/snv
+    # repeat with alternating sign (sin picks up (-1)^k across a
+    # 2nx block: sin(x + 2pi k(u-1/2)) = (-1)^k sin(x)). So the
+    # m- and n-sums FOLD onto one period in complex128 (pure adds,
+    # exact reassociation - a c64 GEMM here loses 1e-3-class
+    # accuracy to modal cancellation, convicted on cp_main_cv_a),
+    # and the remaining GEMMs are lattice-sized. Chunks align to
+    # the 2nx fold period.
+    two_nx = t["cmr2"].shape[0]
+    two_ny = t["cns2"].shape[0]
+    wxx_f = xp.zeros((two_nx, two_ny), complex)
+    wyy_f = xp.zeros((two_nx, two_ny), complex)
+    wxy_f = xp.zeros((two_nx, two_ny), complex)
+    ky2 = t["ky2"]
+
+    def nfold(w, alt):
+        out = xp.zeros((w.shape[0], two_ny), complex)
+        for k0 in range(0, w.shape[1], two_ny):
+            blk = w[:, k0:k0 + two_ny]
+            if alt and (k0 // two_ny) % 2:
+                out[:, :blk.shape[1]] -= blk
+            else:
+                out[:, :blk.shape[1]] += blk
+        return out
+
+    # sub-chunk within each fold block: the m-fold sign depends
+    # only on the block index kb, so sub-rows land at their block
+    # offset with the same sign - keeps ~10 live arrays at
+    # O(sub x N), not O(2nx x N). krho2 and the pre_* tables are
+    # rebuilt per sub-chunk from their separable factors (the
+    # full-grid arrays never exist on the device).
+    sub = max(1, (64 << 20) // (16 * n_n))
+    for kb, b0 in enumerate(range(0, m_n, two_nx)):
+        bend = min(b0 + two_nx, m_n)
+        for m0 in range(b0, bend, sub):
+            sl = slice(m0, min(m0 + sub, bend))
+            rem = m0 - b0
+            kx2 = t["kx2"][sl]
+            kr = kx2 + ky2
+            if m0 == 0:
+                kr[0, 0] = 1.0    # (0,0) never used: weights vanish
+            z_tm, z_te = gfun(kr, sl)
+            gxx = -(kx2 * z_tm + ky2 * z_te) / kr
+            gyy = -(ky2 * z_tm + kx2 * z_te) / kr
+            gxy = -(t["kx"][sl, None] * t["ky"][None, :]) \
+                * (z_tm - z_te) / kr
+            del z_tm, z_te, kr
+            gxx[:, 0] = 0.0
+            if m0 == 0:
+                gyy[0, :] = 0.0
+                gxy[0, :] = 0.0
+            gxy[:, 0] = 0.0
+            nr = gxx.shape[0]
+            wxx_f[rem:rem + nr] += nfold(
+                t["pxx_m"][sl, None] * t["pxx_n"][None, :] * gxx,
+                False)
+            del gxx
+            wyy_f[rem:rem + nr] += nfold(
+                t["pyy_m"][sl, None] * t["pyy_n"][None, :] * gyy,
+                False)
+            del gyy
+            wxy = t["pxy_m"][sl, None] * t["pxy_n"][None, :] * gxy
+            del gxy
+            if kb % 2:
+                wxy_f[rem:rem + nr] -= nfold(wxy, True)
+            else:
+                wxy_f[rem:rem + nr] += nfold(wxy, True)
+            del wxy
+    kc_xx = t["cmr2"].T @ wxx_f @ t["cns2"]
+    kc_yy = t["cmr2"].T @ wyy_f @ t["cns2"]
+    ks_xy = t["smu2"].T @ wxy_f @ t["snv2"]
+    return kc_xx, kc_yy, ks_xy
 
 
 def _gather_xx(kc, ixa, jxa, wha, ixb, jxb, whb, out):
@@ -224,16 +341,45 @@ class RooftopZ:
         snv = np.sin(np.pi * np.outer(nn, vh) / ny)
         self._tb = dict(kx=kx, ky=ky, kx2=kx2, ky2=ky2, krho2=krho2,
                         pre_xx=pre_xx, pre_yy=pre_yy, pre_xy=pre_xy,
-                        cmr=cmr, cns=cns, smu=smu, snv=snv)
+                        cmr=cmr, cns=cns, smu=smu, snv=snv,
+                        # separable factors of the pre_* tables and
+                        # krho2 (M3.6): the chunked fold path builds
+                        # slices from these on the fly instead of
+                        # holding 4 full-grid arrays on the GPU
+                        pxx_m=-(em / a) * fx ** 2,
+                        pxx_n=(2.0 / b) * fy ** 2,
+                        pyy_m=(2.0 / a) * gx ** 2,
+                        pyy_n=-(en / b) * gy ** 2,
+                        pxy_m=(2.0 / a) * fx * gx,
+                        pxy_n=-(en / b) * fy * gy)
         return self._tb
 
     def _tables_dev(self, xp):
-        """_tables on the xp device (one transfer, cached)."""
+        """_tables on the xp device (one transfer, cached). Above
+        _CHUNK_MODES only the separable factors and one fold
+        period of the transform tables go to the device - the
+        full-grid krho2/pre_* alone are ~10 GB on a
+        board-spanning net (convicted on jetson_can)."""
         t = self._tables()
         if xp is np:
             return t
         if getattr(self, "_tbd", None) is None:
-            self._tbd = {k: _to_dev(xp, v) for k, v in t.items()}
+            if t["krho2"].size <= _CHUNK_MODES:
+                self._tbd = {k: _to_dev(xp, v)
+                             for k, v in t.items()}
+            else:
+                two_nx = t["cmr"].shape[1] - 1
+                two_ny = t["cns"].shape[1] - 1
+                keep = ("kx", "ky", "kx2", "ky2", "pxx_m",
+                        "pxx_n", "pyy_m", "pyy_n", "pxy_m",
+                        "pxy_n")
+                d = {k: _to_dev(xp, t[k]) for k in keep}
+                d["cmr2"] = _to_dev(xp, t["cmr"][:two_nx])
+                d["cns2"] = _to_dev(xp, t["cns"][:two_ny])
+                d["smu2"] = _to_dev(xp, t["smu"][:two_nx])
+                d["snv2"] = _to_dev(xp, t["snv"][:two_ny])
+                d["big"] = True
+                self._tbd = d
         return self._tbd
 
     def _dofs_dev(self, xp):
@@ -260,31 +406,17 @@ class RooftopZ:
     def assemble(self, freq, xp=np, t=None, out=None):
         if t is None:
             t = self._tables_dev(xp)
-        krho2 = t["krho2"]
         if self.sigma is None:
             zs = None
-            z_tm, z_te = z_pars(freq, krho2, self.stack)
         else:
             rs = np.sqrt(np.pi * freq * 4e-7 * np.pi / self.sigma)
             zs = rs * (1 + 1j)
-            z_tm, z_te = z_pars(freq, krho2, self.stack,
-                                wall_zs=zs)
-        kx2, ky2 = t["kx2"], t["ky2"]
-        gxx = -(kx2 * z_tm + ky2 * z_te) / krho2
-        gyy = -(ky2 * z_tm + kx2 * z_te) / krho2
-        gxy = -(t["kx"][:, None] * t["ky"][None, :]) \
-            * (z_tm - z_te) / krho2
-        gxx[:, 0] = 0.0       # Jx has no n=0 modes
-        gyy[0, :] = 0.0       # Jy has no m=0 modes
-        gxy[0, :] = 0.0
-        gxy[:, 0] = 0.0
-        # pre_* carry the Z = -<B, E(B)> minus sign
-        wxx = t["pre_xx"] * gxx
-        wyy = t["pre_yy"] * gyy
-        wxy = t["pre_xy"] * gxy
-        kc_xx = t["cmr"].T @ wxx @ t["cns"]
-        kc_yy = t["cmr"].T @ wyy @ t["cns"]
-        ks_xy = t["smu"].T @ wxy @ t["snv"]
+
+        def gfun(kr, sl):
+            return z_pars(freq, kr, self.stack,
+                          wall_zs=0.0 if zs is None else zs)
+
+        kc_xx, kc_yy, ks_xy = _kc_tables(t, xp, gfun)
         ix, jx, iy, jy, wxh, wyh = self._dofs_dev(xp)
         z = out if out is not None \
             else xp.empty((self.n, self.n), complex)
@@ -347,27 +479,18 @@ class MultiRooftopZ:
 
     def _cross(self, freq, ra, rb, ifa, ifb, t, xp=np):
         """Cross block (rows = level A DOFs, cols = level B DOFs)."""
-        from .shielded import z_pars, z_transfer  # noqa: F401
+        from .shielded import z_transfer
         if self.sigma is None:
             wall_zs = 0.0
         else:
             rs = np.sqrt(np.pi * freq * 4e-7 * np.pi / self.sigma)
             wall_zs = rs * (1 + 1j)
-        krho2 = t["krho2"]
-        z_tm, z_te = z_transfer(freq, krho2, self.stack, ifa, ifb,
-                                wall_zs=wall_zs)
-        kx2, ky2 = t["kx2"], t["ky2"]
-        gxx = -(kx2 * z_tm + ky2 * z_te) / krho2
-        gyy = -(ky2 * z_tm + kx2 * z_te) / krho2
-        gxy = -(t["kx"][:, None] * t["ky"][None, :]) \
-            * (z_tm - z_te) / krho2
-        gxx[:, 0] = 0.0
-        gyy[0, :] = 0.0
-        gxy[0, :] = 0.0
-        gxy[:, 0] = 0.0
-        kc_xx = t["cmr"].T @ (t["pre_xx"] * gxx) @ t["cns"]
-        kc_yy = t["cmr"].T @ (t["pre_yy"] * gyy) @ t["cns"]
-        ks_xy = t["smu"].T @ (t["pre_xy"] * gxy) @ t["snv"]
+
+        def gfun(kr, sl):
+            return z_transfer(freq, kr, self.stack, ifa, ifb,
+                              wall_zs=wall_zs)
+
+        kc_xx, kc_yy, ks_xy = _kc_tables(t, xp, gfun)
         da = ra._dofs_dev(xp)
         db = rb._dofs_dev(xp)
         z = xp.empty((ra.n, rb.n), complex)
@@ -393,6 +516,7 @@ class MultiRooftopZ:
         for q, r in enumerate(self.rz):
             o = self.off[q]
             r.assemble(freq, xp=xp, t=t, out=z[o:o + r.n, o:o + r.n])
+            _free_pool(xp)
         for qa in range(len(self.rz)):
             for qb in range(qa + 1, len(self.rz)):
                 blk = self._cross(freq, self.rz[qa], self.rz[qb],
@@ -402,6 +526,8 @@ class MultiRooftopZ:
                 z[oa:oa + self.rz[qa].n, ob:ob + self.rz[qb].n] = blk
                 z[ob:ob + self.rz[qb].n, oa:oa + self.rz[qa].n] = \
                     blk.T
+                del blk
+                _free_pool(xp)
         return z
 
     def wall_port_rhs(self, side='x0', level=0):
