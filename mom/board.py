@@ -590,18 +590,30 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
 
 def solve_iports(model, freq):
     """S-params of a multi-level bridge model at its interior ports
-    (unit series V per via port). Returns (S, Y)."""
-    from .via import extend_with_vias
+    (unit series V per via port). Returns (S, Y). FF_MOM_GPU=1
+    routes fill + LU through cupy (mixed-precision refined LU, see
+    mom.gpu); the CPU path is the numpy default, bit-identical to
+    M3.4."""
+    from .gpu import get_cupy, solve_mixed, want_gpu
     from .ports import s_from_y
+    from .via import extend_with_vias
     ml = model.rz
     vias = model.meta["vias"] + model.meta["iports"]
     np_ = len(model.meta["iports"])
-    z = ml.assemble(freq)
-    zz = extend_with_vias(ml, freq, z, vias)
+    xp = get_cupy() if want_gpu() else np
+    nt = ml.n + len(vias)
+    zz = xp.zeros((nt, nt), complex)
+    ml.assemble(freq, xp=xp, out=zz[:ml.n, :ml.n])
+    extend_with_vias(ml, freq, None, vias, xp=xp, out=zz)
     n0 = ml.n + len(model.meta["vias"])
-    rhs = np.zeros((zz.shape[0], np_))
+    rhs = xp.zeros((zz.shape[0], np_))
     for q in range(np_):
         rhs[n0 + q, q] = 1.0
-    sol = np.linalg.solve(zz, rhs)
+    if xp is np:
+        sol = np.linalg.solve(zz, rhs)
+    else:
+        sol, _, _ = solve_mixed(zz, rhs, xp)
     y = sol[n0:n0 + np_, :]
+    if xp is not np:
+        y = xp.asnumpy(y)
     return s_from_y(np.asarray(y)), y

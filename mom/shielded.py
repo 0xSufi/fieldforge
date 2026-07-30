@@ -36,6 +36,15 @@ MU0 = 4.0e-7 * np.pi
 C0 = 299792458.0
 
 
+def xp_of(a):
+    """numpy-or-cupy of an array, without importing cupy for numpy
+    input (M3.5: one code path fills on either device)."""
+    if type(a).__module__.split(".")[0] == "cupy":
+        import cupy
+        return cupy
+    return np
+
+
 @dataclass(frozen=True)
 class Stack:
     """Layers bottom-up: ((eps_r, t_m), ...); metal at interface
@@ -61,16 +70,18 @@ def _safe_tan(z):
     """tan(x+jy) = (tan x + j tanh y)/(1 - j tan x tanh y); tanh
     saturates, so this never overflows for large |Im| (evanescent
     thick layers), unlike np.tan."""
-    tx = np.tan(np.real(z))
-    ty = np.tanh(np.imag(z))
+    xp = xp_of(z)
+    tx = xp.tan(xp.real(z))
+    ty = xp.tanh(xp.imag(z))
     return (tx + 1j * ty) / (1.0 - 1j * tx * ty)
 
 
 def kz_of(k2, krho2):
     """kz = sqrt(k^2 - krho^2), branch Im(kz) <= 0 (e^{-j kz z} decays
     for z>0 under e^{+jwt})."""
-    kz = np.sqrt(np.asarray(k2 - krho2, complex))
-    return np.where(kz.imag > 0, -kz, kz)
+    xp = xp_of(krho2)
+    kz = xp.sqrt(xp.asarray(k2 - krho2, complex))
+    return xp.where(kz.imag > 0, -kz, kz)
 
 
 def _cascade(z_load_over_zc, zc, kz, d):
@@ -88,7 +99,7 @@ def z_pars(freq, krho2, stack, wall_zs=0.0):
     Leontovich surface impedance Rs(1+j) instead of the PEC short
     (0.0) - conductor loss of the reference planes."""
     w = 2 * np.pi * freq
-    krho2 = np.asarray(krho2, float)
+    krho2 = xp_of(krho2).asarray(krho2, float)
     ztm, zte = [], []
     for half in (stack.layers[:stack.iface][::-1],
                  stack.layers[stack.iface:]):
@@ -128,7 +139,7 @@ def _iface_ladder(freq, krho2, stack, wall_zs=0.0):
     each interface: (Zdn, Zup) looking toward floor / cover, per
     polarization. One bottom-up and one top-down cascade pass."""
     w = 2 * np.pi * freq
-    krho2 = np.asarray(krho2, float)
+    krho2 = xp_of(krho2).asarray(krho2, float)
     n = len(stack.layers)
     lay = []
     for eps_r, d in stack.layers:
@@ -166,7 +177,7 @@ def _vratio(kz, zc, d, z_load):
     V(far)/V(near) = 2 e^{-j kz d} / [(1 + zc/zl)
     + (1 - zc/zl) e^{-2j kz d}] - every exponential decays for
     Im(kz) <= 0, so this never overflows (evanescent-thick safe)."""
-    e = np.exp(-1j * kz * d)
+    e = xp_of(kz).exp(-1j * kz * d)
     r = zc / z_load
     return 2.0 * e / ((1.0 + r) + (1.0 - r) * e * e)
 
@@ -180,8 +191,9 @@ def z_transfer(freq, krho2, stack, i_src, i_obs, wall_zs=0.0):
     lo, hi = min(i_src, i_obs), max(i_src, i_obs)
     ztm_par = 1.0 / (1.0 / zdn[i_src][0] + 1.0 / zup[i_src][0])
     zte_par = 1.0 / (1.0 / zdn[i_src][1] + 1.0 / zup[i_src][1])
-    ttm = np.ones_like(ztm_par)
-    tte = np.ones_like(zte_par)
+    xp = xp_of(ztm_par)
+    ttm = xp.ones_like(ztm_par)
+    tte = xp.ones_like(zte_par)
     if i_obs > i_src:
         # walk UP through layers lo..hi-1; load at the top of layer
         # i is zup[i+1]... looking up FROM interface i+1 = zup[i+1]

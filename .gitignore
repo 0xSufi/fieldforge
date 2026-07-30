@@ -25,3 +25,4 @@ core/build-march/
 # KiCad per-user session state written by headless opens
 *.kicad_prl
 .m34_work/
+.m35_work/

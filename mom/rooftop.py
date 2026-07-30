@@ -25,11 +25,72 @@ from __future__ import annotations
 
 import numpy as np
 
-from .shielded import z_pars
+from .shielded import xp_of, z_pars
 
 
 def _sinc(u):
     return np.sinc(u / np.pi)
+
+
+def _to_dev(xp, a):
+    return a if (xp is np or a is None) else xp.asarray(a)
+
+
+_TILE = 4096          # gather rows per pass: bounds temp memory to
+                      # O(_TILE x n) so the 24 GB GPU fits real
+                      # boards (per-element ops - tiling is exact)
+
+
+def _gather_xx(kc, ixa, jxa, wha, ixb, jxb, whb, out):
+    """x-test/x-source block from the cosine table into `out`:
+    difference/sum lattices computed on the fly (M3.5 - the cached
+    n^2 index tables cost more memory than Z at real-board sizes)."""
+    for r0 in range(0, int(ixa.shape[0]), _TILE):
+        s = slice(r0, r0 + _TILE)
+        di = abs(ixa[s, None] - ixb[None, :])
+        si = ixa[s, None] + ixb[None, :]
+        dj = abs(jxa[s, None] - jxb[None, :])
+        sj = jxa[s, None] + jxb[None, :] + 1
+        v = 0.25 * (kc[di, dj] - kc[di, sj]
+                    + kc[si, dj] - kc[si, sj])
+        out[s] = v * (wha[s, None] * whb[None, :])
+
+
+def _gather_yy(kc, iya, jya, wha, iyb, jyb, whb, out):
+    for r0 in range(0, int(iya.shape[0]), _TILE):
+        s = slice(r0, r0 + _TILE)
+        di = abs(iya[s, None] - iyb[None, :])
+        si = iya[s, None] + iyb[None, :] + 1
+        dj = abs(jya[s, None] - jyb[None, :])
+        sj = jya[s, None] + jyb[None, :]
+        v = 0.25 * (kc[di, dj] + kc[di, sj]
+                    - kc[si, dj] - kc[si, sj])
+        out[s] = v * (wha[s, None] * whb[None, :])
+
+
+def _gather_xy(ks, ixa, jxa, wha, iyb, jyb, whb, xp, out):
+    """x-test on A vs y-source on B from the sine table into `out`;
+    uh[t] = t - 1/2 covers t >= 0, u < 0 maps to index 1 - u with a
+    sign flip."""
+
+    def shx(u):
+        neg = u < 0
+        sgn = xp.where(neg, -1.0, 1.0)
+        return sgn, xp.where(neg, 1 - u, u)
+
+    ia = iyb[None, :]
+    ja = jyb[None, :]
+    for r0 in range(0, int(ixa.shape[0]), _TILE):
+        s = slice(r0, r0 + _TILE)
+        ib = ixa[s, None]
+        jb = jxa[s, None]
+        s1, u1 = shx(ia + ib + 1)
+        s2, u2 = shx(ia - ib + 1)
+        t1, v1 = shx(ja + jb + 1)
+        t2, v2 = shx(jb - ja + 1)
+        v = 0.25 * (s1 * t1 * ks[u1, v1] + s1 * t2 * ks[u1, v2]
+                    + s2 * t1 * ks[u2, v1] + s2 * t2 * ks[u2, v2])
+        out[s] = v * (wha[s, None] * whb[None, :])
 
 
 def dofs_from_mask(mask):
@@ -61,8 +122,8 @@ def dofs_from_mask(mask):
             if ok:
                 iy.append(i)
                 jy.append(j)
-    return (np.array(ix, int), np.array(jx, int),
-            np.array(iy, int), np.array(jy, int))
+    return (np.array(ix, np.int32), np.array(jx, np.int32),
+            np.array(iy, np.int32), np.array(jy, np.int32))
 
 
 class RooftopZ:
@@ -120,8 +181,11 @@ class RooftopZ:
 
     def _tables(self):
         """Frequency-INDEPENDENT tables, built once (item 3 sweeps):
-        mode grids, sinc spectral prefactors, cos/sin GEMM tables,
-        gather lattices with the sine-branch signs, and the Gram."""
+        mode grids, sinc spectral prefactors, cos/sin GEMM tables.
+        Level-independent (geometry only), so MultiRooftopZ shares
+        one dict across levels. Gather index lattices are computed
+        on the fly in the gathers (M3.5: cached n^2 index tables
+        cost more memory than Z itself at real-board sizes)."""
         if getattr(self, "_tb", None) is not None:
             return self._tb
         a, b, nx, ny = self.a, self.b, self.nx, self.ny
@@ -158,39 +222,44 @@ class RooftopZ:
         vh = (np.arange(0, 2 * ny + 2) - 0.5)
         smu = np.sin(np.pi * np.outer(mm, uh) / nx)
         snv = np.sin(np.pi * np.outer(nn, vh) / ny)
-        # gather lattices
-        i32 = np.int32
-        xx = (np.abs(self.ix[:, None] - self.ix[None, :]).astype(i32),
-              (self.ix[:, None] + self.ix[None, :]).astype(i32),
-              np.abs(self.jx[:, None] - self.jx[None, :]).astype(i32),
-              (self.jx[:, None] + self.jx[None, :] + 1).astype(i32))
-        yy = (np.abs(self.iy[:, None] - self.iy[None, :]).astype(i32),
-              (self.iy[:, None] + self.iy[None, :] + 1).astype(i32),
-              np.abs(self.jy[:, None] - self.jy[None, :]).astype(i32),
-              (self.jy[:, None] + self.jy[None, :]).astype(i32))
-        ib = self.ix[:, None]
-        ia = self.iy[None, :]
-        jb = self.jx[:, None]
-        ja = self.jy[None, :]
-
-        def shx(u):
-            # sin at (u - 1/2) grid units; uh[t] = t - 1/2 covers
-            # t >= 0; u < 0 maps to index 1 - u with a sign flip.
-            neg = u < 0
-            sgn = np.where(neg, -1.0, 1.0)
-            return sgn, np.where(neg, 1 - u, u).astype(i32)
-
-        xy = (*shx(ia + ib + 1), *shx(ia - ib + 1),
-              *shx(ja + jb + 1), *shx(jb - ja + 1))
-        gram = self._gram() if self.sigma is not None else None
         self._tb = dict(kx=kx, ky=ky, kx2=kx2, ky2=ky2, krho2=krho2,
                         pre_xx=pre_xx, pre_yy=pre_yy, pre_xy=pre_xy,
-                        cmr=cmr, cns=cns, smu=smu, snv=snv,
-                        xx=xx, yy=yy, xy=xy, gram=gram)
+                        cmr=cmr, cns=cns, smu=smu, snv=snv)
         return self._tb
 
-    def assemble(self, freq):
+    def _tables_dev(self, xp):
+        """_tables on the xp device (one transfer, cached)."""
         t = self._tables()
+        if xp is np:
+            return t
+        if getattr(self, "_tbd", None) is None:
+            self._tbd = {k: _to_dev(xp, v) for k, v in t.items()}
+        return self._tbd
+
+    def _dofs_dev(self, xp):
+        """(ix, jx, iy, jy, wx_half, wy_half) on the xp device."""
+        if xp is np:
+            return (self.ix, self.jx, self.iy, self.jy,
+                    self.wx_half, self.wy_half)
+        if getattr(self, "_dofd", None) is None:
+            self._dofd = tuple(
+                _to_dev(xp, v) for v in
+                (self.ix, self.jx, self.iy, self.jy,
+                 self.wx_half, self.wy_half))
+        return self._dofd
+
+    def _gram_dev(self, xp):
+        if getattr(self, "_gc", None) is None:
+            self._gc = self._gram()
+        if xp is np:
+            return self._gc
+        if getattr(self, "_gcd", None) is None:
+            self._gcd = _to_dev(xp, self._gc)
+        return self._gcd
+
+    def assemble(self, freq, xp=np, t=None, out=None):
+        if t is None:
+            t = self._tables_dev(xp)
         krho2 = t["krho2"]
         if self.sigma is None:
             zs = None
@@ -216,26 +285,18 @@ class RooftopZ:
         kc_xx = t["cmr"].T @ wxx @ t["cns"]
         kc_yy = t["cmr"].T @ wyy @ t["cns"]
         ks_xy = t["smu"].T @ wxy @ t["snv"]
-        z = np.empty((self.n, self.n), complex)
-        di, si, dj, sj = t["xx"]
-        z_xx = 0.25 * (kc_xx[di, dj] - kc_xx[di, sj]
-                       + kc_xx[si, dj] - kc_xx[si, sj])
-        z_xx *= self.wx_half[:, None] * self.wx_half[None, :]
-        z[:self.nux, :self.nux] = z_xx
-        di, si, dj, sj = t["yy"]
-        z_yy = 0.25 * (kc_yy[di, dj] + kc_yy[di, sj]
-                       - kc_yy[si, dj] - kc_yy[si, sj])
-        z_yy *= self.wy_half[:, None] * self.wy_half[None, :]
-        z[self.nux:, self.nux:] = z_yy
-        s1, u1, s2, u2, t1, v1, t2, v2 = t["xy"]
-        z_xy = 0.25 * (
-            s1 * t1 * ks_xy[u1, v1] + s1 * t2 * ks_xy[u1, v2]
-            + s2 * t1 * ks_xy[u2, v1] + s2 * t2 * ks_xy[u2, v2])
-        z_xy *= self.wx_half[:, None] * self.wy_half[None, :]
-        z[:self.nux, self.nux:] = z_xy
-        z[self.nux:, :self.nux] = z_xy.T
+        ix, jx, iy, jy, wxh, wyh = self._dofs_dev(xp)
+        z = out if out is not None \
+            else xp.empty((self.n, self.n), complex)
+        _gather_xx(kc_xx, ix, jx, wxh, ix, jx, wxh,
+                   z[:self.nux, :self.nux])
+        _gather_yy(kc_yy, iy, jy, wyh, iy, jy, wyh,
+                   z[self.nux:, self.nux:])
+        _gather_xy(ks_xy, ix, jx, wxh, iy, jy, wyh, xp,
+                   z[:self.nux, self.nux:])
+        z[self.nux:, :self.nux] = z[:self.nux, self.nux:].T
         if zs is not None:
-            z += (zs / 2.0) * t["gram"]
+            z += (zs / 2.0) * self._gram_dev(xp)
         return z
 
     def wall_port_rhs(self, side='x0'):
@@ -284,7 +345,7 @@ class MultiRooftopZ:
         self.off = np.cumsum([0] + [r.n for r in self.rz])
         self.n = int(self.off[-1])
 
-    def _cross(self, freq, ra, rb, ifa, ifb, t):
+    def _cross(self, freq, ra, rb, ifa, ifb, t, xp=np):
         """Cross block (rows = level A DOFs, cols = level B DOFs)."""
         from .shielded import z_pars, z_transfer  # noqa: F401
         if self.sigma is None:
@@ -307,70 +368,36 @@ class MultiRooftopZ:
         kc_xx = t["cmr"].T @ (t["pre_xx"] * gxx) @ t["cns"]
         kc_yy = t["cmr"].T @ (t["pre_yy"] * gyy) @ t["cns"]
         ks_xy = t["smu"].T @ (t["pre_xy"] * gxy) @ t["snv"]
-
-        def xx_gather(ka, kb, table, plus_col):
-            di = np.abs(ka.ix[:, None] - kb.ix[None, :])
-            si = ka.ix[:, None] + kb.ix[None, :]
-            dj = np.abs(ka.jx[:, None] - kb.jx[None, :])
-            sj = ka.jx[:, None] + kb.jx[None, :] + 1
-            v = 0.25 * (table[di, dj] - table[di, sj]
-                        + table[si, dj] - table[si, sj])
-            return v * ka.wx_half[:, None] * kb.wx_half[None, :]
-
-        def yy_gather(ka, kb, table):
-            di = np.abs(ka.iy[:, None] - kb.iy[None, :])
-            si = ka.iy[:, None] + kb.iy[None, :] + 1
-            dj = np.abs(ka.jy[:, None] - kb.jy[None, :])
-            sj = ka.jy[:, None] + kb.jy[None, :]
-            v = 0.25 * (table[di, dj] + table[di, sj]
-                        - table[si, dj] - table[si, sj])
-            return v * ka.wy_half[:, None] * kb.wy_half[None, :]
-
-        def xy_gather(ktest, ksrc, table):
-            # test x-rooftop (ib, jb) on ktest, source y-rooftop
-            # (ia, ja) on ksrc - identical index algebra to the
-            # single-level cross block
-            ib = ktest.ix[:, None]
-            ia = ksrc.iy[None, :]
-            jb = ktest.jx[:, None]
-            ja = ksrc.jy[None, :]
-
-            def shx(u):
-                neg = u < 0
-                sgn = np.where(neg, -1.0, 1.0)
-                return sgn, np.where(neg, 1 - u, u)
-
-            s1, u1 = shx(ia + ib + 1)
-            s2, u2 = shx(ia - ib + 1)
-            t1, v1 = shx(ja + jb + 1)
-            t2, v2 = shx(jb - ja + 1)
-            v = 0.25 * (s1 * t1 * table[u1, v1]
-                        + s1 * t2 * table[u1, v2]
-                        + s2 * t1 * table[u2, v1]
-                        + s2 * t2 * table[u2, v2])
-            return v * ktest.wx_half[:, None] * ksrc.wy_half[None, :]
-
-        z = np.empty((ra.n, rb.n), complex)
-        z[:ra.nux, :rb.nux] = xx_gather(ra, rb, kc_xx, True)
-        z[ra.nux:, rb.nux:] = yy_gather(ra, rb, kc_yy)
-        z[:ra.nux, rb.nux:] = xy_gather(ra, rb, ks_xy)
+        da = ra._dofs_dev(xp)
+        db = rb._dofs_dev(xp)
+        z = xp.empty((ra.n, rb.n), complex)
+        _gather_xx(kc_xx, da[0], da[1], da[4], db[0], db[1], db[4],
+                   z[:ra.nux, :rb.nux])
+        _gather_yy(kc_yy, da[2], da[3], da[5], db[2], db[3], db[5],
+                   z[ra.nux:, rb.nux:])
+        _gather_xy(ks_xy, da[0], da[1], da[4], db[2], db[3], db[5],
+                   xp, z[:ra.nux, rb.nux:])
         # y-test on A vs x-source on B: reciprocity = transpose of
         # the x-test-on-B vs y-source-on-A block (same kernel: the
         # transfer immittance is symmetric in the levels)
-        z[ra.nux:, :rb.nux] = xy_gather(rb, ra, ks_xy).T
+        yx = xp.empty((rb.nux, ra.n - ra.nux), complex)
+        _gather_xy(ks_xy, db[0], db[1], db[4], da[2], da[3], da[5],
+                   xp, yx)
+        z[ra.nux:, :rb.nux] = yx.T
         return z
 
-    def assemble(self, freq):
-        z = np.zeros((self.n, self.n), complex)
-        t = self.rz[0]._tables()
+    def assemble(self, freq, xp=np, out=None):
+        z = out if out is not None \
+            else xp.zeros((self.n, self.n), complex)
+        t = self.rz[0]._tables_dev(xp)
         for q, r in enumerate(self.rz):
             o = self.off[q]
-            z[o:o + r.n, o:o + r.n] = r.assemble(freq)
+            r.assemble(freq, xp=xp, t=t, out=z[o:o + r.n, o:o + r.n])
         for qa in range(len(self.rz)):
             for qb in range(qa + 1, len(self.rz)):
                 blk = self._cross(freq, self.rz[qa], self.rz[qb],
                                   self.ifaces[qa], self.ifaces[qb],
-                                  t)
+                                  t, xp=xp)
                 oa, ob = self.off[qa], self.off[qb]
                 z[oa:oa + self.rz[qa].n, ob:ob + self.rz[qb].n] = blk
                 z[ob:ob + self.rz[qb].n, oa:oa + self.rz[qa].n] = \

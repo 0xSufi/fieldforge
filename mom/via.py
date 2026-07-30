@@ -46,7 +46,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .shielded import EPS0, _iface_ladder, _vratio
+from .shielded import EPS0, _iface_ladder, _vratio, xp_of
 
 
 def tl_section_bvp(kz, zc, d, z_lo, z_hi, npts=3001):
@@ -123,16 +123,19 @@ def tl_stack_bvp(sections, src_idx, z_lo, z_hi, npts_per=1200):
 
 
 def _flo(kz, rl, z):
-    return np.cos(kz * z) + 1j * rl * np.sin(kz * z)
+    xp = xp_of(kz)
+    return xp.cos(kz * z) + 1j * rl * xp.sin(kz * z)
 
 
 def _fhi(kz, rh, d, z):
-    return np.cos(kz * (d - z)) + 1j * rh * np.sin(kz * (d - z))
+    xp = xp_of(kz)
+    return xp.cos(kz * (d - z)) + 1j * rh * xp.sin(kz * (d - z))
 
 
 def _wro(kz, rl, rh, d):
-    return kz * ((1 + rl * rh) * np.sin(kz * d)
-                 - 1j * (rl + rh) * np.cos(kz * d))
+    xp = xp_of(kz)
+    return kz * ((1 + rl * rh) * xp.sin(kz * d)
+                 - 1j * (rl + rh) * xp.cos(kz * d))
 
 
 def _dbl_exact(kz, zc, rl, rh, d):
@@ -142,11 +145,12 @@ def _dbl_exact(kz, zc, rl, rh, d):
         + rho_h E(2d-z-z') + rho_l rho_h E2 E(-(z-z'))
     with E(x) = e^{-j kz x} (|E| <= 1 for Im kz <= 0),
     E2 = E(2d), rho = (1 - r)/(1 + r)."""
+    xp = xp_of(kz)
     with np.errstate(over="ignore", invalid="ignore"):
         rol = (1.0 - rl) / (1.0 + rl)
         roh = (1.0 - rh) / (1.0 + rh)
         jk = 1j * kz
-        e1 = np.exp(-jk * d)
+        e1 = xp.exp(-jk * d)
         e2 = e1 * e1
         t1 = 2.0 * (d - (1.0 - e1) / jk) / jk
         tref = 2.0 / jk * ((1.0 - e1) / jk - (1.0 - e2) / (2 * jk))
@@ -163,10 +167,12 @@ def section_kernels(kz, zc, d, z_lo, z_hi, nq=16):
       i_lo  = I(0)  = int G_I(0, z') dz'
       i_hi  = I(d)  = int G_I(d, z') dz'
     Gauss-Legendre in z (G_I continuous; spectral convergence)."""
+    xp = xp_of(kz)
     # float64 headroom: worst intermediate is f_lo*f_hi ~ e^{2|kz|d}
     # before the ~e^{|kz|d} division by W; 2*650 < 708 = log(1e308).
     # Fine-grid boards reach |kz|d ~ 300 (dx ~ 0.03 mm).
-    assert np.max(np.abs(np.imag(kz)) * d) < 650.0, "kz*d overflow"
+    assert float(xp.max(xp.abs(xp.imag(kz)) * d)) < 650.0, \
+        "kz*d overflow"
     rl = z_lo / zc
     rh = z_hi / zc
     pref = kz / (1j * zc * _wro(kz, rl, rh, d))
@@ -186,11 +192,11 @@ def section_kernels(kz, zc, d, z_lo, z_hi, nq=16):
     # outward ladder impedances approach the half-space zc ratios).
     dbl_g = 0.0
     for q in range(nq):
-        f_lo_run = (np.sin(kz * zq[q]) / kz
-                    - 1j * rl * (np.cos(kz * zq[q]) - 1.0) / kz)
+        f_lo_run = (xp.sin(kz * zq[q]) / kz
+                    - 1j * rl * (xp.cos(kz * zq[q]) - 1.0) / kz)
         dbl_g = dbl_g + wq[q] * fhi_q[q] * f_lo_run
     dbl_g = 2.0 * pref * dbl_g
-    dbl = np.where(np.abs(np.imag(kz)) * d < 15.0, dbl_g,
+    dbl = xp.where(xp.abs(xp.imag(kz)) * d < 15.0, dbl_g,
                    _dbl_exact(kz, zc, rl, rh, d))
     # end-current weights: analytic (the Gauss form carries the
     # same evanescent boundary layer as dbl - exact is free here)
@@ -219,7 +225,7 @@ def via_tm_tables(freq, krho2, stack, layer_idx, wall_zs=0.0):
     # top layer: the termination above is the PEC cover wall (the
     # mirror of the ground-via floor short)
     z_hi = zup[layer_idx + 1][0] if layer_idx + 1 <= len(lay) - 1 \
-        else np.zeros_like(zctm) + wall_zs
+        else xp_of(zctm).zeros_like(zctm) + wall_zs
     k = section_kernels(kz, zctm, d, z_lo, z_hi)
     k.update({"kz": kz, "zc": zctm, "d": d, "lay": lay,
               "zdn": zdn, "zup": zup,
@@ -232,7 +238,7 @@ def ground_via_tm_tables(freq, krho2, stack, wall_zs=0.0):
     (z_lo = wall_zs, a short for PEC)."""
     lay, zdn, zup = _iface_ladder(freq, krho2, stack, wall_zs)
     kz, zctm, _, d = lay[0]
-    z_lo = np.zeros_like(zctm) + wall_zs
+    z_lo = xp_of(zctm).zeros_like(zctm) + wall_zs
     z_hi = zup[1][0]
     k = section_kernels(kz, zctm, d, z_lo, z_hi)
     k.update({"kz": kz, "zc": zctm, "d": d, "lay": lay,
@@ -243,14 +249,16 @@ def ground_via_tm_tables(freq, krho2, stack, wall_zs=0.0):
 
 def _int_flo(kz, rl, d):
     """int_0^d f_lo dz (analytic)."""
-    return (np.sin(kz * d) / kz
-            - 1j * rl * (np.cos(kz * d) - 1.0) / kz)
+    xp = xp_of(kz)
+    return (xp.sin(kz * d) / kz
+            - 1j * rl * (xp.cos(kz * d) - 1.0) / kz)
 
 
 def _int_fhi(kz, rh, d):
     """int_0^d f_hi dz (analytic)."""
-    return (np.sin(kz * d) / kz
-            + 1j * rh * (1.0 - np.cos(kz * d)) / kz)
+    xp = xp_of(kz)
+    return (xp.sin(kz * d) / kz
+            + 1j * rh * (1.0 - xp.cos(kz * d)) / kz)
 
 
 def cross_layer_x(k, li, kind, lj):
@@ -272,7 +280,7 @@ def cross_layer_x(k, li, kind, lj):
         # termination above layer i: interface ladder, or the PEC
         # cover wall for the topmost layer
         return (zup[i + 1][0] / zc) if i + 1 <= nlay - 1 else \
-            np.zeros_like(zc)
+            xp_of(zc).zeros_like(zc)
     if lj >= top:
         cur = k["i_hi"]
         for i in range(top, lj):
@@ -286,10 +294,10 @@ def cross_layer_x(k, li, kind, lj):
         for i in range(bot - 1, lj, -1):
             kz, zc, _, d = lay[i]
             rl = (zdn[i][0] / zc) if i > 0 else \
-                np.zeros_like(zc)               # floor short
+                xp_of(zc).zeros_like(zc)        # floor short
             cur = cur / _flo(kz, rl, d)
         kz, zc, _, d = lay[lj]
-        rl = (zdn[lj][0] / zc) if lj > 0 else np.zeros_like(zc)
+        rl = (zdn[lj][0] / zc) if lj > 0 else xp_of(zc).zeros_like(zc)
         return cur * _int_flo(kz, rl, d) / _flo(kz, rl, d)
     raise ValueError("cross_layer_x called on the source layer")
 
@@ -298,29 +306,26 @@ VIA_SIGN = 1.0      # Z_vh sign convention; pinned by the grounded-
                     # stub test (inductive Im(Zin) > 0 at low f)
 
 
-def extend_with_vias(ml, freq, z, vias):
-    """Augment a MultiRooftopZ matrix with via DOFs. vias =
-    [(layer_idx, ic, jc, kind), ...], kind in ('span', 'ground'):
-    'span' = between interfaces layer_idx..layer_idx+1, 'ground' =
-    layer 0 floor via (layer_idx must be 0). Returns the augmented
-    (n+nv) x (n+nv) matrix. M3.4: via-via coupling includes CROSS
-    LAYER mutuals (chained current integral, cross_layer_x)."""
-    t = ml.rz[0]._tables()
+def via_blocks(ml, freq, vias, xp=np):
+    """(cols, dvv): via-to-horizontal coupling columns (n, nv) and
+    the via-via block (nv, nv). Shared by the dense extension
+    (extend_with_vias) and the M3.5 matrix-free bordered solve."""
+    t = ml.rz[0]._tables_dev(xp)
     a, b = ml.a, ml.b
     nx, ny = ml.nx, ml.ny
     dx, dy = a / nx, b / ny
     kx, ky = t["kx"], t["ky"]
     krho2 = t["krho2"]
-    krho = np.sqrt(krho2)
+    krho = xp.sqrt(krho2)
     w = 2 * np.pi * freq
     nv = len(vias)
     n = ml.n
-    zz = np.zeros((n + nv, n + nv), complex)
-    zz[:n, :n] = z
+    cols = xp.empty((n, nv), complex)
+    dvv = xp.empty((nv, nv), complex)
     # via transverse transforms (sin-sin family, m,n >= 1 content;
     # m=0 or n=0 rows vanish through sin(0))
-    sx = dx * np.sinc(kx * dx / 2 / np.pi)
-    sy = dy * np.sinc(ky * dy / 2 / np.pi)
+    sx = dx * xp.sinc(kx * dx / 2 / np.pi)
+    sy = dy * xp.sinc(ky * dy / 2 / np.pi)
     tabs = {}
     xtabs = {}
     for p, (li, ic, jc, kind) in enumerate(vias):
@@ -337,8 +342,8 @@ def extend_with_vias(ml, freq, z, vias):
         # transform of the UNIT-TOTAL-CURRENT tube: density
         # 1/(dx dy) over the cell
         tp = (sx[:, None] * sy[None, :]
-              * np.sin(kx * (ic + 0.5) * dx)[:, None]
-              * np.sin(ky * (jc + 0.5) * dy)[None, :]) / (dx * dy)
+              * xp.sin(kx * (ic + 0.5) * dx)[:, None]
+              * xp.sin(ky * (jc + 0.5) * dy)[None, :]) / (dx * dy)
         # --- via-via: same layer = TL term + DIRECT term; cross
         # layer (M3.4) = -g_i g_j X with X the chained current
         # integral (no direct term off the source layer) ---
@@ -347,11 +352,11 @@ def extend_with_vias(ml, freq, z, vias):
             if q < p:
                 continue
             tq = (sx[:, None] * sy[None, :]
-                  * np.sin(kx * (ic2 + 0.5) * dx)[:, None]
-                  * np.sin(ky * (jc2 + 0.5) * dy)[None, :]) \
+                  * xp.sin(kx * (ic2 + 0.5) * dx)[:, None]
+                  * xp.sin(ky * (jc2 + 0.5) * dy)[None, :]) \
                 / (dx * dy)
             if (lj, kind2) == (li, kind):
-                val = np.sum((2 / a) * (2 / b) * tp * tq
+                val = xp.sum((2 / a) * (2 / b) * tp * tq
                              * (-g * g * k["dbl"]
                                 + k["d"] / (1j * w * eps)))
             else:
@@ -360,18 +365,40 @@ def extend_with_vias(ml, freq, z, vias):
                     xtabs[ckey] = cross_layer_x(k, li, kind, lj)
                 g_j = krho / (1j * w * EPS0
                               * ml.stack.layers[lj][0])
-                val = np.sum((2 / a) * (2 / b) * tp * tq
+                val = xp.sum((2 / a) * (2 / b) * tp * tq
                              * (-g * g_j * xtabs[ckey]))
-            zz[n + p, n + q] = zz[n + q, n + p] = val
+            dvv[p, q] = dvv[q, p] = val
         # --- via-horizontal, every level ---
         for ql, r in enumerate(ml.rz):
             if_l = ml.ifaces[ql]
             vresp = _vresp_at(k, li, kind, if_l, ml.stack)
             wmode = VIA_SIGN * (2 / a) * (2 / b) * g * vresp * tp
-            col = _via_h_column(r, wmode, krho, kx, ky, t)
+            col = _via_h_column(r, wmode, krho, kx, ky, t, xp)
             o = ml.off[ql]
-            zz[o:o + r.n, n + p] = col
-            zz[n + p, o:o + r.n] = col
+            cols[o:o + r.n, p] = col
+    return cols, dvv
+
+
+def extend_with_vias(ml, freq, z, vias, xp=np, out=None):
+    """Augment a MultiRooftopZ matrix with via DOFs. vias =
+    [(layer_idx, ic, jc, kind), ...], kind in ('span', 'ground'):
+    'span' = between interfaces layer_idx..layer_idx+1, 'ground' =
+    layer 0 floor via (layer_idx must be 0). Returns the augmented
+    (n+nv) x (n+nv) matrix (on xp). With `out` (preallocated, with
+    Z already assembled into out[:n, :n] - the M3.5 no-copy path) z
+    is ignored. M3.4: via-via coupling includes CROSS LAYER mutuals
+    (chained current integral, cross_layer_x)."""
+    n = ml.n
+    nv = len(vias)
+    if out is None:
+        zz = xp.zeros((n + nv, n + nv), complex)
+        zz[:n, :n] = z
+    else:
+        zz = out
+    cols, dvv = via_blocks(ml, freq, vias, xp)
+    zz[:n, n:] = cols
+    zz[n:, :n] = cols.T
+    zz[n:, n:] = dvv
     return zz
 
 
@@ -396,30 +423,32 @@ def _vresp_at(k, li, kind, if_l, stack):
             kz, zctm, _, d = k["lay"][i]
             v = v * _vratio(kz, zctm, d, k["zdn"][i][0])
     else:
-        v = np.zeros_like(k["v_hi"])
+        v = xp_of(k["v_hi"]).zeros_like(k["v_hi"])
     return v
 
 
-def _via_h_column(r, wmode, krho, kx, ky, t):
+def _via_h_column(r, wmode, krho, kx, ky, t, xp=np):
     """<B_h, Ex/Ey from the via> for every DOF of one level:
     Ex = (kx/krho) V phi_cos_sin; test transforms are the level's
     rooftop transforms (Fx Fy / Gx Gy are inside t's prefactors -
-    rebuild the bare transforms here)."""
+    rebuild the bare transforms here). The DOF positions sit on the
+    grid lattice, so the modal sum collapses onto the cos/sin GEMM
+    tables (M3.5): two small GEMMs + an O(n) gather instead of the
+    O(modes x dofs) einsum that was ~half the fill wall-clock."""
     a, b = r.a, r.b
     dx, dy = a / r.nx, b / r.ny
-    fx = dx * np.sinc(kx * dx / 2 / np.pi) ** 2
-    fy = dy * np.sinc(ky * dy / 2 / np.pi)
-    gx = dx * np.sinc(kx * dx / 2 / np.pi)
-    gy = dy * np.sinc(ky * dy / 2 / np.pi) ** 2
+    fx = dx * xp.sinc(kx * dx / 2 / np.pi) ** 2
+    fy = dy * xp.sinc(ky * dy / 2 / np.pi)
+    gx = dx * xp.sinc(kx * dx / 2 / np.pi)
+    gy = dy * xp.sinc(ky * dy / 2 / np.pi) ** 2
     wx = -wmode * (kx[:, None] / krho) * fx[:, None] * fy[None, :]
     wy = -wmode * (ky[None, :] / krho) * gx[:, None] * gy[None, :]
-    col = np.empty(r.n, complex)
-    cosx = np.cos(np.outer(kx, r.ix * dx))
-    siny = np.sin(np.outer(ky, (r.jx + 0.5) * dy))
-    col[:r.nux] = np.einsum('mn,md,nd->d', wx, cosx, siny,
-                            optimize=True) * r.wx_half
-    sinx = np.sin(np.outer(kx, (r.iy + 0.5) * dx))
-    cosy = np.cos(np.outer(ky, r.jy * dy))
-    col[r.nux:] = np.einsum('mn,md,nd->d', wy, sinx, cosy,
-                            optimize=True) * r.wy_half
+    ix, jx, iy, jy, wxh, wyh = r._dofs_dev(xp)
+    col = xp.empty(r.n, complex)
+    # cos(pi m i/nx) = cmr[m, i]; sin(pi n (j+1/2)/ny) = snv[n, j+1]
+    tx = t["cmr"].T @ wx @ t["snv"]
+    col[:r.nux] = tx[ix, jx + 1] * wxh
+    # sin(pi m (i+1/2)/nx) = smu[m, i+1]; cos(pi n j/ny) = cns[n, j]
+    ty = t["smu"].T @ wy @ t["cns"]
+    col[r.nux:] = ty[iy + 1, jy] * wyh
     return col
