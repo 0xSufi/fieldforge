@@ -135,6 +135,18 @@ def test_spectral_solve_matches_dense():
         (np.abs(s_spec - s_dense).max(), info)
 
 
+def test_spectral_tile_prec_matches_dense():
+    """The exact near-field tile preconditioner path (M3.6,
+    off-by-default) still converges to the dense S."""
+    from mom.spectral import solve_iports_spectral
+    m = _stub_model()
+    s_dense, _ = solve_iports(m, 3e9)
+    s_spec, _, info = solve_iports_spectral(m, 3e9, tol=1e-10,
+                                            tile_prec=True)
+    assert max(info["relres"]) < 1e-8
+    assert np.max(np.abs(s_spec - s_dense)) < 1e-6
+
+
 @gpu_only
 def test_gpu_fill_matches_cpu():
     """assemble + extend_with_vias on cupy == numpy, < 1e-10 rel

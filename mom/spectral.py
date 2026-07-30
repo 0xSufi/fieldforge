@@ -169,6 +169,126 @@ def _gmres(op, b, xp, tol, restart, maxiter, m_inv=None):
     return x, cnt["n"], rel
 
 
+class _TilePrec:
+    """Near-field block preconditioner: DOFs partitioned by grid
+    tiles (all levels of a tile together - broadside coupling
+    stays inside the block); each tile's dense block is EXACT -
+    gathered from the per-pair kc lattice tables with the same
+    gather helpers the dense fill uses - and c64 LU-factored. The
+    via/port DOFs form one extra exact tile (dvv).
+
+    M3.6 scale verdict (cp_exp_ramp 233k, 2 GHz): WORSE than
+    point-Jacobi - 9.6e-3/1.7e-4 after 2.8k/3.8k iters (1059 s)
+    vs Jacobi's 3.2e-5, at ~9x the per-iteration cost; a
+    geometric two-level coarse-grid (4x dx, exact c64 coarse LU,
+    91% dofs mapped) also plateaus at 6.7e-5/4.4e-5 (315 s). The
+    stagnation is a cluster of near-resonant pour/box modes whose
+    fine structure neither local blocks nor a coarser operator
+    represents - deflation/shifted-operator preconditioning is
+    the open M3.7+ item. Kept (correct, tested) but OFF by
+    default."""
+
+    def __init__(self, ml, op, cols, dvv, xp, tile=16):
+        if xp is np:
+            from scipy.linalg import lu_factor, lu_solve
+        else:
+            from cupyx.scipy.linalg import lu_factor, lu_solve
+        self._lu_solve = lu_solve
+        self.xp = xp
+        n = ml.n
+        self.n_all = n + dvv.shape[0]
+        # kc lattice tables per level pair from the operator's
+        # mode-space weights (small grids on the spectral path)
+        t = ml.rz[0]._tables_dev(xp)
+        kcs = {}
+        for (qa, qb), (wxx, wyy, wxy) in op.w.items():
+            kcs[(qa, qb)] = (t["cmr"].T @ wxx @ t["cns"],
+                            t["cmr"].T @ wyy @ t["cns"],
+                            t["smu"].T @ wxy @ t["snv"])
+        # tile membership: global dof index lists per (ti, tj)
+        from .rooftop import _gather_xx, _gather_xy, _gather_yy
+        tiles = {}
+        for q, r in enumerate(ml.rz):
+            o = ml.off[q]
+            for kind, ii, jj, off in (
+                    ("x", r.ix, r.jx, 0), ("y", r.iy, r.jy, r.nux)):
+                ti = ii // tile
+                tj = jj // tile
+                for d in range(len(ii)):
+                    tiles.setdefault(
+                        (int(ti[d]), int(tj[d])), []).append(
+                            (q, kind, d, o + off + d))
+        self.blocks = []
+        for key in sorted(tiles):
+            mem = tiles[key]
+            gidx = np.array([m[3] for m in mem], np.int64)
+            nb = len(mem)
+            blk = xp.empty((nb, nb), complex)
+            # per level-pair sub-blocks via the exact gathers
+            for qa in range(len(ml.rz)):
+                for qb in range(len(ml.rz)):
+                    kc_xx, kc_yy, ks_xy = \
+                        kcs[(min(qa, qb), max(qa, qb))]
+                    ra, rb = ml.rz[qa], ml.rz[qb]
+                    da = ra._dofs_dev(xp)
+                    db = rb._dofs_dev(xp)
+                    ax = [i for i, m in enumerate(mem)
+                          if m[0] == qa and m[1] == "x"]
+                    ay = [i for i, m in enumerate(mem)
+                          if m[0] == qa and m[1] == "y"]
+                    bx = [i for i, m in enumerate(mem)
+                          if m[0] == qb and m[1] == "x"]
+                    by = [i for i, m in enumerate(mem)
+                          if m[0] == qb and m[1] == "y"]
+                    lax = np.array([mem[i][2] for i in ax], int)
+                    lay = np.array([mem[i][2] for i in ay], int)
+                    lbx = np.array([mem[i][2] for i in bx], int)
+                    lby = np.array([mem[i][2] for i in by], int)
+                    if len(ax) and len(bx):
+                        sub = xp.empty((len(ax), len(bx)), complex)
+                        _gather_xx(kc_xx, da[0][lax], da[1][lax],
+                                   da[4][lax], db[0][lbx],
+                                   db[1][lbx], db[4][lbx], sub)
+                        blk[np.ix_(ax, bx)] = sub
+                    if len(ay) and len(by):
+                        sub = xp.empty((len(ay), len(by)), complex)
+                        _gather_yy(kc_yy, da[2][lay], da[3][lay],
+                                   da[5][lay], db[2][lby],
+                                   db[3][lby], db[5][lby], sub)
+                        blk[np.ix_(ay, by)] = sub
+                    if len(ax) and len(by):
+                        sub = xp.empty((len(ax), len(by)), complex)
+                        _gather_xy(ks_xy, da[0][lax], da[1][lax],
+                                   da[4][lax], db[2][lby],
+                                   db[3][lby], db[5][lby], xp, sub)
+                        blk[np.ix_(ax, by)] = sub
+                    if len(ay) and len(bx):
+                        sub = xp.empty((len(bx), len(ay)), complex)
+                        _gather_xy(ks_xy, db[0][lbx], db[1][lbx],
+                                   db[4][lbx], da[2][lay],
+                                   da[3][lay], da[5][lay], xp, sub)
+                        blk[np.ix_(ay, bx)] = sub.T
+            lu, piv = lu_factor(blk.astype(xp.complex64),
+                                overwrite_a=True,
+                                check_finite=False)
+            self.blocks.append((xp.asarray(gidx), lu, piv))
+        if dvv.shape[0]:
+            lu, piv = lu_factor(dvv.astype(xp.complex64),
+                                overwrite_a=True,
+                                check_finite=False)
+            gidx = xp.asarray(np.arange(n, self.n_all))
+            self.blocks.append((gidx, lu, piv))
+
+    def __call__(self, v):
+        xp = self.xp
+        out = xp.empty(self.n_all, v.dtype)
+        for gidx, lu, piv in self.blocks:
+            out[gidx] = self._lu_solve(
+                (lu, piv), v[gidx].astype(xp.complex64),
+                check_finite=False).astype(v.dtype)
+        return out
+
+
 class _Bordered:
     """[[A, B], [B^T, D]] apply: spectral horizontal A + dense via
     border. Solving the bordered system directly needs only ONE
@@ -203,7 +323,7 @@ class _Bordered:
 
 
 def _refined_solve(op128, op32, b, xp, tol, restart, maxiter,
-                   inner_tol=1e-3, outers=10):
+                   inner_tol=1e-3, outers=10, prec=None):
     """Two-precision Krylov: c64 FGMRES inner solves (~20x cheaper
     matvec on GeForce), c128 residual outer (one full-precision
     matvec per outer). The inner engine is mom.gpu._fgmres - the
@@ -215,8 +335,9 @@ def _refined_solve(op128, op32, b, xp, tol, restart, maxiter,
     ~inner_tol, so a handful of outers reach 1e-7-class residuals.
     Returns (x, rel, total_iters)."""
     from .gpu import _fgmres
-    d32 = op32.diag()
-    prec = lambda v: v / d32                 # noqa: E731
+    if prec is None:
+        d32 = op32.diag()
+        prec = lambda v: v / d32             # noqa: E731
     bnorm = float(xp.linalg.norm(b))
     x = xp.zeros(op128.shape[0], complex)
     total = 0
@@ -235,7 +356,8 @@ def _refined_solve(op128, op32, b, xp, tol, restart, maxiter,
 
 
 def solve_iports_spectral(model, freq, xp=np, tol=1e-7,
-                          restart=600, maxiter=8000, jacobi=True):
+                          restart=600, maxiter=8000, jacobi=True,
+                          tile_prec=False):
     """S at the interior ports through the matrix-free bordered
     solve. Returns (s, y, info); info carries per-port iteration
     and residual numbers - the honest scale record for the p34
@@ -251,6 +373,12 @@ def solve_iports_spectral(model, freq, xp=np, tol=1e-7,
     op128 = _Bordered(SpectralZ(ml, freq, xp=xp), cols, dvv)
     op32 = _Bordered(
         SpectralZ(ml, freq, xp=xp, dtype=np.complex64), cols, dvv)
+    # default = point-Jacobi inside _refined_solve; tile_prec=True
+    # swaps in the exact near-field blocks (slower and no better
+    # at scale - see _TilePrec docstring - but useful on small
+    # fixtures and kept under test)
+    prec = _TilePrec(ml, op128.h, cols, dvv, xp) if tile_prec \
+        else None
     nt = ml.n + nv
     y = np.empty((np_, np_), complex)
     info = {"iters": [], "relres": []}
@@ -258,7 +386,8 @@ def solve_iports_spectral(model, freq, xp=np, tol=1e-7,
         b = xp.zeros(nt, complex)
         b[ml.n + n0 + q] = 1.0
         x, rel, iters = _refined_solve(op128, op32, b, xp, tol,
-                                       restart, maxiter)
+                                       restart, maxiter,
+                                       prec=prec)
         xi = x[ml.n + n0:ml.n + n0 + np_]
         y[:, q] = xi if xp is np else xp.asnumpy(xi)
         info["iters"].append(iters)
