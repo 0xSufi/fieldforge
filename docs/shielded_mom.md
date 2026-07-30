@@ -354,3 +354,45 @@ at real-board sizes they cost more memory than Z itself.
   cp_exp_pulse/ramp spectral-GMRES stagnation (relres 4.6e-5 /
   8.0e-5 after ~2.4k iters/port — the M3.6 preconditioner item),
   cp_hubble_adc still trips the |kz|d guard on its drop grid.
+
+## M3.6: the two M3.5 ceilings, sweeps, gauntlet v4
+
+- **Fold-chunked spectral stage** (`_kc_tables` big path): the
+  transform tables are periodic in the MODE index (cmr/cns every
+  2nx/2ny rows exactly; smu/snv with (−1)^k), so the m/n mode sums
+  FOLD onto one period in exact c128 before lattice-sized GEMMs —
+  no big FP64 GEMMs and no precision trade (a c64 GEMM loses
+  1e-3-class accuracy to modal cancellation, convicted). Sub-chunks
+  inside fold blocks bound live temps; krho2/pre_* rebuild per
+  sub-chunk from separable factors (the full-grid device tables
+  alone were ~10 GB on jetson_can); pool defrag between assembly
+  stages (mixed-size free lists exhausted 24 GB while "free").
+  Gates: jetson_can drop 23.2k DOFs / **307M modes / 4 levels: GPU
+  212.5 s vs 5690 s CPU = 26.8×**, dS vs banked S 2.8e-10;
+  cp_main_cv_a 92M modes: **14.4 s vs 378 s = 26.3×**, dS 1.5e-9.
+  CPU path bit-identical throughout.
+- **Preconditioner: CONVICTED, three-way ladder** (cp_exp_ramp
+  233k, 2 GHz): point-Jacobi 5401 iters → 3.2e-5; exact near-field
+  tile blocks (`_TilePrec`, kept off-by-default under test) 2.8k/
+  3.8k iters → **9.6e-3/1.7e-4, worse at 9× the cost**; two-level
+  coarse grid (4× dx, exact shifted-c64 coarse LU, 91% dofs
+  mapped, additive Jacobi) 5401+5401 iters → 6.7e-5/4.4e-5. The
+  stagnation is a cluster of near-resonant pour/box modes whose
+  fine structure neither local blocks nor a coarser operator
+  represents — deflation / shifted-operator preconditioning is
+  the open M3.7+ research item.
+- **Band sweeps** (`gen_p35_sweep.py`): repeated `solve_iports`
+  under `FF_MOM_GPU=1` reuses all frequency-independent tables and
+  device caches — hackrf native 21 pts 0.5–4 GHz: first 6.89 s,
+  rest max 5.57 s / mean 4.85 s (gate <8 s/pt); band .s2p in
+  /data2/fieldforge/p35/.
+- **Gauntlet v4** (`gen_p35_gpu.py` → `p35_gpu.json`): **13/13
+  mapped, 10/10 solvable nets clean — ALL on GPU paths** (the
+  ≥11 target presumed cp_exp landing via the preconditioner;
+  with it convicted, 10 of 13 is the attainable maximum:
+  hubble |kz|d-guarded, cp_exp pair Krylov-stagnated with the
+  m36b ladder in their rows). jetson_can 212 s (26.8× vs its p34
+  CPU wall), cp_main_cv_a 13.5 s (28×), dS vs banked CPU S
+  6.3e-11 / 2.0e-10; `solve_mixed` tol 1e-10 (S-reciprocity
+  lands at ~solver-tol on multi-port nets). Touchstone per clean
+  net in /data2/fieldforge/p35/.

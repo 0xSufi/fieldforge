@@ -586,3 +586,31 @@ M3.5 (2026-07-30, commits 0f2a63a/b518e99/+): GPU MoM ON THE RIG.
    near-field preconditioner for the spectral path; chunked
    spectral stage (mode-m axis) to lift the GPU dense
    mode-grid ceiling.
+
+M3.6 (2026-07-30, commits d872869/f01d30a/2836b6d/+): CEILINGS.
+1. FOLD-CHUNKED SPECTRAL STAGE: mode-index periodicity folds the
+   m/n sums onto one 2nx x 2ny period in exact c128 (c64 GEMMs
+   convicted: 7.4e-3 dS from modal cancellation); sub-chunked
+   fold blocks + separable krho2/pre_* factors (full-grid device
+   tables were ~10 GB alone) + pool defrag between stages.
+   jetson_can 307M modes: GPU 212.5 s vs 5690 s = 26.8x, dS
+   2.8e-10; cp_main_cv_a 92M: 14.4 s vs 378 s = 26.3x, dS 1.5e-9.
+2. PRECONDITIONER CONVICTED (three-way ladder, cp_exp_ramp 233k):
+   point-Jacobi 5401 it -> 3.2e-5; exact near-field tile blocks
+   -> 9.6e-3/1.7e-4 WORSE at 9x cost; two-level coarse grid (4x
+   dx, exact c64 coarse LU, 91% mapped) -> 6.7e-5/4.4e-5. Near-
+   resonant pour/box mode cluster; deflation/shifted-operator =
+   M3.7+ research item. _TilePrec kept off-default under test.
+3. BAND SWEEPS: repeated solve_iports reuses all caches - hackrf
+   native 21 pts 0.5-4 GHz: first 6.89 s, rest max 5.57 s mean
+   4.85 s (< 8 s/pt gate); band .s2p -> /data2/fieldforge/p35/.
+4. GAUNTLET v4 (p35_gpu.json): 13/13 mapped, 10/10 solvable nets
+   clean, ALL on GPU paths - can 212 s (26.8x), cv_a 13.5 s (28x),
+   dS vs banked 6.3e-11/2.0e-10; solve_mixed tol -> 1e-10 (recip
+   ~solver-tol on multi-port). >=11 presumed cp_exp landing via
+   item 2; convicted -> 10/13 is the attainable max, stated in
+   the report. Touchstone -> /data2/fieldforge/p35/.
+5. WIRE-UP: dev-box tier 52 passed + 3 GPU-skips 5m35s (numpy
+   1.26); rig tier re-run after the M3.6 commits (numpy 2.5);
+   docs/p1-status/memory current; commits d872869 f01d30a
+   2836b6d 09bf0b3 + wire-up.
