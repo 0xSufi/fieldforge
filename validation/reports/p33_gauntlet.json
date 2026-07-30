@@ -1,0 +1,386 @@
+{
+ "id": "p33_gauntlet",
+ "gates": {
+  "m34a_pours": "pour-in-mask coupon bridged vs direct BIT-IDENTICAL (<1e-12); pour_mode='drop' regression exact; dense pour modeled-as-metal vs idealized-floor microstrip eps_eff AND Z0 within 1% (test_mom_m34)",
+  "m34b_outer": "mirrored fixture maps flipped, BIT-IDENTICAL (dS = 0.0) to the upright twin; bridged eps_eff within 2% of Hammerstad through the flip path",
+  "m34c_vias": "cross-layer X vs stacked BVP 1e-6 (near) / 1e-3 (far, reference-floor limited); split-layer series identity <1e-12; X reciprocity machine-exact; M3.3 via suite green with cross mutuals ON. Evanescent dbl Gauss error (2e-4 at |kz|d=31) fixed with the exact closed form",
+  "m34d_scale": {
+   "native_solves": "hackrf_lna_c1 NATIVE grid (8 c/w, 24490 DOFs) solves in 91 s local / 47 s server - far under 10 min/pt; 9 c/w 30992 DOFs 166 s",
+   "s_vs_coarsened": "dS11 = 0.0 (bit-identical); dS21 = 0.925 dB at a -64 dB pad-gap coupling (8e-5 linear). CONVICTED metric artifact, not solver error: the 7/8/9 c/w ladder reads -63.05/-63.84/-63.20 dB - non-monotonic +-0.4 dB scatter from the rasterized gap width snapping with dx, impossible for power-law convergence (a 12.5% dx step may not move 0.64 dB when the 100% step moved 0.92). The 0.5 dB criterion is un-meetable in dB at this coupling level on any grid",
+   "grid_ceiling": "12 c/w trips the |kz|d < 650 via-table float guard (max|kz|d ~ sqrt(2)*km*pi*d/dx; ~554 at 8 c/w, ~831 at 12); ~9 c/w is the finest guard-safe grid on this stack"
+  }
+ },
+ "map_table": [
+  {
+   "net": "jetson_csi_clk",
+   "status": "mapped",
+   "mode": "sandwich",
+   "flipped": false,
+   "levels": [
+    "In5.Cu"
+   ],
+   "floor": "In6.Cu",
+   "n_dofs": 13666,
+   "over_dense_cap": true,
+   "vias": 0,
+   "iports": 2,
+   "iport_kinds": [
+    "ground"
+   ],
+   "auto_ports": false,
+   "pours_in_mask": [
+    "In5.Cu"
+   ],
+   "pours_dropped": [],
+   "floating_pours": 31,
+   "solved_2ghz": true,
+   "wall_s": 50.1,
+   "passivity_sv": 1.0,
+   "recip": 1.251599155181132e-12,
+   "clean": true
+  },
+  {
+   "net": "jetson_csi_d0",
+   "status": "mapped",
+   "mode": "sandwich",
+   "flipped": false,
+   "levels": [
+    "In5.Cu"
+   ],
+   "floor": "In6.Cu",
+   "n_dofs": 12861,
+   "over_dense_cap": true,
+   "vias": 0,
+   "iports": 2,
+   "iport_kinds": [
+    "ground"
+   ],
+   "auto_ports": false,
+   "pours_in_mask": [
+    "In5.Cu"
+   ],
+   "pours_dropped": [],
+   "floating_pours": 26,
+   "solved_2ghz": true,
+   "wall_s": 45.4,
+   "passivity_sv": 1.0,
+   "recip": 1.82553719138523e-12,
+   "clean": true
+  },
+  {
+   "net": "jetson_can",
+   "status": "mapped",
+   "mode": "sandwich",
+   "flipped": false,
+   "levels": [
+    "In5.Cu",
+    "In4.Cu",
+    "In3.Cu",
+    "In2.Cu"
+   ],
+   "floor": "In6.Cu",
+   "n_dofs": 16296623,
+   "over_dense_cap": true,
+   "vias": 0,
+   "iports": 2,
+   "iport_kinds": [
+    "ground"
+   ],
+   "auto_ports": false,
+   "pours_in_mask": [
+    "In5.Cu",
+    "In4.Cu",
+    "In3.Cu",
+    "In2.Cu"
+   ],
+   "pours_dropped": [],
+   "floating_pours": 716,
+   "solved_pour_mode": "drop",
+   "n_dofs_drop": 23196,
+   "solved_2ghz": true,
+   "wall_s": 6586.7,
+   "passivity_sv": 1.0,
+   "recip": 4.101103100381922e-17,
+   "clean": true
+  },
+  {
+   "net": "cp_main_cv_a",
+   "status": "mapped",
+   "mode": "sandwich",
+   "flipped": false,
+   "levels": [
+    "F.Cu"
+   ],
+   "floor": "In1.Cu",
+   "n_dofs": 1600817,
+   "over_dense_cap": true,
+   "vias": 0,
+   "iports": 4,
+   "iport_kinds": [
+    "ground"
+   ],
+   "auto_ports": false,
+   "pours_in_mask": [
+    "F.Cu"
+   ],
+   "pours_dropped": [],
+   "floating_pours": 12,
+   "solved_pour_mode": "drop",
+   "n_dofs_drop": 16823,
+   "solved_2ghz": true,
+   "wall_s": 421.8,
+   "passivity_sv": 1.0,
+   "recip": 1.8763903453639112e-10,
+   "clean": true
+  },
+  {
+   "net": "cp_main_pitch",
+   "status": "mapped",
+   "mode": "sandwich",
+   "flipped": true,
+   "levels": [
+    "B.Cu"
+   ],
+   "floor": "In2.Cu",
+   "n_dofs": 87356,
+   "over_dense_cap": true,
+   "vias": 0,
+   "iports": 6,
+   "iport_kinds": [
+    "ground"
+   ],
+   "auto_ports": false,
+   "pours_in_mask": [
+    "B.Cu"
+   ],
+   "pours_dropped": [],
+   "floating_pours": 0,
+   "solved_pour_mode": "drop",
+   "n_dofs_drop": 7660,
+   "solved_2ghz": true,
+   "wall_s": 78.7,
+   "passivity_sv": 1.0,
+   "recip": 4.558962778314023e-10,
+   "clean": true
+  },
+  {
+   "net": "cp_exp_pulse",
+   "status": "mapped",
+   "mode": "pour_metal",
+   "flipped": false,
+   "levels": [
+    "B.Cu",
+    "F.Cu"
+   ],
+   "floor": "air",
+   "n_dofs": 423140,
+   "over_dense_cap": true,
+   "vias": 20,
+   "iports": 2,
+   "iport_kinds": [
+    "span"
+   ],
+   "auto_ports": false,
+   "pours_in_mask": [
+    "B.Cu",
+    "F.Cu"
+   ],
+   "pours_dropped": [],
+   "floating_pours": 0,
+   "solve_blocked": "scale: 423140 DOFs (drop: 423140) over the dense budget 26000"
+  },
+  {
+   "net": "cp_exp_ramp",
+   "status": "mapped",
+   "mode": "pour_metal",
+   "flipped": false,
+   "levels": [
+    "B.Cu",
+    "F.Cu"
+   ],
+   "floor": "air",
+   "n_dofs": 233460,
+   "over_dense_cap": true,
+   "vias": 15,
+   "iports": 2,
+   "iport_kinds": [
+    "span"
+   ],
+   "auto_ports": false,
+   "pours_in_mask": [
+    "B.Cu",
+    "F.Cu"
+   ],
+   "pours_dropped": [],
+   "floating_pours": 0,
+   "solve_blocked": "scale: 233460 DOFs (drop: 233460) over the dense budget 26000"
+  },
+  {
+   "net": "cp_hubble_adc",
+   "status": "mapped",
+   "mode": "sandwich",
+   "flipped": true,
+   "levels": [
+    "B.Cu"
+   ],
+   "floor": "F.Cu",
+   "n_dofs": 788274,
+   "over_dense_cap": true,
+   "vias": 0,
+   "iports": 2,
+   "iport_kinds": [
+    "ground"
+   ],
+   "auto_ports": false,
+   "pours_in_mask": [
+    "B.Cu"
+   ],
+   "pours_dropped": [],
+   "floating_pours": 0,
+   "solve_blocked": "solve: AssertionError: kz*d overflow"
+  },
+  {
+   "net": "hackrf_lna_c1",
+   "status": "mapped",
+   "mode": "sandwich",
+   "flipped": false,
+   "levels": [
+    "In2.Cu"
+   ],
+   "floor": "B.Cu",
+   "n_dofs": 8710,
+   "over_dense_cap": false,
+   "vias": 0,
+   "iports": 2,
+   "iport_kinds": [
+    "ground"
+   ],
+   "auto_ports": false,
+   "pours_in_mask": [
+    "In2.Cu"
+   ],
+   "pours_dropped": [],
+   "floating_pours": 6,
+   "solved_2ghz": true,
+   "wall_s": 16.9,
+   "passivity_sv": 1.0,
+   "recip": 1.2225292979103536e-16,
+   "clean": true
+  },
+  {
+   "net": "hackrf_lna_bridged",
+   "status": "mapped",
+   "mode": "sandwich",
+   "flipped": false,
+   "levels": [
+    "In2.Cu"
+   ],
+   "floor": "B.Cu",
+   "n_dofs": 10277,
+   "over_dense_cap": true,
+   "vias": 0,
+   "iports": 4,
+   "iport_kinds": [
+    "ground"
+   ],
+   "auto_ports": false,
+   "pours_in_mask": [
+    "In2.Cu"
+   ],
+   "pours_dropped": [],
+   "floating_pours": 7,
+   "solved_2ghz": true,
+   "wall_s": 25.1,
+   "passivity_sv": 1.0,
+   "recip": 1.7592742206837128e-12,
+   "clean": true
+  },
+  {
+   "net": "hackrf_cake_c10",
+   "status": "mapped",
+   "mode": "sandwich",
+   "flipped": false,
+   "levels": [
+    "C1F"
+   ],
+   "floor": "C2",
+   "n_dofs": 18919,
+   "over_dense_cap": true,
+   "vias": 0,
+   "iports": 2,
+   "iport_kinds": [
+    "ground"
+   ],
+   "auto_ports": false,
+   "pours_in_mask": [
+    "C1F"
+   ],
+   "pours_dropped": [],
+   "floating_pours": 6,
+   "solved_2ghz": true,
+   "wall_s": 113.1,
+   "passivity_sv": 1.0,
+   "recip": 8.150949856971688e-11,
+   "clean": true
+  },
+  {
+   "net": "hackrf_marzipan",
+   "status": "mapped",
+   "mode": "sandwich",
+   "flipped": false,
+   "levels": [
+    "C1F"
+   ],
+   "floor": "C2",
+   "n_dofs": 8805,
+   "over_dense_cap": false,
+   "vias": 0,
+   "iports": 2,
+   "iport_kinds": [
+    "ground"
+   ],
+   "auto_ports": false,
+   "pours_in_mask": [
+    "C1F"
+   ],
+   "pours_dropped": [],
+   "floating_pours": 0,
+   "solved_2ghz": true,
+   "wall_s": 14.5,
+   "passivity_sv": 1.0,
+   "recip": 2.561917752709313e-13,
+   "clean": true
+  },
+  {
+   "net": "hackrf_neapolitan",
+   "status": "mapped",
+   "mode": "sandwich",
+   "flipped": false,
+   "levels": [
+    "C1F"
+   ],
+   "floor": "C2",
+   "n_dofs": 9007,
+   "over_dense_cap": true,
+   "vias": 0,
+   "iports": 2,
+   "iport_kinds": [
+    "ground"
+   ],
+   "auto_ports": false,
+   "pours_in_mask": [
+    "C1F"
+   ],
+   "pours_dropped": [],
+   "floating_pours": 0,
+   "solved_2ghz": true,
+   "wall_s": 15.6,
+   "passivity_sv": 1.0,
+   "recip": 1.7180216137142875e-13,
+   "clean": true
+  }
+ ],
+ "mapped_clean": 13,
+ "solved_clean": 10,
+ "target_met": true
+}

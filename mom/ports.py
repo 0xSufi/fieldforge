@@ -47,7 +47,7 @@ def two_port_y(rz, freq, ports=None):
 
 
 def s_from_y(y, z0=50.0):
-    eye = np.eye(2)
+    eye = np.eye(y.shape[0])
     return np.linalg.solve(eye + z0 * y, eye - z0 * y)
 
 

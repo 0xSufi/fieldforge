@@ -5,6 +5,8 @@ from pathlib import Path
 
 import numpy as np
 
+trapz = getattr(np, "trapezoid", None) or np.trapz  # numpy 2.x rename
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
@@ -237,7 +239,7 @@ def test_gate_via_bvp_reference():
         z, V, cur = tl_section_bvp(kz, zc, d, zl, zh, npts=4001)
         k = section_kernels(np.array([kz]), np.array([zc]), d,
                             np.array([zl]), np.array([zh]))
-        assert abs(k["dbl"][0] / np.trapz(cur, z) - 1) < 1e-6
+        assert abs(k["dbl"][0] / trapz(cur, z) - 1) < 1e-6
         assert abs(k["i_lo"][0] / cur[0] - 1) < 1e-8
         assert abs(k["i_hi"][0] / cur[-1] - 1) < 1e-8
 

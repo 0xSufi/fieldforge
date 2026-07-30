@@ -207,5 +207,87 @@ coupon in ~23 s CPU (~230 ms/pt).
   clip-adjusted — upstream caveat). hackrf_lna_c1 solves end-to-end
   (reciprocity 4e-13, passivity 1.0000). Per-net gauntlet map table
   in `p32_ml.json`.
-- v1 limits: same-layer via-via mutuals only; |kz|·d < 650 guard;
-  pour-aware masks and clip-adjusted pad ports are future work.
+- v1 limits: |kz|·d < 650 guard (cross-layer via mutuals and
+  pour-aware masks landed in M3.4 below).
+
+## M3.4: real-board coverage (bridge v3 + via mutuals + scale)
+
+- **Pours as modeled metal** (`board_to_mom_ml`, M3.4a): coplanar
+  pours JOIN the mask (`pour_mode="mask"`; `"drop"` restores the
+  M3.3 signal-only masks). Boards with NO qualifying reference
+  (sparse-pour 2-layer) fall back to **pour-metal mode**: every
+  copper layer becomes a modeled level (signal + pour merged),
+  synthetic air floor/cover (8× the copper span), pours grounded
+  through their wall attach + GND stitching span vias, and pad
+  ports become SERIES-V SPAN vias between the signal cell and the
+  facing pour cell (a floor ground-via would be a stub through the
+  air standoff). Gates: pour-in-mask coupon bridged vs direct
+  bit-identical (<1e-12); dense pour modeled-as-metal vs
+  idealized-floor microstrip **eps_eff AND Z0 within 1%**.
+  `clip_geometry` now filters ports to the window; PortSpecs are
+  net-filtered; floating pour islands recorded.
+- **Outer routing / mirrored sandwich** (M3.4b): routed layers are
+  partitioned into groups by the reference planes; a group's floor
+  is the NEAREST ref below it (cover = nearest above, else air).
+  The M3.3 choice (group on the globally deepest ref) is kept
+  bit-compatible when it exists; a group with a ref only ABOVE it
+  is modeled by mirroring z — metal behind the new floor is
+  shielded away and excluded (this also fixes the M3.3 mis-model
+  that spanned levels across an interior reference plane, e.g.
+  jetson CSI In5+In3 across the In4 plane). Gates: mirrored
+  fixture ΔS = 0.0 vs its upright twin; bridged eps_eff within 2%
+  of Hammerstad through the flip path.
+- **Cross-layer via mutuals** (M3.4c, `cross_layer_x`): current is
+  continuous across the shunt-free interface cascade, so the
+  mutual is a chained integral — source-section end current
+  (`i_hi`/`i_lo`), per-layer transfer ratios (`1/f_hi(0)` up,
+  `1/f_lo(d)` down), analytic ∫I dz in the observation layer; no
+  direct term off the source layer; kernel −g_i·g_j·X. Validated
+  BEFORE the matrix against the stacked dense reference
+  `tl_stack_bvp`: near-layer X and same-layer dbl to 1e-6;
+  split-layer series identity Zaa+Zbb+2Zab = Z_unsplit to 1e-12;
+  X reciprocity machine-exact. **Trap: the eps-weighted form
+  g·X is NOT the invariant — G_I symmetry makes X itself
+  reciprocal.** Deep-decayed far couplings can sit below a dense
+  reference's float64 floor — the 'reference' is then noise while
+  the chain (all decaying factors) stays exact.
+- **Evanescent dbl fix**: the M3.3 Gauss-16 quadrature of the
+  same-layer double integral is unconverged for evanescent modes
+  (2e-4 at |kz|d = 31; worse toward the fine-board |kz|d ~ 300
+  tail) — the integrand carries an e^{|kz|(2z−d)} boundary layer.
+  |kz|d ≥ 15 now uses the exact closed form in the
+  decaying-exponential basis (ρ = (1−r)/(1+r) reflections,
+  stable at any |kz|d); `i_flo`/`i_fhi` are exact. Top-layer vias
+  terminate on the PEC cover.
+- **Scale** (M3.4c): the dense path is BLAS-bound — the Debian
+  reference BLAS costs 15× (hackrf 8710 DOFs: 207 s → 14 s
+  pipeline with an OpenBLAS numpy wheel). `dense_cap=None`
+  disables the auto-coarsen for native-grid solves:
+  hackrf_lna_c1 native = 24 490 DOFs, 91 s/pt, passivity 1.0,
+  recip 1e-15. The 9k default cap plus one auto-coarsen is
+  unchanged; over-cap models are recorded honestly
+  (`over_dense_cap`).
+- **Gauntlet v2** (`gen_p33_gauntlet.py` → `p33_gauntlet.json`):
+  the 13-net map table through bridge v3; nets over the solve
+  budget retry with `pour_mode="drop"` before being recorded
+  blocked-on-scale. Result: **13/13 mapped, 10 solved clean**
+  (passivity ≤ 1, recip < 1e-9; targets ≥12/≥4 met). Blockers,
+  honest: cp_exp_pulse/ramp are pour_metal-mode DOF blowups
+  (423k/233k, drop-mode identical — pours ARE the model there);
+  cp_hubble_adc's fine grid trips the `|kz|d < 650` via-table
+  float guard. The run surfaced two fixes: `s_from_y` hard-coded
+  `eye(2)` and crashed every >2-port net (M3.4 made those
+  reachable; now `eye(n)`), and `np.trapz` is gone in numpy 2.x
+  (test references now use a `trapezoid` compat alias —
+  the whole tier is green on numpy 1.26 and 2.5).
+- **Native-vs-coarsened (gate d)**: native solves easily (24 490
+  DOFs 91 s local / 47 s on the 128-thread server; 30 992 DOFs
+  166 s), ΔS11 = 0.0. ΔS21 = 0.925 dB — CONVICTED as a metric
+  artifact: the coupling is a −64 dB pad-gap C (8e-5 linear),
+  and the 7/8/9 c/w ladder reads −63.05/−63.84/−63.20 dB —
+  non-monotonic ±0.4 dB scatter from the rasterized gap width
+  snapping with dx (a 12.5 % dx step may not move 0.64 dB under
+  power-law convergence when the 100 % step moved 0.92). Grid
+  ceiling: 12 c/w trips the `|kz|d < 650` guard
+  (max|kz|d ≈ √2·km·π·d/dx: ~554 at 8 c/w, ~831 at 12) —
+  ~9 c/w is the finest guard-safe grid on this stack.

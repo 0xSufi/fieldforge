@@ -24,3 +24,4 @@ validation/reports/p12_ports_oems/
 core/build-march/
 # KiCad per-user session state written by headless opens
 *.kicad_prl
+.m34_work/

@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 
 import numpy as np
+
+trapz = getattr(np, "trapezoid", None) or np.trapz  # numpy 2.x rename
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -226,7 +228,7 @@ def test_gate_c_bvp_cross_layer_reference():
                          k["lay"][i][3]) for i in range(3)]
             z, v, i, bounds = tl_stack_bvp(sections, 1, 0.0, 0.0)
             sel = (z >= bounds[lj]) & (z <= bounds[lj + 1])
-            x_ref = np.trapz(i[sel], z[sel])
+            x_ref = trapz(i[sel], z[sel])
             assert abs(x[q] / x_ref - 1) < 1e-6, (lj, q, x[q],
                                                   x_ref)
     # and the same-layer dbl against the stacked reference too:
@@ -236,7 +238,7 @@ def test_gate_c_bvp_cross_layer_reference():
                      k["lay"][i][3]) for i in range(3)]
         z, v, i, bounds = tl_stack_bvp(sections, 1, 0.0, 0.0)
         sel = (z >= bounds[1]) & (z <= bounds[2])
-        dbl_ref = np.trapz(i[sel], z[sel])
+        dbl_ref = trapz(i[sel], z[sel])
         assert abs(k["dbl"][q] / dbl_ref - 1) < 1e-6
 
 
@@ -300,4 +302,4 @@ def test_gate_c3_cross_reciprocity_mixed():
                      kg["lay"][i][3]) for i in range(3)]
         z, v, i, bounds = tl_stack_bvp(sections, 0, 0.0, 0.0)
         sel = (z >= bounds[2]) & (z <= bounds[3])
-        assert abs(xg2[q] / np.trapz(i[sel], z[sel]) - 1) < 1e-3
+        assert abs(xg2[q] / trapz(i[sel], z[sel]) - 1) < 1e-3

@@ -485,3 +485,59 @@ both 3090s healthy - broadside twin + convergence runs done there).
 ws3 hardware change: 3090 REPLACED with a P5000 (Pascal sm_61) -
 the rig-built sm_86 libffdtd.so no longer runs there; cuda-ws3 CI
 tier needs an sm_61/multi-arch build before ws3 is a canary again.
+
+## M3.4 real-board coverage (2026-07-23)
+
+Bridge v3 + cross-layer via mutuals + dense-scale path;
+p33_gauntlet.json:
+1. M3.4a POURS AS MODELED METAL (56c48ac): pours JOIN masks
+   (pour_mode='mask'/'drop'); no-reference boards -> pour-metal
+   mode (all layers modeled, air standoffs, wall-attach + stitching
+   -via grounding, pad ports = SERIES-V SPAN vias to the facing
+   pour); clip_geometry port filtering; net-filtered PortSpecs.
+   Gates: pour-in-mask coupon bit-identical <1e-12; drop-mode
+   regression exact; dense pour modeled-vs-idealized microstrip
+   eps_eff AND Z0 <1%. cp_exp_pulse/ramp MAP (423k/233k DOFs -
+   honest over-cap record; solve blocked on scale).
+2. M3.4b OUTER ROUTING / MIRROR (c563f93): floor = NEAREST ref
+   below the chosen routed group (M3.3 deepest-ref kept when it
+   exists); ref-only-above groups mirror z. FIXES the M3.3
+   mis-model that spanned levels across interior reference planes
+   (jetson CSI In5+In3 across In4 - rows change, documented).
+   Gates: mirrored fixture dS = 0.0 vs upright twin; flip-path
+   eps_eff within 2% of Hammerstad. cp_main_pitch -> In2.Cu floor,
+   cp_hubble_adc -> F.Cu floor, both flipped.
+3. M3.4c VIA MUTUALS + SCALE (5ef4f1d): cross-layer mutuals =
+   chained current integral (X reciprocal ITSELF - not g*X);
+   stacked BVP reference tl_stack_bvp; split-layer identity
+   <1e-12. CONVICTION: M3.3's Gauss-16 dbl UNCONVERGED for
+   evanescent modes (2e-4 @ |kz|d=31) -> exact closed form for
+   |kz|d>=15; i_flo/i_fhi exact; top-layer vias terminate on the
+   cover. SCALE: pipeline is BLAS-bound - OpenBLAS numpy wheel
+   15x (8.7k LU 168s->4.3s); hackrf NATIVE 24490 DOFs 91 s/pt
+   passivity 1.0 recip 1e-15 (dense_cap=None).
+4. GAUNTLET v2 (gen_p33_gauntlet.py -> p33_gauntlet.json, run on
+   the 128-thread server via the FF_GEOMS_PKL geometry cache -
+   extraction on the dev box, solves anywhere): 13/13 MAPPED,
+   10 SOLVED CLEAN (sv <= 1, recip < 1e-9; targets >=12/>=4 MET).
+   Big nets solve through the drop-mode retry (jetson_can 16.3M
+   mask DOFs -> 23.2k drop, cp_main_cv_a 1.6M -> 16.8k). Honest
+   blockers: cp_exp_pulse/ramp pour_metal DOF blowup (423k/233k,
+   drop identical - the pours ARE the model), cp_hubble_adc fine
+   grid trips the |kz|d < 650 via-table guard. FIXES surfaced:
+   s_from_y hard-coded eye(2) - every >2-port net crashed (now
+   eye(n); 4-port bridged net solves sv 1.0 rec 2e-12); np.trapz
+   removed in numpy 2.x -> trapezoid compat alias in the test
+   references (tier green on numpy 1.26 AND 2.5).
+5. GATE (d) NATIVE-VS-COARSENED: native solves (24.5k DOFs 91 s
+   local / 47 s server, 31k 166 s) with dS11 = 0.0; dS21 =
+   0.925 dB CONVICTED as a metric artifact - the -64 dB pad-gap
+   coupling (8e-5 linear) shows non-monotonic +-0.4 dB
+   rasterization scatter across the 7/8/9 c/w ladder
+   (-63.05/-63.84/-63.20 dB), impossible for power-law
+   convergence; the 0.5 dB dB-metric is un-meetable at that
+   coupling level on any grid. Grid ceiling: 12 c/w trips the
+   |kz|d guard (~554 at 8 c/w, ~831 at 12; ~9 c/w max here).
+   OPS: harness-spawned nohup jobs die with the session
+   (process-group kill) - long solves go through systemd-run
+   --user scopes or the server.
