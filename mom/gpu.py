@@ -33,14 +33,17 @@ def get_cupy():
 
 def _fgmres(matvec, prec, b, xp, tol, m=60, restarts=4,
             verbose=False):
-    """Flexible GMRES (Saad): right-preconditioned, modified
-    Gram-Schmidt, Givens least-squares. Tolerates a NOISY
+    """Flexible GMRES (Saad): right-preconditioned, CGS2
+    orthogonalization (two classical Gram-Schmidt passes as batched
+    GEMVs - one host sync per iteration instead of one per basis
+    vector; the reorthogonalization pass restores MGS-level
+    stability), Givens least-squares. Tolerates a NOISY
     preconditioner (a complex64 LU apply carries eps32*cond
-    backward noise - flexible storage of the preconditioned
-    vectors makes that harmless where plain restarted GMRES
-    falls apart). Residual is monotone by construction. Returns
-    (x, rel, iters)."""
+    backward noise - flexible storage of the preconditioned vectors
+    makes that harmless where plain restarted GMRES falls apart).
+    Residual is monotone by construction. Returns (x, rel, iters)."""
     bnorm = float(xp.linalg.norm(b))
+    n = b.shape[0]
     x = prec(b)
     total = 0
     for outer in range(restarts):
@@ -50,8 +53,10 @@ def _fgmres(matvec, prec, b, xp, tol, m=60, restarts=4,
             return x, np.inf, total
         if beta / bnorm < tol:
             return x, beta / bnorm, total
-        v = [r / beta]
-        zs = []
+        dt = r.dtype
+        vv = xp.empty((m + 1, n), dt)
+        zz = xp.empty((m, n), dt)
+        vv[0] = r / beta
         h = np.zeros((m + 1, m), complex)
         cs = np.ones(m, complex)
         sn = np.zeros(m, complex)
@@ -59,12 +64,17 @@ def _fgmres(matvec, prec, b, xp, tol, m=60, restarts=4,
         g[0] = beta
         k = 0
         for j in range(m):
-            zj = prec(v[j])
-            zs.append(zj)
-            w = matvec(zj)
-            for i in range(j + 1):
-                h[i, j] = complex(xp.vdot(v[i], w))
-                w = w - h[i, j] * v[i]
+            zj = prec(vv[j])
+            zz[j] = zj
+            w = matvec(zj).astype(dt, copy=False)
+            vj = vv[:j + 1]
+            hc = vj.conj() @ w
+            w = w - vj.T @ hc
+            hc2 = vj.conj() @ w              # CGS2 reorth pass
+            w = w - vj.T @ hc2
+            hcol = hc + hc2
+            h[:j + 1, j] = (hcol.get() if hasattr(hcol, "get")
+                            else hcol)
             hsub = float(xp.linalg.norm(w))
             h[j + 1, j] = hsub
             for i in range(j):                # apply old rotations
@@ -89,10 +99,10 @@ def _fgmres(matvec, prec, b, xp, tol, m=60, restarts=4,
             if abs(g[j + 1]) / bnorm < tol or j == m - 1 \
                     or hsub == 0.0:
                 break
-            v.append(w / hsub)      # NOT h[j+1,j] - zeroed above
-        y = np.linalg.solve(h[:k, :k], g[:k])
-        for i in range(k):
-            x = x + zs[i] * y[i]
+            vv[j + 1] = w / hsub
+        y = np.linalg.solve(h[:k, :k], g[:k]).astype(
+            np.dtype(dt))
+        x = x + zz[:k].T @ xp.asarray(y)
         if verbose:
             print(f"  fgmres outer {outer}: est rel "
                   f"{abs(g[k]) / bnorm:.2e} after {total} iters",
