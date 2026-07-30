@@ -113,7 +113,11 @@ def _fgmres(matvec, prec, b, xp, tol, m=60, restarts=4,
     return x, float(xp.linalg.norm(r)) / bnorm, total
 
 
-def solve_mixed(zz, rhs, xp, tol=1e-9, lam=1e-5, verbose=False):
+def solve_mixed(zz, rhs, xp, tol=1e-10, lam=1e-5, verbose=False):
+    # tol 1e-10, not 1e-9: S-reciprocity lands at ~solver-tol on
+    # multi-port nets (cp_main_cv_a read recip 1.7e-9 at tol 1e-9,
+    # tripping the strict 1e-9 clean gate); the extra FGMRES
+    # iteration costs ~0.1 s
     """Solve zz @ x = rhs on the GPU: symmetric diagonal
     equilibration (the MoM diagonal spans ~10 decades - rooftop vs
     via rows), complex64 LU factors, FGMRES-IR polish with the
