@@ -62,12 +62,37 @@ def _quality(s):
 
 
 def solve_both(m, name):
-    """Dense CPU-vs-GPU on one model."""
+    """Dense CPU solve, plus the GPU twin when the mode grid fits
+    VRAM. Board-spanning nets (jetson_can, cp_main) keep the M3.4
+    trace pitch over a ~100 mm clip -> mode grids of 1e8+ entries;
+    the un-chunked spectral stage holds ~10 such complex arrays
+    live, far over the 24 GB GeForce (the CPU box has 512 GB).
+    Chunking the spectral stage over the mode-m axis is the M3.6
+    fix; until then the ceiling is recorded per net."""
+    import cupy
     from mom.board import solve_iports
+    cupy.get_default_memory_pool().free_all_blocks()
+    ml = m.rz
+    km = ml.rz[0].km
+    modes = (km * ml.nx + 1) * (km * ml.ny + 1)
+    # ~10 live mode-grid arrays through the spectral stage, plus
+    # the bordered matrix and its complex64 LU factors
+    est_gb = (modes * 16 * 10 + ml.n * ml.n * 16 * 1.5) / 1e9
     os.environ.pop("FF_MOM_GPU", None)
     t0 = time.time()
     s_cpu, _ = solve_iports(m, F)
     w_cpu = round(time.time() - t0, 1)
+    if est_gb > 20.0:
+        sv, rec = _quality(s_cpu)
+        touchstone(OUT / f"{name}.s{s_cpu.shape[0]}p", s_cpu, F)
+        return {"solved_2ghz": True, "path": "cpu_dense",
+                "wall_cpu_s": w_cpu,
+                "gpu_skipped": f"mode grid {modes / 1e6:.0f}M x "
+                               "c128 x ~10 live arrays ~ "
+                               f"{est_gb:.0f} GB > 24 GB VRAM "
+                               "(chunked spectral stage = M3.6)",
+                "passivity_sv": round(sv, 6), "recip": rec,
+                "clean": bool(sv <= 1 + 1e-9 and rec < 1e-9)}
     os.environ["FF_MOM_GPU"] = "1"
     t0 = time.time()
     s_gpu, _ = solve_iports(m, F)
@@ -163,30 +188,71 @@ def main():
         Path(os.environ["FF_GEOMS_PKL"]).read_bytes())
     from mom.board import BridgeError, board_to_mom_ml
     OUT.mkdir(parents=True, exist_ok=True)
+    # map coverage is p33's banked result - re-rasterizing the
+    # multi-million-DOF native pours (hours for jetson_can) proves
+    # nothing new about the SOLVE paths, so known over-cap nets go
+    # straight to their solve model and cite p33 for native size.
+    # The cp_exp pair still builds native (seconds) - the native
+    # pour-metal model IS the spectral target there.
+    p33 = json.loads((R / "p33_gauntlet.json").read_text())
+    p33_dofs = {r["net"]: r.get("n_dofs")
+                for r in p33["map_table"]}
+    # same-day rerun support: reuse rows from a previous run's log
+    # for nets whose code path did not change (FF_PREV_LOG) - the
+    # jetson_can CPU solve alone is ~95 min
+    prev = {}
+    pv = os.environ.get("FF_PREV_LOG")
+    if pv and Path(pv).exists():
+        for line in Path(pv).read_text().splitlines():
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(r, dict) and "net" in r and \
+                    "OutOfMemoryError" not in json.dumps(r):
+                prev[r["net"]] = r
     rows = []
     for name, board, nets in NETS:
+        if name in prev:
+            print(json.dumps(prev[name]), flush=True)
+            rows.append(prev[name])
+            continue
         row = {"net": name}
         try:
             g = cache[name]
-            m = board_to_mom_ml(g)
-            row.update(status="mapped", n_dofs=m.rz.n,
-                       iports=len(m.meta["iports"]))
+            nd33 = p33_dofs.get(name)
+            skip_native = (nd33 is not None and nd33 > GPU_CAP
+                           and name not in ("cp_exp_pulse",
+                                            "cp_exp_ramp"))
+            if skip_native:
+                m = None
+                row.update(status="mapped", n_dofs=nd33,
+                           n_dofs_from="p33_gauntlet")
+            else:
+                m = board_to_mom_ml(g)
+                row.update(status="mapped", n_dofs=m.rz.n,
+                           iports=len(m.meta["iports"]))
             try:
                 sel = m
-                if m.rz.n > GPU_CAP:
+                if m is None or m.rz.n > GPU_CAP:
                     m2 = board_to_mom_ml(g, pour_mode="drop")
                     if m2.rz.n <= GPU_CAP and len(
                             m2.meta["iports"]) >= 2:
                         sel = m2
                         row.update(pour_mode="drop",
-                                   n_dofs_drop=m2.rz.n)
+                                   n_dofs_drop=m2.rz.n,
+                                   iports=len(m2.meta["iports"]))
                     else:
                         sel = None
                 if sel is not None:
                     if len(sel.meta["iports"]) >= 2:
                         row.update(**solve_both(sel, name))
-                elif len(m.meta["iports"]) >= 2:
+                elif m is not None and len(m.meta["iports"]) >= 2:
                     row.update(**solve_spectral(m, name))
+                elif m is None:
+                    row.update(solve_blocked="scale: native "
+                               f"{nd33} DOFs (p33) and drop over "
+                               f"the GPU dense budget {GPU_CAP}")
             except Exception as e:               # noqa: BLE001
                 row.update(solve_blocked=
                            f"solve: {type(e).__name__}: {e}"[:160])
