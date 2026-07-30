@@ -541,3 +541,48 @@ p33_gauntlet.json:
    OPS: harness-spawned nohup jobs die with the session
    (process-group kill) - long solves go through systemd-run
    --user scopes or the server.
+
+M3.5 (2026-07-30, commits 0f2a63a/b518e99/+): GPU MoM ON THE RIG.
+1. GPU FILL: single-source xp fill (assemble/extend_with_vias run
+   the same code on numpy or cupy); on-the-fly row-tiled gather
+   lattices (the cached n^2 index tables cost more than Z at
+   real-board sizes); via-column einsum -> exact lattice-gather
+   collapse (was ~half the CPU fill wall); bordered matrix
+   preallocated once. hackrf native 24.5k: CPU fill 39.8 s -> GPU
+   1.10 s = 36x (gate >=20x), match 3.0e-16 (gate <1e-10).
+2. GPU SOLVE (FF_MOM_GPU=1, CPU default bit-identical): GeForce
+   FP64 is 1/64 rate - c128 LU on the 3090 (76 s) LOSES to the
+   EPYC (34 s). Ship: equilibration (diag spans 10 decades) +
+   c64 LU of a lam=1e-5 Tikhonov-shifted copy + hand-rolled
+   FGMRES-IR vs the c128 operator (31 iters, 4.1 s). Convicted en
+   route: Richardson IR diverges x12/iter (cond ~2e8 > 1/eps32);
+   UNshifted c64 factors overflow on Krylov directions; FGMRES
+   normalizer must be a saved local (Givens zeroes h[j+1,j]).
+   End-to-end 74.0 s -> 5.28 s, dS 1.7e-13 (gate <1e-6).
+3. SPECTRAL MATRIX-FREE (mom/spectral.py): exact modal-quadratic
+   matvec (vs dense <1e-11, gated), bordered via border = one
+   Krylov solve per PORT, c64 inner (18 vs 398 ms matvec) under
+   c128 outer refinement, CGS2 FGMRES engine. CONVICTED at 233k
+   (cp_exp_ramp): Jacobi-only Krylov stagnates ~1e-5 (6062 iters
+   -> 6.0e-5; m=600 unrestarted 5401 -> 3.2e-5, 253 s) despite
+   1.26 GB VRAM vs 872 GB dense - multilevel/near-field
+   preconditioner = M3.6. Also convicted: the GPU dense ceiling
+   is MODE-GRID size, not DOFs - board-spanning nets (jetson_can
+   151 GB RSS in the CPU fill) exceed 24 GB VRAM; chunked
+   spectral stage = M3.6.
+4. GAUNTLET v3 (p34_gpu.json): 13/13 mapped, 10 solved clean
+   (target >=10 MET) - 8 GPU-dense (9-25x per net, dS <= 5e-10),
+   2 CPU-guarded (jetson_can 307M-mode grid ~49 GB spectral stage
+   > 24 GB VRAM, 5690 s, recip 3e-18; cp_main_cv_a 92M modes,
+   378 s). Touchstone per clean net -> /data2/fieldforge/p34/.
+   Blockers honest: cp_exp pair = spectral GMRES stagnation
+   (4.6e-5/8.0e-5 after ~2.4k iters/port), cp_hubble_adc |kz|d
+   guard. Fill gate re-measured in-run: 37.2x, 3.0e-16.
+5. WIRE-UP: mom tier green BOTH boxes - rig 54 passed 3m57s
+   (numpy 2.5), dev box 51 passed + 3 GPU-skips 4m47s (numpy
+   1.26; skips clean without cupy) - both < 8 min measured.
+   docs/shielded_mom.md M3.5 section, this file, memory
+   (mom-m35-gpu) current. M3.6 seeds recorded: multilevel/
+   near-field preconditioner for the spectral path; chunked
+   spectral stage (mode-m axis) to lift the GPU dense
+   mode-grid ceiling.

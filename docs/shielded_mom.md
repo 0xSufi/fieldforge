@@ -151,9 +151,11 @@ undercounts ~2×). α extraction via L/2L `Re(γ)` obeys the
 ## Sweeps
 
 All f-independent tables (mode grids, sinc prefactors, GEMM
-cos/sin tables, gather lattices, Gram) are cached on first
+cos/sin tables; Gram when sigma is set) are cached on first
 `assemble()`: bit-identical results, 100-pt two-port sweep of the
-coupon in ~23 s CPU (~230 ms/pt).
+coupon in ~23 s CPU (~230 ms/pt). Since M3.5 the gather index
+lattices are computed on the fly in row tiles instead of cached —
+at real-board sizes they cost more memory than Z itself.
 
 ## M3.3: multi-level metal, vias, interior ports
 
@@ -291,3 +293,64 @@ coupon in ~23 s CPU (~230 ms/pt).
   ceiling: 12 c/w trips the `|kz|d < 650` guard
   (max|kz|d ≈ √2·km·π·d/dx: ~554 at 8 c/w, ~831 at 12) —
   ~9 c/w is the finest guard-safe grid on this stack.
+
+## M3.5: GPU MoM on the rig (single-source fill + mixed LU + spectral)
+
+- **Single-source GPU fill**: `RooftopZ`/`MultiRooftopZ.assemble`
+  and `extend_with_vias` take an array module (`xp=numpy|cupy`) and
+  run the SAME code on either device; `z_pars`/`z_transfer`/via
+  tables are xp-generic (`mom.shielded.xp_of`). Two structural
+  changes make this fit a 24 GB GeForce: gather index lattices are
+  computed on the fly in row tiles (`_TILE`=4096 — the M3.4 cached
+  n² index tables cost more memory than Z itself at real-board
+  sizes, and tiling bounds temps to O(tile·n)), and the via-column
+  einsum was replaced by the exact lattice-gather collapse (two
+  small GEMMs + an O(n) gather — the einsum was ~half the CPU fill
+  wall-clock). `solve_iports` preallocates the bordered matrix once
+  and assembles into views (no z+zz double buffer). Gate numbers
+  (hackrf_lna_c1 native, 24 490+2 DOFs, rig): CPU fill 39.8 s →
+  GPU fill 1.10 s = **36×**, match 3.0e-16 rel (both gates:
+  ≥20×, <1e-10).
+- **GPU dense solve** (`FF_MOM_GPU=1`, CPU default unchanged):
+  GeForce FP64 runs at 1/64 rate, so a complex128 LU on the 3090
+  (76 s) LOSES to the 128-thread EPYC (34 s). `mom.gpu.solve_mixed`
+  instead: symmetric diagonal equilibration (the MoM diagonal spans
+  ~10 decades, rooftop vs via rows), complex64 LU of a Tikhonov-
+  shifted copy (lam=1e-5 caps ‖M⁻¹‖ — the UNshifted c64 factor of
+  this cond~2e8 matrix has near-zero pivots whose triangular solves
+  overflow exactly on Krylov directions), then hand-rolled
+  **FGMRES-IR** against the true complex128 operator (one n²
+  matvec/iter — plain Richardson refinement DIVERGES at ×12/iter,
+  convicted). Converges 31 iters to 9e-10 in 4.1 s. End-to-end
+  hackrf native: **CPU 74.0 s → GPU 5.3 s**, dS 1.7e-13 (gate
+  <1e-6). Stall fallback = HOST c128 LU (EPYC beats GeForce FP64).
+- **Matrix-free spectral path** (`mom.spectral`, over-cap nets):
+  on the uniform grid every horizontal block is a modal quadratic
+  form, so the matvec never forms Z — scatter DOFs onto grid
+  images, GEMM to mode space via the fill's own cos/sin tables,
+  multiply per-level-pair spectral weights, transform back, gather.
+  Exact (same sums reordered; matvec vs dense <1e-11, gated).
+  Via/port DOFs join a BORDERED operator (`via_blocks`) — one
+  Krylov solve per PORT, not per via column; inner Krylov runs on
+  a complex64 cast (18 ms vs 398 ms matvec at 233k on GeForce)
+  under complex128 outer refinement, with the CGS2 `_fgmres`
+  engine (cupyx restarted GMRES diverges outright in c64 +
+  Jacobi). **Scale conviction (cp_exp_ramp, 233k DOFs, 2 GHz)**:
+  the operator costs 1.26 GB VRAM (dense would be 872 GB) but
+  Jacobi-only Krylov STAGNATES ~1e-5 (6062 iters → 6.0e-5;
+  m=600 unrestarted 5401 → 3.2e-5, 253 s) — clean S at this
+  scale needs a multilevel/near-field preconditioner (M3.6).
+  Spectral rows in `p34_gpu.json` carry explicit iterative-quality
+  fields and never count toward `solved_clean`.
+- **Gauntlet v3** (`gen_p34_gpu.py` → `p34_gpu.json`): the 13 nets
+  through the GPU paths with per-net CPU-vs-GPU wall + dS.
+  **13/13 mapped, 10 solved clean (target ≥10 met)**: 8 on the
+  GPU dense path (9–25× per net, dS ≤ 5e-10, recip ≤ 8e-10), 2 on
+  the guarded CPU path (jetson_can 5690 s recip 3e-18,
+  cp_main_cv_a 378 s — their 307M/92M-mode grids exceed 24 GB
+  VRAM; the guard estimates modes×10 + 1.5·n² c128 bytes and
+  falls back with the reason recorded). Touchstone (.sNp, RI,
+  50 Ω) per clean net to /data2/fieldforge/p34/. Blockers, honest:
+  cp_exp_pulse/ramp spectral-GMRES stagnation (relres 4.6e-5 /
+  8.0e-5 after ~2.4k iters/port — the M3.6 preconditioner item),
+  cp_hubble_adc still trips the |kz|d guard on its drop grid.
