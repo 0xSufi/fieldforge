@@ -137,5 +137,26 @@ def test_edge_z0_beats_rect():
     assert errs[True] < 0.01
 
 
+
+def test_thick_three_sheet_toy():
+    """Mid-edge three-sheet thick model: builds, reciprocal,
+    and shifts Z0-proxy DOWN vs zero thickness (thickness always
+    lowers stripline Z0)."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).parent.parent
+                           / "validation"))
+    from gen_p37_thick import two_port_y_thick, two_sheet_model
+    nx, ny = 16, 24
+    mask = np.zeros((nx, ny), bool)
+    mask[:, 10:14] = True
+    args = (16 * 0.2e-3, 24 * 0.1e-3, nx, ny, mask, 2.2, 1.58e-3)
+    y0 = two_port_y_thick(two_sheet_model(*args, 0.0), 2e9)
+    y3 = two_port_y_thick(
+        two_sheet_model(*args, 0.08e-3, mid_edge=True), 2e9)
+    assert abs(y3[0, 1] - y3[1, 0]) < 1e-9 * abs(y3[0, 1])
+    # thicker metal => lower Z0 => larger |Im y11| on the
+    # inductive thru at fixed frequency
+    assert np.imag(y3[0, 0]) < np.imag(y0[0, 0]) < 0
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))

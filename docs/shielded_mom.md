@@ -437,3 +437,55 @@ at real-board sizes they cost more memory than Z itself.
   2Rs√εr/(η0 b) anchor; dielectric α ratio 0.990 vs
   πf√εr·tanδ/c0 — both through synthetic BoardGeometry fixtures,
   i.e. the real bridge path.
+
+## M3.8: Sonnet-breadth closers (thick metal, edge basis, absweep v2)
+
+- **Edge-singular basis** (`mom/edgebasis.py`): the longitudinal
+  current diverges ~1/√d at strip edges; uniform rooftops eat the
+  budget slowly (1.4% Z0 error at 12 cells/w). Augmentation: edge
+  functions = x-rooftop × the Maxwell half-profile
+  dy/(2√(dy·u)) on the edge cell row; the profile's y-transform
+  is closed-form in Fresnel integrals and edges sit ON the
+  lattice, so every coupling collapses through the fill's own
+  cmr/smu tables — edges group by row, one mode-GEMM per distinct
+  row plus product-to-sum gathers, O(perimeter) DOFs. Rautio Z0
+  ladder: 3.66/2.01/1.38% (rect at 4/8/12 c/w) → 0.45/0.24/0.17%
+  with edges — 8× at every pitch; 4 c/w WITH edges beats 12 c/w
+  without. Default-off, rect block bit-identical. Regression:
+  brute-force explicit mode sums to 1e-10 (`test_mom_m38`).
+- **Thick metal** (`validation/gen_p37_thick.py`): Sonnet-style
+  multi-sheet model — the stack layer above the metal splits at
+  z+t, both faces drive the wall gap in parallel, plus a third
+  sheet at z+t/2 restricted to the strip's EDGE columns: the
+  conductor's side walls carry x-directed current at intermediate
+  height, which two face sheets cannot represent (two sheets
+  stall at ~90% of the Wheeler shift at every pitch; side VIAS
+  change nothing — z-current there is ~zero by symmetry — the
+  probe pair that convicted the physics). Referee: Wheeler/Wadell
+  thickness-corrected Z0 (self-checked vs Cohn at t→0). Traps en
+  route: cell-count margins shrink with the pitch (sidewall
+  images pulled the t=0 control 2.2% below Cohn — margins must
+  be PHYSICAL, ≥ 2 ground spacings), and cupyx `lu_factor`
+  F-copies a C-order matrix even with `overwrite_a` (a second
+  full c64 — `solve_mixed` now births the LU buffer F-ordered,
+  peak down n²·8 bytes).
+- **BW extraction finding** (`gen_p37_edge_pozar.py`): the M3.7
+  Pozar "6.7% BW error" was measurement bias, not solver error —
+  linear interp of 25 points chords under the band-edge knees and
+  narrows the measured BW by ~5%. Rational-model extraction of
+  the complex sweep (absweep machinery, self-fit < 0.05 dB) reads
+  the SAME rect sweep at well under the 5% gate. The
+  edge-augmented filter sweep carries inband wobble that degrades
+  its own fit (edge/rooftop overlap conditioning at 2-cell gaps —
+  research note): the edge win is Z0 convergence, not this
+  benchmark.
+- **Absweep v2** (`mom/absweep.py`): −30 dB-floor bounded
+  relative weights (row-norm ratio ≤ 32×), smallest-self-fitting
+  pole order (LOO-CV convicted: median over held-out points
+  underfits resonant structures), passivity-violation-driven
+  sampling + ≤2% post-hoc clamp, soft exploration discount.
+  Pozar filter 0.011 dB @ 12 pts; branch-line 0.042 dB @ 7 pts —
+  the M3.7 0.21 dB blocker closed at 10× margin.
+- Gates + deltas banked in `validation/reports/p37_thick.json`
+  (edge Pozar BW, thick Wheeler cases, Rautio t=35 µm 1-oz
+  correction, summary roll-up vs p36).

@@ -54,30 +54,62 @@ def wheeler_thick_z0(w, b, t, er):
         1.0 + a_ * (2.0 * a_ + np.sqrt(4.0 * a_ * a_ + 6.27)))
 
 
-def two_sheet_model(a_m, b_m, nx, ny, mask, er, b_gs, t, km=8):
+def two_sheet_model(a_m, b_m, nx, ny, mask, er, b_gs, t, km=8,
+                    mid_edge=False):
     """Two coupled sheets at z = b/2 and b/2 + t inside ground
-    spacing b_gs (the layer above the metal is split at t)."""
+    spacing b_gs (the layer above the metal is split at t).
+    mid_edge: add a THIRD sheet at b/2 + t/2 restricted to the
+    strip's edge columns - the conductor's side walls carry
+    x-directed current at intermediate height, which two face
+    sheets cannot represent (convicted: the two-sheet model stops
+    at ~90% of the Wheeler shift at every grid; side VIAS change
+    nothing - z-directed current is ~zero by symmetry there)."""
     if t <= 0:
         st = Stack(((er, b_gs / 2), (er, b_gs / 2)), 1)
         return MultiRooftopZ(a_m, b_m, nx, ny, [(1, mask)], st,
                              km=km)
-    st = Stack(((er, b_gs / 2), (er, t), (er, b_gs / 2 - t)), 1)
+    if not mid_edge:
+        st = Stack(((er, b_gs / 2), (er, t), (er, b_gs / 2 - t)),
+                   1)
+        return MultiRooftopZ(a_m, b_m, nx, ny,
+                             [(1, mask), (2, mask)], st, km=km)
+    st = Stack(((er, b_gs / 2), (er, t / 2), (er, t / 2),
+                (er, b_gs / 2 - t)), 1)
+    edge = np.zeros_like(mask)
+    lower = mask.copy()
+    lower[:, 1:] &= ~mask[:, :-1]
+    upper = mask.copy()
+    upper[:, :-1] &= ~mask[:, 1:]
+    edge |= lower | upper
     return MultiRooftopZ(a_m, b_m, nx, ny,
-                         [(1, mask), (2, mask)], st, km=km)
+                         [(1, mask), (2, edge), (3, mask)], st,
+                         km=km)
 
 
-def two_port_y_thick(ml, freq, xp=np):
+def two_port_y_thick(ml, freq, xp=np, vias=None):
     """Wall-gap 2-port with BOTH sheets driven in parallel (same
-    gap voltage; port current = sum of both faces)."""
-    z = ml.assemble(freq, xp=xp)
+    gap voltage; port current = sum of both faces). vias: side-
+    face current columns ((1, ic, jc, 'span') rows along both
+    strip edges) - the two-sheet model alone captures only ~90%
+    of the Wheeler thickness shift; the missing piece is the
+    vertical current on the conductor's side walls, which is
+    exactly what the M3.3 via machinery models."""
+    nv = len(vias) if vias else 0
+    if nv:
+        from mom.via import extend_with_vias
+        z = xp.zeros((ml.n + nv, ml.n + nv), complex)
+        ml.assemble(freq, xp=xp, out=z[:ml.n, :ml.n])
+        extend_with_vias(ml, freq, None, vias, xp=xp, out=z)
+    else:
+        z = ml.assemble(freq, xp=xp)
     nlev = len(ml.rz)
     vs, sels = [], []
     for side in ("x0", "xa"):
-        v = np.zeros(ml.n)
+        v = np.zeros(ml.n + nv)
         sel = []
         for lv in range(nlev):
             vl, sl = ml.wall_port_rhs(side, level=lv)
-            v += vl
+            v[:ml.n] += vl
             sel.append(sl)
         vs.append(v)
         sels.append(np.concatenate(sel))
@@ -101,7 +133,7 @@ def two_port_y_thick(ml, freq, xp=np):
 
 
 def z0_fit_thick(w_cells, dy, b_gs, er, t, length_cells, dx,
-                 xp=np):
+                 xp=np, side_vias=False, mid_edge=False):
     """Admittance-linear (1/Z0, Cp) fit on a two-sheet thru."""
     # margin is PHYSICAL: 2 ground spacings from strip edge to
     # side wall. Convicted at 30 CELLS: halving dy to 0.05 halved
@@ -114,11 +146,15 @@ def z0_fit_thick(w_cells, dy, b_gs, er, t, length_cells, dx,
     mask = np.zeros((nx, ny), bool)
     mask[:, marg:marg + w_cells] = True
     ml = two_sheet_model(nx * dx, ny * dy, nx, ny, mask, er,
-                         b_gs, t)
+                         b_gs, t, mid_edge=mid_edge)
+    vias = None
+    if side_vias and t > 0:
+        vias = [(1, i, j, 'span') for i in range(nx)
+                for j in (marg, marg + w_cells - 1)]
     length = nx * dx
     rows, rhs = [], []
     for f in np.linspace(0.5e9, 3e9, 8):
-        y11 = two_port_y_thick(ml, f, xp=xp)[0, 0]
+        y11 = two_port_y_thick(ml, f, xp=xp, vias=vias)[0, 0]
         bl = 2 * np.pi * f / C0 * np.sqrt(er) * length
         rows.append([-1.0 / np.tan(bl), 2 * np.pi * f])
         rhs.append(np.imag(y11))
@@ -155,8 +191,11 @@ def main():
             t = tob * b_gs
             z0_ref = float(wheeler_thick_z0(
                 w_cells * dy, b_gs, t, er))
+            z0_num2 = z0_fit_thick(w_cells, dy, b_gs, er, t,
+                                   120, dx, xp=xp)
             z0_num = z0_fit_thick(w_cells, dy, b_gs, er, t,
-                                  120, dx, xp=xp)
+                                  120, dx, xp=xp,
+                                  mid_edge=True)
             err = abs(z0_num - z0_ref) / z0_ref * 100
             # zero-thickness control on the same grid quantifies
             # the discretization part of the error
@@ -168,6 +207,9 @@ def main():
             cases.append({
                 "w_mm": w_cells * dy * 1e3, "t_over_b": tob,
                 "z0_wheeler": round(z0_ref, 3),
+                "z0_two_sheet": round(z0_num2, 3),
+                "err_two_sheet_pct": round(
+                    abs(z0_num2 - z0_ref) / z0_ref * 100, 3),
                 "z0_solver": round(z0_num, 3),
                 "err_pct": round(err, 3),
                 "thin_z0_solver": round(z0_num0, 3),
