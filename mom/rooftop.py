@@ -431,19 +431,25 @@ class RooftopZ:
             z += (zs / 2.0) * self._gram_dev(xp)
         return z
 
-    def wall_port_rhs(self, side='x0'):
+    def wall_port_rhs(self, side='x0', ysel=None):
         """Delta-gap voltage V0=1 across a gap at a side wall. V_b =
         <B_b, E_gap> = V0 * B(wall) * dy = dy for each wall-attached
         half rooftop (peak 1 at the wall) - the M3.1 lesson: the
         basis-width factor lives in the RHS, and Zin = V0 / I_gap
-        with I_gap = sum(I_b) * dy. Returns (V, port DOF indices)."""
+        with I_gap = sum(I_b) * dy. ysel = (j0, j1) restricts the
+        gap to cell rows j0 <= jx < j1 (M3.7: several independent
+        ports on one wall, e.g. a branch-line coupler). Returns
+        (V, port DOF indices)."""
         v = np.zeros(self.n)
         if side == 'x0':
-            sel = np.where(self.ix == 0)[0]
+            m = self.ix == 0
         elif side == 'xa':
-            sel = np.where(self.ix == self.nx)[0]
+            m = self.ix == self.nx
         else:
             raise ValueError(side)
+        if ysel is not None:
+            m = m & (self.jx >= ysel[0]) & (self.jx < ysel[1])
+        sel = np.where(m)[0]
         v[sel] = self.b / self.ny
         return v, sel
 
@@ -530,9 +536,9 @@ class MultiRooftopZ:
                 _free_pool(xp)
         return z
 
-    def wall_port_rhs(self, side='x0', level=0):
+    def wall_port_rhs(self, side='x0', level=0, ysel=None):
         v = np.zeros(self.n)
-        vl, sel = self.rz[level].wall_port_rhs(side)
+        vl, sel = self.rz[level].wall_port_rhs(side, ysel=ysel)
         o = self.off[level]
         v[o:o + self.rz[level].n] = vl
         return v, sel + o

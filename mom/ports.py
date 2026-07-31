@@ -46,6 +46,38 @@ def two_port_y(rz, freq, ports=None):
           sgn[1] * rz.port_current(sol[:, 1], s2)]])
 
 
+def nport_y(rz, freq, ports, xp=np):
+    """N x N wall-gap Y (M3.7). ports = [(side, level, ysel), ...]
+    with ysel = (j0, j1) cell-row window or None for the whole
+    wall. Same convention as two_port_y: unexcited gaps are
+    shorts; xa-wall ports carry the mirror sign on row+column.
+    xp=cupy fills and solves on the GPU (equilibrated c64 FGMRES,
+    mom.gpu.solve_mixed)."""
+    vs, sels, sgn = [], [], []
+    for side, level, ysel in ports:
+        v, s = rz.wall_port_rhs(side, level=level, ysel=ysel) \
+            if hasattr(rz, 'rz') else \
+            rz.wall_port_rhs(side, ysel=ysel)
+        vs.append(v)
+        sels.append(s)
+        sgn.append(1.0 if side == 'x0' else -1.0)
+    rhs = np.stack([g * v for g, v in zip(sgn, vs)], axis=1)
+    z = rz.assemble(freq, xp=xp)
+    if xp is np:
+        sol = np.linalg.solve(z, rhs)
+    else:
+        from .gpu import solve_mixed
+        sol, _, _ = solve_mixed(z, xp.asarray(rhs), xp)
+        sol = xp.asnumpy(sol)
+    del z
+    np_ = len(ports)
+    y = np.empty((np_, np_), complex)
+    for p in range(np_):
+        for q in range(np_):
+            y[p, q] = sgn[p] * rz.port_current(sol[:, q], sels[p])
+    return y
+
+
 def s_from_y(y, z0=50.0):
     eye = np.eye(y.shape[0])
     return np.linalg.solve(eye + z0 * y, eye - z0 * y)
@@ -53,7 +85,7 @@ def s_from_y(y, z0=50.0):
 
 def deembed_shunt_c(y, freq, cp):
     """Remove the per-port gap capacitance from a measured Y."""
-    return y - 1j * 2 * np.pi * freq * cp * np.eye(2)
+    return y - 1j * 2 * np.pi * freq * cp * np.eye(y.shape[0])
 
 
 def t_from_s(s):
