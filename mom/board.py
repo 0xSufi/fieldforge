@@ -88,8 +88,11 @@ class MomBoardModel:
 
 
 def board_to_mom(geometry, routed_layer=None, cells_per_w=8,
-                 dx_mm=None, cover_air_factor=8.0, km=8):
-    """BoardGeometry -> MomBoardModel (RooftopZ + wall ports)."""
+                 dx_mm=None, cover_air_factor=8.0, km=8,
+                 sigma=None, tan_d=None):
+    """BoardGeometry -> MomBoardModel (RooftopZ + wall ports).
+    sigma (S/m) turns on conductor loss, tan_d dielectric loss
+    (M3.7)."""
     if geometry.vias:
         raise BridgeError("vias present: multi-level metal is M3.3")
     st = geometry.stackup
@@ -187,6 +190,9 @@ def board_to_mom(geometry, routed_layer=None, cells_per_w=8,
         layers.append((eps_between(z_cover, z_r), h_above * 1e-3))
     else:
         layers.append((1.0, cover_air_factor * h_below * 1e-3))
+    if tan_d:
+        layers = [(e * (1 - 1j * tan_d) if np.real(e) != 1.0
+                   else e, t) for e, t in layers]
     stack = Stack(tuple(layers), 1)
 
     # --- grid ---
@@ -223,19 +229,21 @@ def board_to_mom(geometry, routed_layer=None, cells_per_w=8,
                           "edges: no port sites")
 
     rz = RooftopZ(a_mm * 1e-3, b_mm * 1e-3, nx, ny, mask, stack,
-                  km=km)
+                  km=km, sigma=sigma)
     meta = {"routed_layer": routed_layer, "floor": n_floor,
             "cover": n_cover or f"air x{cover_air_factor}",
             "flipped": flip, "w_min_mm": round(w_min, 4),
             "dx_mm": round(dxs, 6), "dy_mm": round(dys, 6),
-            "nx": nx, "ny": ny, "stack": [(round(e, 3), round(t, 6))
-                                          for e, t in layers]}
+            "sigma": sigma, "tan_d": tan_d,
+            "nx": nx, "ny": ny,
+            "stack": [(round(complex(e).real, 3), round(t, 6))
+                      for e, t in layers]}
     return MomBoardModel(rz=rz, ports=ports, meta=meta)
 
 
 def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
                     plane_cover=0.80, pour_mode="mask",
-                    dense_cap=9000):
+                    dense_cap=9000, sigma=None, tan_d=None):
     """Multi-level bridge (M3.3, pours v3 in M3.4): several routed
     copper levels between a reference floor and cover. Reference
     planes may be GND POURS: a layer is a reference when its GND
@@ -411,6 +419,12 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
         for za, zb in zip(zs_desc[:-1], zs_desc[1:]):
             layers.append((eps_at((za + zb) / 2), (za - zb) * 1e-3))
         layers.append((1.0, 8.0 * span_mm * 1e-3))
+    if tan_d:
+        # dielectric loss (M3.7): eps -> eps (1 - j tan_d) on the
+        # DIELECTRIC layers only (air standoffs stay lossless);
+        # eps'' > 0 under e^{+jwt} per mom.shielded
+        layers = [(e * (1 - 1j * tan_d) if np.real(e) != 1.0
+                   else e, t) for e, t in layers]
     stack = Stack(tuple(layers), 1)
 
     # ---- grid + masks per level (signal + pour) ----
@@ -570,7 +584,7 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
     else:
         auto_ports = False
     ml = MultiRooftopZ(a_mm * 1e-3, b_mm * 1e-3, nx, ny, levels,
-                       stack, km=km)
+                       stack, km=km, sigma=sigma)
     meta = {"levels": lv_names, "floor": floor,
             "cover": cover or "air", "vias": span_vias,
             "mode": mode, "flipped": flip,
@@ -583,7 +597,8 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
             "over_dense_cap": ml.n > 9000,
             "iports": iports, "nx": nx, "ny": ny,
             "dx_mm": round(a_mm / nx, 5),
-            "stack": [(round(e, 3), round(t, 6))
+            "sigma": sigma, "tan_d": tan_d,
+            "stack": [(round(complex(e).real, 3), round(t, 6))
                       for e, t in layers]}
     return MomBoardModel(rz=ml, ports=iports, meta=meta)
 

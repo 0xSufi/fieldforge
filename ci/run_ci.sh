@@ -30,7 +30,8 @@ run_gpu_solver() { python3 -m pytest tests/test_cuda_ports.py -q; }
 run_mom()    { python3 -m pytest tests/test_mom_mie.py tests/test_mom_mesh.py \
                  tests/test_mom_m31.py tests/test_mom_m32.py \
                  tests/test_mom_bridge.py tests/test_mom_m33.py \
-                 tests/test_mom_m34.py tests/test_mom_m35.py -q; }
+                 tests/test_mom_m34.py tests/test_mom_m35.py \
+                 tests/test_mom_m37.py -q; }
 
 case "$TIER" in
   unit)   run_unit ;;
