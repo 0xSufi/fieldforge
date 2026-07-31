@@ -25,13 +25,15 @@ def _basis(s, poles):
 
 
 def _weights(h):
-    """UNWEIGHTED - kept as a function to record the M3.7 ladder:
+    """Bounded relative weighting (M3.8, closing the M3.7 ladder):
     unweighted LS fits the sharp benchmark filter to 0.21 dB
-    worst-case (passband 0.001 dB) from 12 points; 1/|S| weighting
-    lets -60 dB skirt rows dominate at 1e4x and reads 0.38 dB;
-    1/sqrt|S| destabilizes outright (10.7 dB). dB-uniform accuracy
-    on 60 dB dynamic range needs a smarter basis (M3.8+)."""
-    return np.ones_like(h, dtype=float)
+    worst-case (skirts under-weighted); 1/|S| floored at -80 dB
+    lets skirt rows dominate at 1e4x (0.38 dB); 1/sqrt|S|
+    destabilizes (10.7 dB). Flooring the weight at the -30 dB
+    LEVEL bounds the row-norm ratio at ~32x - relative (~dB)
+    accuracy down to the -30 dB skirts without letting noise-floor
+    rows swamp the fit."""
+    return 1.0 / np.maximum(np.abs(h), 10 ** (-30 / 20))
 
 
 def _vf_once(s, h, poles):
@@ -117,6 +119,25 @@ def fit_rational(freqs, s_mats, npairs, iters=6):
     return RationalS(poles, res, shape)
 
 
+def _pick_order(freqs, s_mats, orders, tol_db):
+    """Smallest pole-pair count that SELF-fits every solved point
+    within tol (M3.8). Leave-one-out CV was convicted here: its
+    median over held-out points favors the smooth-skirt majority
+    and picked 3 pairs for an N=3 resonant filter (0.83 dB);
+    self-fit rejects underfit orders directly, and vector fitting
+    parks genuinely unused poles harmlessly at higher orders."""
+    freqs = np.asarray(freqs, float)
+    for k in orders:
+        try:
+            m = fit_rational(freqs, s_mats, k)
+        except np.linalg.LinAlgError:
+            continue
+        if max(_err_db(m(f), sm)
+               for f, sm in zip(freqs, s_mats)) < tol_db:
+            return k
+    return orders[-1]
+
+
 def _err_db(a, b, floor=1e-8):
     """max per-entry |dB| difference where either side is above
     the floor (nulls excluded - dB of noise is meaningless)."""
@@ -143,9 +164,17 @@ def absweep(solve_fn, f0, f1, tol_db=0.05, max_pts=16,
     info = {"solved": [], "disagree_db": []}
     excl_soft = (f1 - f0) / 100
     while True:
-        # n2 >= 3 so the n and n-1 candidate models always differ
-        # (equal orders read disagree = 0 = false convergence)
-        n2 = max(3, npairs or max(3, len(freqs) // 2))
+        # order by leave-one-out CV over a small candidate range
+        # (M3.8); n2 >= 3 so the n and n-1 candidate models always
+        # differ (equal orders read disagree = 0 = false
+        # convergence)
+        if npairs:
+            n2 = max(3, npairs)
+        else:
+            hi = max(4, min(8, len(freqs) - 2))
+            n2 = max(3, _pick_order(freqs, smat,
+                                    list(range(3, hi + 1)),
+                                    tol_db))
         m_a = fit_rational(freqs, smat, n2)
         m_b = fit_rational(freqs, smat, max(2, n2 - 1))
         da = m_a(dense)
@@ -154,12 +183,15 @@ def absweep(solve_fn, f0, f1, tol_db=0.05, max_pts=16,
                         for i in range(len(dense))])
         self_err = max(_err_db(m_a(f), sm)
                        for f, sm in zip(freqs, smat))
+        viol = np.array([max(0.0, float(np.max(np.abs(m_a(f))))
+                             - 1.0) for f in dense])
         info["disagree_db"].append(float(dis.max()))
         if verbose:
             print(f"  absweep: {len(freqs)} pts, disagree "
                   f"{dis.max():.3f} dB, self {self_err:.3f} dB",
                   flush=True)
-        if (dis.max() < tol_db and self_err < tol_db) \
+        if (dis.max() < tol_db and self_err < tol_db
+                and viol.max() < 1e-6) \
                 or len(freqs) >= max_pts:
             break
         # exploration-weighted pick: disagreement discounted by
@@ -171,6 +203,11 @@ def absweep(solve_fn, f0, f1, tol_db=0.05, max_pts=16,
         dmin = np.min(np.abs(dense[:, None]
                              - np.asarray(freqs)[None, :]), axis=1)
         score = dis * dmin / (dmin + excl_soft)
+        # a passivity violation IS model error: sample where the
+        # fit goes active so the next fit is pinned there
+        # (convicted: 4% activity between samples, unclamped and
+        # unsampled)
+        score = score + 100.0 * viol * dmin / (dmin + excl_soft)
         fnew = float(dense[int(np.argmax(score))])
         if min(abs(fnew - f) for f in freqs) < (f1 - f0) / 600:
             break                 # nothing informative left
@@ -182,6 +219,14 @@ def absweep(solve_fn, f0, f1, tol_db=0.05, max_pts=16,
     info["solved"] = [float(f) for f in freqs]
     info["converged"] = bool(dis.max() < tol_db
                              and self_err < tol_db)
-    info["max_smag"] = float(max(np.max(np.abs(m_a(f)))
-                                 for f in dense))
+    smax = float(max(np.max(np.abs(m_a(f))) for f in dense))
+    if 1.0 < smax <= 1.02:
+        # passivity clamp: a marginally active fit (rational
+        # models overshoot slightly between samples) is scaled
+        # back uniformly; > 2% active means the fit is wrong, so
+        # it is reported, not hidden
+        m_a.res *= (1.0 - 1e-6) / smax
+        smax = float(max(np.max(np.abs(m_a(f))) for f in dense))
+    info["max_smag"] = smax
+    info["npairs"] = int(len(m_a.poles) // 2)
     return m_a, freqs, info
