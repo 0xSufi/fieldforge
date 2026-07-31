@@ -642,3 +642,42 @@ LAST MILE.
    the report.
 5. WIRE-UP: m37 tests in the mom tier; tier + docs + memory
    below.
+
+M3.8 (2026-07-31, commits 8c70b23/3c967ce/855be3d/07ad654/0bf05ff/
+a4460e7): SONNET-BREADTH CLOSERS. ALL 4 GATES GREEN
+(p37_thick.json).
+1. THICK METAL: multi-sheet - faces at z/z+t + TWO mid sheets on
+   the strip's EDGE columns (t/3, 2t/3). Wheeler Z0 within 0.887%
+   worst-case at t/b 0.02+0.05, two widths; shift capture 96-97%.
+   Convictions: 2-sheet stalls at ~90% capture at EVERY grid;
+   side VIAS exactly no-op (z-current ~0 by symmetry - side
+   walls carry x-current at height); margins must be PHYSICAL
+   (>= 2b - cell-count margin pulled the t=0 control 2.2% low);
+   cupyx lu_factor F-copies C-order input (solve_mixed now
+   births the c64 LU F-ordered, peak down n^2*8 B - the 28k
+   edge-augmented system OOM'd without it). Rautio 1-oz
+   correction documented: -2.61 ohm vs Wheeler -2.77.
+2. EDGE-SINGULAR BASIS (mom/edgebasis.py): Maxwell half-profile
+   x rooftop, Fresnel closed-form transforms, ROW-GROUPED
+   couplings (product-to-sum onto the fill's cmr/smu tables -
+   O(rows) GEMMs + gathers; per-edge GEMMs convicted unusable at
+   1202 edges). Rautio ladder 3.66/2.01/1.38% ->
+   0.45/0.24/0.17% at 4/8/12 c/w - 8x at every pitch, 4 c/w
+   WITH edges beats 12 c/w without. Default-off bit-identical;
+   brute-force mode-sum regression 1e-10 (test_mom_m38).
+3. ABSWEEP V2 (8c70b23): -30 dB-floor bounded weights,
+   smallest-self-fit order (LOO-CV convicted), passivity-driven
+   sampling + <=2% clamp. Pozar 0.011 dB @ 12 pts; branchline
+   0.042 dB @ 7 pts - M3.7's 0.21 dB blocker closed 10x.
+4. RE-BENCH FINDING: M3.7's "Pozar BW 6.7%" was interp CHORD
+   BIAS, not solver error - vector-fit model extraction of the
+   same rect sweep reads 0.42% (self-fit 0.008 dB, fc 0.54%).
+   Edge basis on the filter: neutral (inband wobble from
+   edge/rooftop overlap at 2-cell gaps - research note). Band
+   metrics now extract from rational models, never point interp.
+5. WIRE-UP: m38 tests in mom tier (5 tests, 6 s); rig tier 64
+   passed in 4m03s (< 8 min gate); local tier estimated ~7m36s
+   (7m27s baseline + 9 s m38), un-niced re-measure pending user
+   go-ahead (box was in use). Docs M3.8 section; memory updated
+   (GPU1 event #5 mid-run: hard crash+reboot at 100% GPU1 load -
+   all banking redone GPU0-only; llm-env = rig cupy python).

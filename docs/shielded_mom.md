@@ -455,8 +455,9 @@ at real-board sizes they cost more memory than Z itself.
   brute-force explicit mode sums to 1e-10 (`test_mom_m38`).
 - **Thick metal** (`validation/gen_p37_thick.py`): Sonnet-style
   multi-sheet model — the stack layer above the metal splits at
-  z+t, both faces drive the wall gap in parallel, plus a third
-  sheet at z+t/2 restricted to the strip's EDGE columns: the
+  z+t, both faces drive the wall gap in parallel, plus mid sheets
+  (two, at t/3 and 2t/3, in the gated setting) restricted to the
+  strip's EDGE columns: the
   conductor's side walls carry x-directed current at intermediate
   height, which two face sheets cannot represent (two sheets
   stall at ~90% of the Wheeler shift at every pitch; side VIAS
