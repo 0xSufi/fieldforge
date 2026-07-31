@@ -73,17 +73,20 @@ def two_sheet_model(a_m, b_m, nx, ny, mask, er, b_gs, t, km=8,
                    1)
         return MultiRooftopZ(a_m, b_m, nx, ny,
                              [(1, mask), (2, mask)], st, km=km)
-    st = Stack(((er, b_gs / 2), (er, t / 2), (er, t / 2),
-                (er, b_gs / 2 - t)), 1)
+    nm = int(mid_edge)      # 1 = sheet at t/2; 2 = t/3 and 2t/3
+    layers = [(er, b_gs / 2)] + [(er, t / (nm + 1))] * (nm + 1) \
+        + [(er, b_gs / 2 - t)]
+    st = Stack(tuple(layers), 1)
     edge = np.zeros_like(mask)
     lower = mask.copy()
     lower[:, 1:] &= ~mask[:, :-1]
     upper = mask.copy()
     upper[:, :-1] &= ~mask[:, 1:]
     edge |= lower | upper
-    return MultiRooftopZ(a_m, b_m, nx, ny,
-                         [(1, mask), (2, edge), (3, mask)], st,
-                         km=km)
+    levels = [(1, mask)] \
+        + [(1 + k, edge) for k in range(1, nm + 1)] \
+        + [(2 + nm, mask)]
+    return MultiRooftopZ(a_m, b_m, nx, ny, levels, st, km=km)
 
 
 def two_port_y_thick(ml, freq, xp=np, vias=None):
@@ -195,7 +198,7 @@ def main():
                                    120, dx, xp=xp)
             z0_num = z0_fit_thick(w_cells, dy, b_gs, er, t,
                                   120, dx, xp=xp,
-                                  mid_edge=True)
+                                  mid_edge=2)
             err = abs(z0_num - z0_ref) / z0_ref * 100
             # zero-thickness control on the same grid quantifies
             # the discretization part of the error

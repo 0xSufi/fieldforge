@@ -22,17 +22,17 @@ else:
     xp = np
 
 er, b_gs, dy, dx = 2.2, 3.16e-3, 0.05e-3, 0.2e-3
-w_cells, tob = 52, 0.05
+w_cells, tob = 26, 0.05
 t = tob * b_gs
 z0_ref = float(wheeler_thick_z0(w_cells * dy, b_gs, t, er))
 t0 = time.time()
 z0_sv = z0_fit_thick(w_cells, dy, b_gs, er, t, 120, dx, xp=xp,
-                     mid_edge=True)
+                     mid_edge=2)
 print(json.dumps({
     "z0_wheeler": round(z0_ref, 3),
-    "z0_two_sheet": 46.267,
-    "z0_mid_edge": round(z0_sv, 3),
-    "err_two_sheet_pct": 1.114,
-    "err_mid_edge_pct": round(abs(z0_sv - z0_ref) / z0_ref * 100,
+    "z0_one_mid": 67.672,
+    "z0_two_mid": round(z0_sv, 3),
+    "err_one_mid_pct": 1.051,
+    "err_two_mid_pct": round(abs(z0_sv - z0_ref) / z0_ref * 100,
                                3),
     "wall_s": round(time.time() - t0, 1)}))

@@ -1,0 +1,261 @@
+{
+ "id": "p37_thick",
+ "absweep_v2": {
+  "pozar": {
+   "structure": "pozar87 2-port",
+   "solved_points": 12,
+   "npairs": 4,
+   "converged": false,
+   "max_model_smag": 0.999999,
+   "verify_err_db": [
+    0.0063,
+    0.011,
+    0.0075,
+    0.0044,
+    0.0084,
+    0.0082
+   ],
+   "verify_err_max_db": 0.011,
+   "wall_s": 82.8,
+   "gate": true
+  },
+  "branchline": {
+   "structure": "branch-line 4-port",
+   "solved_points": 7,
+   "npairs": 3,
+   "converged": true,
+   "max_model_smag": 0.7361736659563392,
+   "verify_err_db": [
+    0.0026,
+    0.0001,
+    0.0011,
+    0.0006,
+    0.0032,
+    0.0415
+   ],
+   "verify_err_max_db": 0.0415,
+   "wall_s": 39.6,
+   "gate": true
+  },
+  "gate": true
+ },
+ "thick_metal": {
+  "wheeler_selfcheck_pct": [
+   0.057,
+   0.296
+  ],
+  "cases": [
+   {
+    "w_mm": 1.3000000000000003,
+    "t_over_b": 0.02,
+    "z0_wheeler": 71.161,
+    "z0_two_sheet": 71.858,
+    "err_two_sheet_pct": 0.98,
+    "z0_solver": 71.736,
+    "err_pct": 0.809,
+    "thin_z0_solver": 75.346,
+    "thin_z0_cohn": 75.015,
+    "shift_solver": -3.609,
+    "shift_wheeler": -3.854
+   },
+   {
+    "w_mm": 1.3000000000000003,
+    "t_over_b": 0.05,
+    "z0_wheeler": 66.968,
+    "z0_two_sheet": 67.985,
+    "err_two_sheet_pct": 1.518,
+    "z0_solver": 67.562,
+    "err_pct": 0.887,
+    "thin_z0_solver": 75.346,
+    "thin_z0_cohn": 75.015,
+    "shift_solver": -7.783,
+    "shift_wheeler": -8.047
+   },
+   {
+    "w_mm": 2.6000000000000005,
+    "t_over_b": 0.02,
+    "z0_wheeler": 48.14,
+    "z0_two_sheet": 48.524,
+    "err_two_sheet_pct": 0.799,
+    "z0_solver": 48.47,
+    "err_pct": 0.687,
+    "thin_z0_solver": 50.394,
+    "thin_z0_cohn": 50.251,
+    "shift_solver": -1.924,
+    "shift_wheeler": -2.112
+   },
+   {
+    "w_mm": 2.6000000000000005,
+    "t_over_b": 0.05,
+    "z0_wheeler": 45.757,
+    "z0_two_sheet": 46.267,
+    "err_two_sheet_pct": 1.114,
+    "z0_solver": 46.075,
+    "err_pct": 0.695,
+    "thin_z0_solver": 50.394,
+    "thin_z0_cohn": 50.251,
+    "shift_solver": -4.319,
+    "shift_wheeler": -4.494
+   }
+  ],
+  "gate": true,
+  "wall_s": 214.9
+ },
+ "edge_basis": {
+  "ladder": [
+   {
+    "cells_per_w": 4,
+    "z0_rect": 51.8309,
+    "err_rect_pct": 3.6619,
+    "z0_edge": 49.7736,
+    "err_edge_pct": 0.4528
+   },
+   {
+    "cells_per_w": 8,
+    "z0_rect": 51.0064,
+    "err_rect_pct": 2.0129,
+    "z0_edge": 49.8783,
+    "err_edge_pct": 0.2434
+   },
+   {
+    "cells_per_w": 12,
+    "z0_rect": 50.6912,
+    "err_rect_pct": 1.3824,
+    "z0_edge": 49.9174,
+    "err_edge_pct": 0.1652
+   }
+  ],
+  "gate": true,
+  "wall_s": 34.0
+ },
+ "edge_pozar": {
+  "n_rect": 26935,
+  "n_edges": 1202,
+  "bw_ref_mhz": 238.0,
+  "rect": {
+   "bw_interp_mhz": 224.0,
+   "bw_model_mhz": 237.0,
+   "bw_err_interp_pct": 5.88235294117647,
+   "bw_err_model_pct": 0.42016806722689076,
+   "fc_err_model_pct": 0.6234413965087282,
+   "model_selffit_db": 0.008,
+   "inband_s21_err_db": 0.21232686775373782,
+   "passivity_sv": 1.0000000000735674,
+   "s21_db": [
+    -58.77,
+    -56.29,
+    -53.63,
+    -50.67,
+    -47.38,
+    -43.72,
+    -39.47,
+    -34.47,
+    -28.48,
+    -20.61,
+    -9.4,
+    -0.01,
+    -0.02,
+    -0.37,
+    -2.43,
+    -14.94,
+    -23.84,
+    -30.29,
+    -35.52,
+    -39.91,
+    -43.67,
+    -47.07,
+    -50.15,
+    -52.93,
+    -55.54
+   ]
+  },
+  "edge": {
+   "bw_interp_mhz": 226.0,
+   "bw_model_mhz": 224.0,
+   "bw_err_interp_pct": 5.042016806722689,
+   "bw_err_model_pct": 5.88235294117647,
+   "fc_err_model_pct": 0.5361596009975063,
+   "model_selffit_db": 0.5927,
+   "inband_s21_err_db": 0.6640212262449446,
+   "passivity_sv": 1.0000000007916994,
+   "s21_db": [
+    -58.16,
+    -55.61,
+    -52.84,
+    -49.65,
+    -45.74,
+    -36.13,
+    -41.42,
+    -35.2,
+    -28.88,
+    -20.88,
+    -9.6,
+    -0.0,
+    -0.05,
+    -1.04,
+    -1.79,
+    -14.26,
+    -23.28,
+    -29.78,
+    -35.03,
+    -39.44,
+    -43.21,
+    -46.61,
+    -49.69,
+    -52.48,
+    -55.1
+   ]
+  },
+  "wall_s": 473.9,
+  "gate": true,
+  "finding": "the p36 BW 'error' was interp-extraction chord bias, not solver error - model extraction of the same rect sweep meets the gate outright. The edge-augmented filter sweep carries inband wobble that degrades its own rational fit (edge/rooftop overlap conditioning at 2-cell coupling gaps - research note); the edge basis win is Z0 convergence (see edge_basis ladder), not this benchmark."
+ },
+ "rautio_t35": {
+  "t_um": 35.0,
+  "z0_solver_t0": 50.3556,
+  "z0_solver_t35": 47.7481,
+  "shift_solver": -2.6074,
+  "z0_wheeler_t0": 49.8206,
+  "z0_wheeler_t35": 47.0555,
+  "shift_wheeler": -2.7651,
+  "note": "published standard defined at t=0; this row is the 1-oz-copper correction",
+  "wall_s": 3.3
+ },
+ "summary": {
+  "rautio_z0_err_pct_8cw": {
+   "rect": 2.0129,
+   "edge": 0.2434
+  },
+  "rautio_z0_err_pct_4cw": {
+   "rect": 3.6619,
+   "edge": 0.4528
+  },
+  "pozar_bw_err_pct": {
+   "rect_interp_p36": 6.722689075630252,
+   "rect_interp": 5.88235294117647,
+   "rect_model": 0.42016806722689076,
+   "edge_interp": 5.042016806722689,
+   "edge_model": 5.88235294117647
+  },
+  "pozar_fc_err_pct": {
+   "rect_p36": 0.997506234413965,
+   "edge_model": 0.5361596009975063
+  },
+  "thick_z0_err_pct_worst": 0.887,
+  "rautio_t35_z0_shift_ohm": {
+   "solver": -2.6074,
+   "wheeler": -2.7651
+  },
+  "absweep_pts": {
+   "pozar": 12,
+   "branchline": 7
+  },
+  "gates": {
+   "thick_metal": true,
+   "edge_ladder": true,
+   "edge_pozar": true,
+   "absweep_v2": true
+  },
+  "all_gates": true
+ }
+}

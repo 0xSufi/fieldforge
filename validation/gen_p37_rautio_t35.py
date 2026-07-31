@@ -43,7 +43,7 @@ def z0_fit(t, xp):
     mask = np.zeros((nx, ny), bool)
     mask[:, marg:marg + nyw] = True
     ml = two_sheet_model(LEN, ny * dy, nx, ny, mask, 1.0,
-                         B_GS, t)
+                         B_GS, t, mid_edge=2 if t > 0 else False)
     rows, rhs = [], []
     for f in np.linspace(1e9, 8e9, 8):
         y11 = two_port_y_thick(ml, f, xp=xp)[0, 0]
