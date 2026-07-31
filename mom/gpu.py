@@ -142,7 +142,13 @@ def solve_mixed(zz, rhs, xp, tol=1e-10, lam=1e-5, verbose=False):
     # ~1/lam; FGMRES against the TRUE c128 operator absorbs the
     # (lam + eps32)-sized preconditioner defect at ~2 orders of
     # residual per iteration (measured on hackrf native).
-    a32 = zz.astype(xp.complex64)
+    # F-order from birth: cupyx lu_factor needs column-major and
+    # silently F-copies a C-order input even with overwrite_a -
+    # a SECOND full c64 matrix. Peak drops n^2*8 bytes (convicted:
+    # 28k-DOF edge-augmented Pozar hit 25.5 GB and OOM'd on 24 GB;
+    # the assignment casts c128 -> c64 elementwise, no temp)
+    a32 = xp.empty(zz.shape, xp.complex64, order='F')
+    a32[...] = zz
     n_ = a32.shape[0]
     a32[xp.arange(n_), xp.arange(n_)] += xp.complex64(lam)
     lu, piv = lu_factor(a32, overwrite_a=True, check_finite=False)
