@@ -614,3 +614,31 @@ M3.6 (2026-07-30, commits d872869/f01d30a/2836b6d/+): CEILINGS.
    1.26); rig tier re-run after the M3.6 commits (numpy 2.5);
    docs/p1-status/memory current; commits d872869 f01d30a
    2836b6d 09bf0b3 + wire-up.
+
+M3.7 (2026-07-31, commits bbb0a52/b1bd943/80f4aeb/+): SONNET-CLASS
+LAST MILE.
+1. BENCHMARKS (p36_bench.json): Rautio stripline standard (IEEE
+   MTT 42(11) 1994, Sonnet's own): |S11|_de -37.4 dB, S21 phase
+   err 0.013 deg at 15 GHz. Pozar Ex 8.7 BPF in stripline vs
+   exact as-built TEM cascade: fc 1.0%, BW 6.7%, in-band 0.22 dB.
+   Branch-line vs exact TEM network: 0.13 dB at f0, iso/ret
+   -21.6 dB. Convictions: feed-gap bridging, open-end dl =
+   b ln2/pi (structure AND referee), dx chosen so dl rasterizes
+   exactly.
+2. ADAPTIVE BAND SYNTHESIS (mom/absweep.py): vector fit, shared
+   poles, complex LS (real-stacked LS forces complex-pole
+   residues real - convicted); two-model adaptive sampling with
+   exploration-weighted picks. GATE = NEAR-MISS BLOCKER, banked:
+   12 points reproduce the sharp N=3 filter to 0.21 dB worst
+   (passband 0.001 dB) vs the 0.1 dB target; weighting ladder
+   recorded (1/|S| 0.38 dB - skirts dominate 1e4x; 1/sqrt|S|
+   10.7 dB unstable); dB-uniform basis = M3.8 item.
+3. VIA-PORT DE-EMBEDDING (mom/deembed.py): L-2L standards (strip
+   ends AT the vias), symmetric series-jX/shunt-jB port fit;
+   eps_eff within 1%, post-de-embed |S11| <= -30 dB at 3 widths.
+4. LOSS ON THE BOARD PATH: sigma/tan_d -> board_to_mom(_ml);
+   alpha_c ratio 1.011, alpha_d ratio 0.990 vs exact anchors
+   through synthetic BoardGeometry; hackrf lossy GPU solve in
+   the report.
+5. WIRE-UP: m37 tests in the mom tier; tier + docs + memory
+   below.

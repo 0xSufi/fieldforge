@@ -396,3 +396,44 @@ at real-board sizes they cost more memory than Z itself.
   6.3e-11 / 2.0e-10; `solve_mixed` tol 1e-10 (S-reciprocity
   lands at ~solver-tol on multi-port nets). Touchstone per clean
   net in /data2/fieldforge/p35/.
+
+## M3.7: Sonnet-class last mile (benchmarks, ABS, de-embed, loss)
+
+- **Published benchmark suite** (`gen_p36_bench.py` →
+  `p36_bench.json`): three structures, each judged against a
+  MACHINE-PRECISION reference (the Rautio philosophy). (1) The
+  Rautio stripline standard (IEEE Trans. MTT 42(11) 1994 — the
+  benchmark Sonnet publishes for itself): de-embedded |S11|
+  −37.4 dB, S21 phase error 0.013° at 15 GHz, Z0 fit 1.38% at 12
+  cells/w. (2) Pozar Ex 8.7 coupled-line BPF (N=3, 0.5 dB, 2 GHz,
+  10%) in uniform-εr stripline vs the exact as-built TEM cascade:
+  fc 1.0%, BW 6.7%, in-band 0.22 dB. (3) Branch-line hybrid vs
+  the exact TEM nodal network: through/coupled within 0.13 dB at
+  f0, isolation/return −21.6 dB. Realization lessons convicted en
+  route: feeds wider than their strip bridge coupling gaps; open
+  ends need the exact stripline Δl = b·ln2/π shortening AND an
+  as-built referee (stub-loaded coupled core — a full-length
+  coupled referee overstates BW by 18%); pick dx so Δl rasterizes
+  exactly.
+- **Adaptive band synthesis** (`mom/absweep.py`): Gustavsen-
+  Semlyen vector fitting with shared poles across all S entries
+  (complex LS — real-stacked LS silently forces complex-pole
+  residues real); adaptive sampling adds points where n and n−1
+  pole-pair models disagree most, exploration-weighted. Result
+  (banked as a near-miss blocker): 12 points reproduce the sharp
+  benchmark filter to 0.21 dB worst-case (passband 0.001 dB) vs
+  the 0.1 dB gate; the weighting ladder (1/|S| 0.38 dB, 1/√|S|
+  unstable) is recorded — dB-uniform fitting over 60 dB dynamic
+  range is the M3.8 item.
+- **Interior via-port de-embedding** (`mom/deembed.py`): L-2L
+  standards (strip ENDS at the vias — the M3.3 trap), symmetric
+  (series jX, shunt jB) port error box by least squares, T-matrix
+  de-embed. Gates: eps_eff from γ within 1% of εr; post-de-embed
+  |S11| ≤ −30 dB referenced to the line's own Cohn Z0, three
+  widths.
+- **Loss on the board path**: `board_to_mom(_ml)(sigma=, tan_d=)`
+  → complex-ε stacks (dielectric layers only, ε″>0 under e^{+jωt})
+  + RooftopZ sigma. Conductor α ratio 1.011 vs the exact
+  2Rs√εr/(η0 b) anchor; dielectric α ratio 0.990 vs
+  πf√εr·tanδ/c0 — both through synthetic BoardGeometry fixtures,
+  i.e. the real bridge path.

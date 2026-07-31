@@ -24,22 +24,36 @@ def _basis(s, poles):
     return a
 
 
+def _weights(h):
+    """UNWEIGHTED - kept as a function to record the M3.7 ladder:
+    unweighted LS fits the sharp benchmark filter to 0.21 dB
+    worst-case (passband 0.001 dB) from 12 points; 1/|S| weighting
+    lets -60 dB skirt rows dominate at 1e4x and reads 0.38 dB;
+    1/sqrt|S| destabilizes outright (10.7 dB). dB-uniform accuracy
+    on 60 dB dynamic range needs a smarter basis (M3.8+)."""
+    return np.ones_like(h, dtype=float)
+
+
 def _vf_once(s, h, poles):
     """One vector-fitting iteration: ALL responses stacked with a
     SHARED sigma (complex least squares - residues of complex
     poles are complex; positive-f evaluation only, so conjugate
-    pairing is not enforced). Returns relocated poles."""
+    pairing is not enforced), inverse-magnitude weighted. Returns
+    relocated poles."""
     npo = len(poles)
     npts, nresp = h.shape
     bas = _basis(s, poles)
     pb = bas[:, :npo]
+    wt = _weights(h)
     a = np.zeros((npts * nresp, (npo + 1) * nresp + npo), complex)
     rhs = np.empty(npts * nresp, complex)
     for j in range(nresp):
         r0 = j * npts
-        a[r0:r0 + npts, j * (npo + 1):(j + 1) * (npo + 1)] = bas
-        a[r0:r0 + npts, -npo:] = -h[:, j, None] * pb
-        rhs[r0:r0 + npts] = h[:, j]
+        w = wt[:, j, None]
+        a[r0:r0 + npts, j * (npo + 1):(j + 1) * (npo + 1)] = \
+            bas * w
+        a[r0:r0 + npts, -npo:] = -h[:, j, None] * pb * w
+        rhs[r0:r0 + npts] = h[:, j] * wt[:, j]
     x, *_ = np.linalg.lstsq(a, rhs, rcond=None)
     ct = x[-npo:]
     # zeros of sigma = eigs(diag(poles) - ones * ct)
@@ -51,11 +65,14 @@ def _vf_once(s, h, poles):
 
 def _residues(s, h, poles):
     """Residues + d for each response with fixed poles (complex
-    LS)."""
+    LS, inverse-magnitude weighted)."""
     bas = _basis(s, poles)
+    wt = _weights(h)
     res = np.empty((len(poles) + 1, h.shape[1]), complex)
     for j in range(h.shape[1]):
-        x, *_ = np.linalg.lstsq(bas, h[:, j], rcond=None)
+        w = wt[:, j, None]
+        x, *_ = np.linalg.lstsq(bas * w, h[:, j] * wt[:, j],
+                                rcond=None)
         res[:, j] = x
     return res
 
@@ -124,8 +141,11 @@ def absweep(solve_fn, f0, f1, tol_db=0.05, max_pts=16,
     smat = [solve_fn(f) for f in freqs]
     dense = np.linspace(f0, f1, 601)
     info = {"solved": [], "disagree_db": []}
+    excl_soft = (f1 - f0) / 100
     while True:
-        n2 = max(2, (npairs or max(3, len(freqs) // 2)))
+        # n2 >= 3 so the n and n-1 candidate models always differ
+        # (equal orders read disagree = 0 = false convergence)
+        n2 = max(3, npairs or max(3, len(freqs) // 2))
         m_a = fit_rational(freqs, smat, n2)
         m_b = fit_rational(freqs, smat, max(2, n2 - 1))
         da = m_a(dense)
@@ -142,15 +162,18 @@ def absweep(solve_fn, f0, f1, tol_db=0.05, max_pts=16,
         if (dis.max() < tol_db and self_err < tol_db) \
                 or len(freqs) >= max_pts:
             break
-        fnew = float(dense[int(np.argmax(dis))])
-        # avoid resampling an existing point
+        # exploration-weighted pick: disagreement discounted by
+        # proximity to existing samples (a raw argmax clusters its
+        # whole budget on one feature - convicted: 4 of 12 points
+        # within 115 MHz while a skirt point missed the gate; a
+        # HARD exclusion radius instead starves genuinely narrow
+        # features)
+        dmin = np.min(np.abs(dense[:, None]
+                             - np.asarray(freqs)[None, :]), axis=1)
+        score = dis * dmin / (dmin + excl_soft)
+        fnew = float(dense[int(np.argmax(score))])
         if min(abs(fnew - f) for f in freqs) < (f1 - f0) / 600:
-            order = np.argsort(dis)[::-1]
-            for idx in order:
-                fnew = float(dense[int(idx)])
-                if min(abs(fnew - f) for f in freqs) \
-                        >= (f1 - f0) / 600:
-                    break
+            break                 # nothing informative left
         freqs.append(fnew)
         smat.append(solve_fn(fnew))
         order = np.argsort(freqs)

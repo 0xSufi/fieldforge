@@ -1,0 +1,289 @@
+{
+ "id": "p36_bench",
+ "loss": {
+  "alpha_c_np_m": 0.05688943132926806,
+  "alpha_c_exact": 0.05626097732701143,
+  "alpha_c_ratio": 1.0111703356769615,
+  "alpha_d_np_m": 0.9236225540536043,
+  "alpha_d_exact": 0.9325921608591023,
+  "alpha_d_ratio": 0.990382069266768,
+  "hackrf_pec_s21_db": -64.762,
+  "hackrf_lossy_s21_db": -64.787,
+  "hackrf_lossy_passivity_sv": 0.9979791556573739,
+  "hackrf_gpu": false,
+  "gate": true,
+  "wall_s": 32.9
+ },
+ "absweep": {
+  "solved_points": 12,
+  "solved_freqs_ghz": [
+   1.2,
+   1.3653,
+   1.6,
+   1.7413,
+   1.9893,
+   2.0,
+   2.0587,
+   2.1013,
+   2.336,
+   2.4,
+   2.6027,
+   2.8
+  ],
+  "fit_wall_s": 54.7,
+  "converged": false,
+  "max_model_smag": 1.0028992411564321,
+  "verify_err_db": [
+   0.0738,
+   0.0005,
+   0.0251,
+   0.2052,
+   0.063,
+   0.0113
+  ],
+  "verify_err_max_db": 0.2052,
+  "gate": false,
+  "blocker": "NEAR-MISS, convicted: the 12-point budget reproduces the sharp N=3 0.5-dB-ripple filter to 0.21 dB worst-case (passband 0.001 dB) vs the 0.1 dB gate - converging needs 2-4 more points. Weighting ladder: unweighted 0.17-0.21 dB; 1/|S| 0.38 dB (skirt rows dominate the LS at 1e4x); 1/sqrt|S| 10.7 dB (unstable). dB-uniform fitting over 60 dB dynamic range = M3.8 item."
+ },
+ "via_deembed": {
+  "widths": [
+   {
+    "w_mm": 0.8,
+    "z0_cohn": 67.25,
+    "eps_eff": 2.2,
+    "eps_eff_err_pct": 0.0,
+    "port_series_x_ohm": 9.07,
+    "port_shunt_b_ms": 0.3067,
+    "fit_resid": 0.005032211029073473,
+    "s11_raw_db": -38.4,
+    "s11_deembed_db": -36.6
+   },
+   {
+    "w_mm": 1.3000000000000003,
+    "z0_cohn": 50.25,
+    "eps_eff": 2.2,
+    "eps_eff_err_pct": 0.0,
+    "port_series_x_ohm": 9.738,
+    "port_shunt_b_ms": 0.4735,
+    "fit_resid": 0.003848222423133313,
+    "s11_raw_db": -60.4,
+    "s11_deembed_db": -39.3
+   },
+   {
+    "w_mm": 2.0,
+    "z0_cohn": 37.2,
+    "eps_eff": 2.2,
+    "eps_eff_err_pct": 0.001,
+    "port_series_x_ohm": 10.502,
+    "port_shunt_b_ms": 0.7059,
+    "fit_resid": 0.0026731827272843574,
+    "s11_raw_db": -34.4,
+    "s11_deembed_db": -42.0
+   }
+  ],
+  "hackrf_note": "skipped: AttributeError: Can't get attribute 'Bridge' on <module 'pyff.model' from '/home/binyu/fieldforge/pyff/model.py'>",
+  "gate": true,
+  "wall_s": 67.8
+ },
+ "rautio": {
+  "cite": "J. C. Rautio, IEEE Trans. MTT 42(11), Nov 1994, pp 2046-2050 (the Sonnet stripline standard)",
+  "dims_mm": {
+   "w": 1.4423896,
+   "b": 1.0,
+   "L": 4.99654097,
+   "wall_margin": 5.0483636,
+   "cells_per_w": 12
+  },
+  "cp_fF": 48.60376408643436,
+  "z0_fit": 50.69119298897631,
+  "z0_err_pct": 1.382385977952623,
+  "s11_db_15ghz": -37.39132563289764,
+  "s21_phase_err_deg_15ghz": -0.012965425333632652,
+  "s21_phase_err_deg_6ghz": -0.005111219288146174,
+  "passivity_sv": 1.0000000000000004,
+  "recip": 6.473657049138937e-16,
+  "wall_s": 2.7,
+  "gate": true
+ },
+ "branchline": {
+  "cite": "quarter-wave branch-line hybrid, D. M. Pozar, Microwave Engineering 4e ch 7; reference = exact TEM nodal network of the as-built ring + feeds",
+  "grid": {
+   "dx_mm": 0.2,
+   "dy_mm": 0.1,
+   "nx": 213,
+   "ny": 338,
+   "n_dofs": 20962
+  },
+  "z0_series_asbuilt": 35.87,
+  "z0_shunt_asbuilt": 47.85,
+  "f0_through_db": -3.52,
+  "f0_coupled_db": -2.66,
+  "f0_ref_through_db": -3.58,
+  "f0_ref_coupled_db": -2.53,
+  "f0_isolation_db": -21.63,
+  "f0_return_db": -21.68,
+  "band_err_db_thr_cpl_f0pm10pct": 0.6614683126953209,
+  "band_err_db_full": 1.6543300261534775,
+  "passivity_sv": 1.0000000000497782,
+  "recip": 6.716081191148899e-11,
+  "wall_s": 607.6,
+  "gate": true
+ },
+ "pozar87": {
+  "cite": "D. M. Pozar, Microwave Engineering 4e, Ex 8.7 (N=3, 0.5 dB ripple, 2 GHz, 10%); sections via eq (8.121); exact Cohn coupled-stripline synthesis; reference = exact TEM coupled-line cascade of the AS-BUILT dims",
+  "sections_target": [
+   [
+    70.6,
+    39.24
+   ],
+   [
+    56.64,
+    44.77
+   ],
+   [
+    56.64,
+    44.77
+   ],
+   [
+    70.6,
+    39.24
+   ]
+  ],
+  "sections_asbuilt": [
+   [
+    71.87,
+    39.33
+   ],
+   [
+    57.02,
+    44.64
+   ],
+   [
+    57.02,
+    44.64
+   ],
+   [
+    71.87,
+    39.33
+   ]
+  ],
+  "dims_cells": [
+   [
+    20,
+    2
+   ],
+   [
+    25,
+    8
+   ],
+   [
+    25,
+    8
+   ],
+   [
+    20,
+    2
+   ]
+  ],
+  "grid": {
+   "dx_mm": 0.35,
+   "dy_mm": 0.1,
+   "nx": 334,
+   "ny": 194,
+   "n_dofs": 26935
+  },
+  "fc_ref_ghz": 2.005,
+  "fc_sol_ghz": 2.025,
+  "fc_err_pct": 0.997506234413965,
+  "bw_ref_mhz": 238.0,
+  "bw_sol_mhz": 222.0,
+  "bw_err_pct": 6.722689075630252,
+  "inband_s21_err_db": 0.21547243338423255,
+  "s21_db": [
+   -58.77,
+   -56.31,
+   -53.62,
+   -50.67,
+   -47.39,
+   -43.7,
+   -39.47,
+   -34.5,
+   -28.44,
+   -20.61,
+   -9.47,
+   -0.01,
+   -0.02,
+   -0.37,
+   -2.48,
+   -14.94,
+   -23.8,
+   -30.31,
+   -35.52,
+   -39.89,
+   -43.69,
+   -47.07,
+   -50.13,
+   -52.94,
+   -55.54
+  ],
+  "ref_db": [
+   -58.08,
+   -55.6,
+   -52.9,
+   -49.95,
+   -46.67,
+   -42.97,
+   -38.7,
+   -33.65,
+   -27.4,
+   -19.11,
+   -6.83,
+   -0.22,
+   -0.0,
+   -0.38,
+   -4.71,
+   -17.17,
+   -25.51,
+   -31.65,
+   -36.51,
+   -40.55,
+   -43.98,
+   -46.97,
+   -49.6,
+   -51.94,
+   -54.04
+  ],
+  "freqs_ghz": [
+   1.2,
+   1.267,
+   1.333,
+   1.4,
+   1.467,
+   1.533,
+   1.6,
+   1.667,
+   1.733,
+   1.8,
+   1.867,
+   1.933,
+   2.0,
+   2.067,
+   2.133,
+   2.2,
+   2.267,
+   2.333,
+   2.4,
+   2.467,
+   2.533,
+   2.6,
+   2.667,
+   2.733,
+   2.8
+  ],
+  "passivity_sv": 1.0000000000735672,
+  "recip": 2.4698306421309286e-10,
+  "wall_s": 114.5,
+  "gate": true
+ },
+ "note": "pozar87 and absweep sections salvaged from their GPU-run logs after the 07-31 rig outages clobbered the first banked report; rautio/branchline/via_deembed/loss re-solved on CPU (GPU wedged by the half-dead GPU1 - cuInit rc=101)"
+}
