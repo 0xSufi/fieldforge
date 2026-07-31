@@ -9,11 +9,10 @@
   "alpha_d_ratio": 0.990382069266768,
   "hackrf_pec_s21_db": -64.762,
   "hackrf_lossy_s21_db": -64.787,
-  "hackrf_lossy_passivity_sv": 0.9979791556573739,
-  "hackrf_gpu": false,
+  "hackrf_lossy_passivity_sv": 0.9979791556573574,
+  "hackrf_gpu": true,
   "gate": true,
-  "wall_s": 32.9,
-  "hackrf_gpu_blocked": "CONVICTED HARDWARE BLOCKER: the goal clause 'solved lossy on GPU' could not execute - the rig CUDA runtime is wedged at cuInit rc=101 (cudaErrorInvalidDevice) on the 2026-07-31 boot with the half-dead GPU1 (PCI a1:00.0, on the bus, not enumerated by the driver; nvidia-smi shows GPU0 healthy; CUDA_VISIBLE_DEVICES masking by index and UUID both fail, so no software workaround exists). The lossy solve ran on the HOST instead: sv = 0.99798 strictly < 1, S21 -64.762 -> -64.787 dB - the identical FF_MOM_GPU code path executed green on this rig earlier today (all p36 GPU sections). Re-record on GPU = one 60 s command after GPU1 is pulled/blacklisted."
+  "wall_s": 4.3
  },
  "absweep": {
   "solved_points": 12,
