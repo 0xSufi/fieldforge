@@ -1,0 +1,74 @@
+# FieldForge product loop: board → Touchstone (M3.9)
+
+ONE command from a KiCad board (or a banked geometry cache) to
+S-parameters:
+
+```
+python -m mom board.kicad_pcb --nets CSI0_CLK_P,CSI0_CLK_N --band 0.5:4
+python -m mom geoms.pkl --name jetson_can --band 0.5:4 --out results/
+```
+
+Outputs: `<name>.sNp` (Touchstone v1, RI, 50 Ω) and
+`<name>.report.json` (port map, DOFs, solved points, adaptive-fit
+diagnostics, passivity/reciprocity, wall time).
+
+## Pipeline
+
+1. **Extract** — `.kicad_pcb` via the KiCad IPC session (needs the
+   headless KiCad on the dev box), or load a pickled
+   `BoardGeometry` cache (`--name` selects the entry). The cache
+   decouples solves from KiCad: extract once, sweep on the GPU rig.
+2. **Bridge** — `board_to_mom_ml`: reference-plane detection, pour
+   handling, via span DOFs, interior via-gap ports. Same defaults
+   as the banked gauntlet (`pour_mode=mask`, `dense_cap=9000`).
+3. **Solve** — dense GPU (FGMRES-IR mixed precision) when cupy is
+   present (`--gpu auto`), numpy otherwise.
+4. **Band synthesis** — `--band f0:f1` runs absweep (M3.8):
+   vector-fit rational model, adaptive sampling, passivity-driven;
+   `--points` caps the solve budget (default 12). The `.sNp` is
+   the model sampled on `--grid` points, with the solved
+   frequencies recorded in the header comments. `--band 2:2`
+   solves one point (the regression path).
+
+## Flags
+
+- `--loss [SIGMA[:TAND]]` — conductor sigma (default copper
+  5.8e7 S/m) and dielectric tan δ.
+- `--thick` — multi-sheet thick metal from the stackup's copper
+  thickness (see below).
+- `--cells-per-w / --dx-mm / --pour-mode / --dense-cap` — bridge
+  resolution controls. A guard refuses dense models over ~30k DOFs
+  (GPU) / 40k (CPU); `--force` overrides.
+
+## Thick metal on the board path (item 2)
+
+`board_to_mom_ml(thickness_um=...)` (µm value or `"stackup"`):
+the routed level becomes TWO face sheets at z and z+t plus two
+mid-edge-column sheets (t/3, 2t/3) — the M3.8 model. Port via
+barrels are continued THROUGH the metal (stacked span vias), and
+the edge columns are stitched to the faces on a coarse grid:
+convicted in three steps on the bridge fixture —
+
+| model state | Wheeler shift captured | eps_eff artifact |
+|---|---|---|
+| sheets only (top face floats) | 11% | +1.6% |
+| + port barrel ties | 80% | +1.4% |
+| + edge-column stitching | see p38_product.json | see report |
+
+v1 scope: ONE routed level in a reference sandwich, ground-via
+ports (splitting the stack renumbers interfaces; span-via remap
+is deferred). `thickness_um=None` is bit-identical to the
+pre-M3.9 bridge (regression-tested).
+
+Z0 referee on the bridge fixture: L-2L gamma (port-model-free),
+then Z0 = the value that lets the symmetric via-port error-box
+model (mom.deembed) fit both standards best. Thin control on the
+same grid: 0.125% vs Cohn.
+
+## Gauntlet v5 (item 4)
+
+`validation/gen_p38_gauntlet.py` runs the CLI as a subprocess on
+the 10 banked solvable nets at the banked 2 GHz and compares
+against the p35 GPU Touchstones (gate ≤ 2e-3), plus one lossy run
+(item 3: strictly passive, S21 drops). Banked in
+`validation/reports/p38_product.json`.

@@ -243,7 +243,8 @@ def board_to_mom(geometry, routed_layer=None, cells_per_w=8,
 
 def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
                     plane_cover=0.80, pour_mode="mask",
-                    dense_cap=9000, sigma=None, tan_d=None):
+                    dense_cap=9000, sigma=None, tan_d=None,
+                    thickness_um=None):
     """Multi-level bridge (M3.3, pours v3 in M3.4): several routed
     copper levels between a reference floor and cover. Reference
     planes may be GND POURS: a layer is a reference when its GND
@@ -583,6 +584,67 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
         auto_ports = True
     else:
         auto_ports = False
+    t_um = None
+    if thickness_um:
+        # ---- thick metal (M3.9 item 2, M3.8 multi-sheet model):
+        # the routed level becomes faces at z and z+t plus TWO
+        # edge-column sheets at t/3 and 2t/3 (side walls carry
+        # x-directed current at intermediate height - p37). v1
+        # scope: ONE routed level in a reference sandwich, ground
+        # via ports only (splitting the stack renumbers every
+        # interface above the metal; span-via remap is deferred).
+        if mode != "sandwich" or len(lv_names) != 1 or span_vias \
+                or any(p[3] != 'ground' for p in iports):
+            raise BridgeError(
+                "thick metal v1: single routed level in a "
+                "reference sandwich with ground-via ports only")
+        if thickness_um == "stackup":
+            cu = {l.name: l.thickness_nm
+                  for l in st.layers if l.role.value == "copper"}
+            t_um = (cu.get(lv_names[0]) or 35000) / 1000.0
+        else:
+            t_um = float(thickness_um)
+        t_m = t_um * 1e-6
+        e1, d1 = layers[1]
+        if t_m >= d1:
+            raise BridgeError(
+                f"copper t={t_um} um >= dielectric above "
+                f"({d1 * 1e6:.0f} um)")
+        layers = [layers[0]] + [(e1, t_m / 3)] * 3 \
+            + [(e1, d1 - t_m)] + list(layers[2:])
+        stack = Stack(tuple(layers), 1)
+        mask = levels[0][1]
+        lower = mask.copy()
+        lower[:, 1:] &= ~mask[:, :-1]
+        upper = mask.copy()
+        upper[:, :-1] &= ~mask[:, 1:]
+        levels = [(1, mask), (2, lower | upper),
+                  (3, lower | upper), (4, mask)]
+        # a real conductor's faces are connected EVERYWHERE:
+        # stacked span vias tie them galvanically at each port
+        # barrel (the via drills through the trace) AND on a
+        # coarse stitch grid along the metal. Convicted in two
+        # steps: no ties = top face floats, 11% of the Wheeler
+        # shift, eps_eff +1.6% (energy parked in the 35 um gap);
+        # port-only ties = 80% shift but eps_eff still +1.4%
+        # (a slow inter-face mode survives between ports)
+        # stitch along the EDGE columns: the mid-edge sheets are
+        # what floats (narrow strips the full line length -
+        # interior stitching left eps_eff +1.5%: the barrels
+        # passed through interfaces where the edge sheets have no
+        # metal, so the side-wall sheets stayed galvanically
+        # disconnected and slow-wave loaded the line)
+        tie_at = {(ic, jc) for _li, ic, jc, _k in iports}
+        step = 4
+        emask = levels[1][1]
+        tie_at |= {(ic, jc)
+                   for ic in range(0, nx, step)
+                   for jc in range(ny)
+                   if emask[ic, jc]}
+        new_ties = [(lay, ic, jc, 'span')
+                    for ic, jc in sorted(tie_at)
+                    for lay in (1, 2, 3)]
+        span_vias = span_vias + new_ties
     ml = MultiRooftopZ(a_mm * 1e-3, b_mm * 1e-3, nx, ny, levels,
                        stack, km=km, sigma=sigma)
     meta = {"levels": lv_names, "floor": floor,
@@ -596,6 +658,7 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
             "auto_end_ports": auto_ports,
             "over_dense_cap": ml.n > 9000,
             "iports": iports, "nx": nx, "ny": ny,
+            "thickness_um": t_um,
             "dx_mm": round(a_mm / nx, 5),
             "sigma": sigma, "tan_d": tan_d,
             "stack": [(round(complex(e).real, 3), round(t, 6))

@@ -32,6 +32,15 @@ Quick start (dev box):
 python -m fieldforge_gui.app --board <your.kicad_pcb>   # from kicad-plugin/
 ```
 
+Shielded-MoM product loop (M3.9) — one command to S-parameters:
+```
+python -m mom board.kicad_pcb --nets NET_P,NET_N --band 0.5:4
+python -m mom geoms.pkl --name jetson_can --band 0.5:4 --loss --thick
+```
+Writes `<name>.sNp` + `<name>.report.json`; adaptive band synthesis
+solves ~8–12 points for a full band; GPU auto-detected. Details:
+[`docs/product_loop.md`](docs/product_loop.md).
+
 ## Layout
 
 ```
