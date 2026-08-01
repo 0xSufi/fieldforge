@@ -1,0 +1,252 @@
+{
+ "id": "p38_product",
+ "thick_board": {
+  "t_um": 35.0,
+  "w_mm": 2.0,
+  "b_mm": 2.0,
+  "er": 2.2,
+  "n_dofs_thick": 11474,
+  "n_dofs_thin": 5239,
+  "z0_solver_thick": 42.8654,
+  "z0_wheeler_thick": 42.4726,
+  "err_thick_pct": 0.925,
+  "z0_solver_thin": 44.1165,
+  "z0_cohn_thin": 44.0614,
+  "err_thin_pct": 0.125,
+  "shift_solver": -1.2511,
+  "shift_wheeler": -1.5888,
+  "eps_eff_thick": 2.2349,
+  "eps_eff_thin": 2.236,
+  "finding": "eps_eff reads ~+1.6% vs er in BOTH configs - an L-2L fixture/extraction bias present at t=0, NOT a thick-model error (differential 0.05%); root cause deferred",
+  "fit_resid": [
+   0.00018,
+   0.00017
+  ],
+  "wall_s": 214.8,
+  "gate": true
+ },
+ "gauntlet_v5": {
+  "nets": [
+   {
+    "net": "jetson_csi_clk",
+    "wall_s": 3.5,
+    "rc": 0,
+    "n_ports": 2,
+    "ds_vs_banked": 0.0,
+    "passivity_sv": 1.0,
+    "recip": 1.4142135567223095e-12,
+    "clean": true
+   },
+   {
+    "net": "jetson_csi_d0",
+    "wall_s": 3.1,
+    "rc": 0,
+    "n_ports": 2,
+    "ds_vs_banked": 9.999986949615902e-13,
+    "passivity_sv": 1.0,
+    "recip": 0.0,
+    "clean": true
+   },
+   {
+    "net": "jetson_can",
+    "wall_s": 279.0,
+    "rc": 0,
+    "n_ports": 2,
+    "ds_vs_banked": 3.8948684129402106e-12,
+    "passivity_sv": 1.0,
+    "recip": 1.8755532511366212e-11,
+    "clean": true
+   },
+   {
+    "net": "cp_main_cv_a",
+    "wall_s": 35.3,
+    "rc": 0,
+    "n_ports": 4,
+    "ds_vs_banked": 1.000000082740371e-11,
+    "passivity_sv": 1.0,
+    "recip": 1.1661904576099277e-10,
+    "clean": true
+   },
+   {
+    "net": "cp_main_pitch",
+    "wall_s": 10.4,
+    "rc": 0,
+    "n_ports": 6,
+    "ds_vs_banked": 1.000000082740371e-10,
+    "passivity_sv": 1.0,
+    "recip": 1.41421367938565e-10,
+    "clean": true
+   },
+   {
+    "net": "hackrf_lna_c1",
+    "wall_s": 1.8,
+    "rc": 0,
+    "n_ports": 2,
+    "ds_vs_banked": 1.000000321264849e-14,
+    "passivity_sv": 1.0,
+    "recip": 1.000000321264849e-14,
+    "clean": true
+   },
+   {
+    "net": "hackrf_lna_bridged",
+    "wall_s": 2.5,
+    "rc": 0,
+    "n_ports": 4,
+    "ds_vs_banked": 0.0,
+    "passivity_sv": 1.0,
+    "recip": 3.0000001167615996e-16,
+    "clean": true
+   },
+   {
+    "net": "hackrf_cake_c10",
+    "wall_s": 4.8,
+    "rc": 0,
+    "n_ports": 2,
+    "ds_vs_banked": 1.9999999920083944e-12,
+    "passivity_sv": 1.0,
+    "recip": 0.0,
+    "clean": true
+   },
+   {
+    "net": "hackrf_marzipan",
+    "wall_s": 1.8,
+    "rc": 0,
+    "n_ports": 2,
+    "ds_vs_banked": 0.0,
+    "passivity_sv": 1.0,
+    "recip": 0.0,
+    "clean": true
+   },
+   {
+    "net": "hackrf_neapolitan",
+    "wall_s": 1.8,
+    "rc": 0,
+    "n_ports": 2,
+    "ds_vs_banked": 0.0,
+    "passivity_sv": 1.0,
+    "recip": 0.0,
+    "clean": true
+   }
+  ],
+  "n_clean": 10,
+  "wall_total_s": 347.6,
+  "gate": true
+ },
+ "loss_cli": {
+  "wall_s": 3.2,
+  "rc": 0,
+  "passivity_sv": 0.9979791556974098,
+  "strictly_passive": true,
+  "s21_lossless": 0.000577943714244521,
+  "s21_lossy": 0.0005762760192328808,
+  "s21_drops": true,
+  "gate": true
+ },
+ "gauntlet_v5_warm": {
+  "nets": [
+   {
+    "net": "jetson_csi_clk",
+    "wall_s": 3.5,
+    "rc": 0,
+    "n_ports": 2,
+    "ds_vs_banked": 0.0,
+    "passivity_sv": 1.0,
+    "recip": 1.4142135567223095e-12,
+    "clean": true
+   },
+   {
+    "net": "jetson_csi_d0",
+    "wall_s": 3.1,
+    "rc": 0,
+    "n_ports": 2,
+    "ds_vs_banked": 9.999986949615902e-13,
+    "passivity_sv": 1.0,
+    "recip": 0.0,
+    "clean": true
+   },
+   {
+    "net": "jetson_can",
+    "wall_s": 214.5,
+    "rc": 0,
+    "n_ports": 2,
+    "ds_vs_banked": 3.8948684129402106e-12,
+    "passivity_sv": 1.0,
+    "recip": 1.8755532511366212e-11,
+    "clean": true
+   },
+   {
+    "net": "cp_main_cv_a",
+    "wall_s": 14.9,
+    "rc": 0,
+    "n_ports": 4,
+    "ds_vs_banked": 1.000000082740371e-11,
+    "passivity_sv": 1.0,
+    "recip": 1.1661904576099277e-10,
+    "clean": true
+   },
+   {
+    "net": "cp_main_pitch",
+    "wall_s": 9.7,
+    "rc": 0,
+    "n_ports": 6,
+    "ds_vs_banked": 1.000000082740371e-10,
+    "passivity_sv": 1.0,
+    "recip": 1.41421367938565e-10,
+    "clean": true
+   },
+   {
+    "net": "hackrf_lna_c1",
+    "wall_s": 1.9,
+    "rc": 0,
+    "n_ports": 2,
+    "ds_vs_banked": 1.000000321264849e-14,
+    "passivity_sv": 1.0,
+    "recip": 1.000000321264849e-14,
+    "clean": true
+   },
+   {
+    "net": "hackrf_lna_bridged",
+    "wall_s": 2.5,
+    "rc": 0,
+    "n_ports": 4,
+    "ds_vs_banked": 0.0,
+    "passivity_sv": 1.0,
+    "recip": 3.0000001167615996e-16,
+    "clean": true
+   },
+   {
+    "net": "hackrf_cake_c10",
+    "wall_s": 4.7,
+    "rc": 0,
+    "n_ports": 2,
+    "ds_vs_banked": 1.9999999920083944e-12,
+    "passivity_sv": 1.0,
+    "recip": 0.0,
+    "clean": true
+   },
+   {
+    "net": "hackrf_marzipan",
+    "wall_s": 1.8,
+    "rc": 0,
+    "n_ports": 2,
+    "ds_vs_banked": 0.0,
+    "passivity_sv": 1.0,
+    "recip": 0.0,
+    "clean": true
+   },
+   {
+    "net": "hackrf_neapolitan",
+    "wall_s": 1.9,
+    "rc": 0,
+    "n_ports": 2,
+    "ds_vs_banked": 0.0,
+    "passivity_sv": 1.0,
+    "recip": 0.0,
+    "clean": true
+   }
+  ],
+  "n_clean": 10,
+  "wall_total_s": 261.8,
+  "gate": true
+ }
+}

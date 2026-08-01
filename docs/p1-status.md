@@ -681,3 +681,39 @@ a4460e7): SONNET-BREADTH CLOSERS. ALL 4 GATES GREEN
    go-ahead (box was in use). Docs M3.8 section; memory updated
    (GPU1 event #5 mid-run: hard crash+reboot at 100% GPU1 load -
    all banking redone GPU0-only; llm-env = rig cupy python).
+
+M3.9 (2026-08-01, commits 97b0b83/26793ce/8ad9249/1018ee4/+):
+PRODUCT LOOP - ONE COMMAND, BOARD TO TOUCHSTONE. ALL GATES GREEN
+(p38_product.json).
+1. CLI (`python -m mom`, mom/cli.py + touchstone.py): .kicad_pcb
+   (IPC extraction) or BoardGeometry pkl -> board_to_mom_ml ->
+   via-gap ports -> absweep band synthesis -> .sNp + report.json.
+   Gates: Touchstone round-trip passive/recip (sv-1 ~ 4e-11 from
+   9-digit RI); rerun bit-identical; CPU fallback 8.8k DOFs 17 s;
+   GPU band 0.5-4 GHz in 8 adaptive solves / 9.3 s. Bridge model
+   CACHE keyed by (geometry, params) hash - jetson_can's
+   ~95 min mask-mode polygon rasterization vs a 212 s solve was
+   the convicted dominator. Dense-ceiling guard (--force): the
+   DOF estimator undercounts pour boards (423k at cap 9000).
+2. THICK METAL ON THE BOARD PATH: board_to_mom_ml(thickness_um=
+   um|'stackup') -> M3.8 multi-sheet + port via barrels continued
+   THROUGH the metal + edge-column stitching. Conviction ladder:
+   floating top face = 11% of Wheeler shift; + barrel ties = 80%;
+   the residual +1.6% eps_eff was L-2L FIXTURE bias (t=0 control
+   reads the same; thick-thin differential 0.05%). Gate: Z0
+   0.925% vs Wheeler at t=35um through the REAL bridge (<=1.2%);
+   thin control 0.125% vs Cohn; thickness=None bit-identical.
+   Fixture trap: full-span traces SHORT into the PEC box walls.
+3. LOSS VIA CLI: --loss 5.8e7:0.02 on hackrf_lna_c1 - strictly
+   passive (sv 0.99798), S21 drops vs lossless; lossless CLI
+   output dS 1e-14 vs banked.
+4. GAUNTLET V5: the CLI as a subprocess on all 10 banked
+   solvable nets, per-net pour_mode from the p34 bank (the M3.4
+   trap RE-convicted at product scale: mask-mode pours explode
+   drop-banked nets to 87k-16M DOFs; --force turned the guard
+   into a PB allocation). 10/10 clean, max dS vs banked 1e-10,
+   cold wall 348 s / warm 262 s (<= 30 min gate).
+5. WIRE-UP: m39 tests (CLI end-to-end synthetic board, round-
+   trip, thick invariants, stackup pull) in mom tier; rig tier
+   68 passed 4m18s; local estimated ~7m45s (un-niced re-measure
+   pending); docs/product_loop.md + README quickstart; memory.
