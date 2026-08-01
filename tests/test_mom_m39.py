@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: Apache-2.0
+"""M3.9 product-loop gates: CLI end-to-end on a synthetic board
+(CPU, coarse), Touchstone round-trip, thick-metal bridge
+plumbing invariants."""
+import json
+import pickle
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "validation"))
+sys.path.insert(0, str(ROOT / "pyff"))
+
+import gen_p38_thick_board as tb  # noqa: E402
+from mom.board import board_to_mom_ml, solve_iports  # noqa: E402
+from mom.cli import main as cli_main  # noqa: E402
+from mom.touchstone import (read_touchstone,  # noqa: E402
+                            write_touchstone)
+
+
+def test_touchstone_roundtrip(tmp_path):
+    rng = np.random.default_rng(3)
+    freqs = np.array([1e9, 2e9, 3e9])
+    s = [(rng.standard_normal((3, 3))
+          + 1j * rng.standard_normal((3, 3))) * 0.1
+         for _ in freqs]
+    p = tmp_path / "t.s3p"
+    write_touchstone(p, freqs, s, comments=["test"])
+    f2, s2 = read_touchstone(p, 3)
+    assert np.allclose(f2, freqs)
+    assert np.max(np.abs(np.asarray(s) - s2)) < 1e-8
+
+
+def test_cli_synthetic_board(tmp_path):
+    """The REAL user path on a tiny synthetic stripline: pkl in,
+    .s2p + report out, parsed output passive and reciprocal."""
+    g = tb.thru_geom(12.0)
+    pkl = tmp_path / "tiny.pkl"
+    pkl.write_bytes(pickle.dumps({"tiny": g}))
+    rc = cli_main([str(pkl), "--name", "tiny", "--band", "2:2",
+                   "--gpu", "off", "--cells-per-w", "4",
+                   "--out", str(tmp_path)])
+    assert rc == 0
+    _f, s = read_touchstone(tmp_path / "tiny.s2p", 2)
+    sv = np.linalg.svd(s[0], compute_uv=False)[0]
+    assert sv <= 1 + 1e-8
+    assert abs(s[0][0, 1] - s[0][1, 0]) <= 1e-8
+    rep = json.loads((tmp_path / "tiny.report.json").read_text())
+    assert rep["n_ports"] == 2 and rep["n_dofs"] > 100
+
+
+def test_thick_bridge_invariants():
+    """thickness_um=None is bit-identical to the kwarg being
+    absent; thickness_um=35 changes S and grows the level count
+    to 4 (faces + 2 mid-edge sheets) with port barrel ties."""
+    g = tb.thru_geom(12.0)
+    m_none = board_to_mom_ml(g, cells_per_w=4,
+                             thickness_um=None)
+    m_abs = board_to_mom_ml(g, cells_per_w=4)
+    s_none, _ = solve_iports(m_none, 2e9)
+    s_abs, _ = solve_iports(m_abs, 2e9)
+    assert np.array_equal(s_none, s_abs)
+    m_th = board_to_mom_ml(g, cells_per_w=4, thickness_um=35.0)
+    assert len(m_th.rz.rz) == 4
+    assert m_th.meta["thickness_um"] == 35.0
+    nv = len(m_th.meta["vias"])
+    assert nv >= 6 and nv % 3 == 0   # port barrels + stitch grid
+    s_th, _ = solve_iports(m_th, 2e9)
+    assert np.max(np.abs(s_th - s_none)) > 1e-4
+    sv = np.linalg.svd(s_th, compute_uv=False)[0]
+    assert sv <= 1 + 1e-8
+
+
+def test_thick_stackup_pull():
+    """thickness_um='stackup' reads the routed layer's copper
+    thickness (35 um in the fixture stackup)."""
+    g = tb.thru_geom(12.0)
+    m = board_to_mom_ml(g, cells_per_w=4,
+                        thickness_um="stackup")
+    assert m.meta["thickness_um"] == 35.0
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))
