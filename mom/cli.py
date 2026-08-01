@@ -117,6 +117,8 @@ def main(argv=None):
     ap.add_argument("--margin-mm", type=float, default=3.0)
     ap.add_argument("--force", action="store_true",
                     help="bypass the dense-size ceiling guard")
+    ap.add_argument("--no-cache", action="store_true",
+                    help="skip the bridge model cache")
     ap.add_argument("--out", type=Path, default=Path("."))
     args = ap.parse_args(argv)
 
@@ -138,7 +140,25 @@ def main(argv=None):
               sigma=sigma, tan_d=tan_d)
     if args.thick:
         kw["thickness_um"] = "stackup"
-    model = board_to_mom_ml(g, **kw)
+    # bridge cache: polygon rasterization dominates big boards
+    # (jetson_can ~1 h CPU vs a 212 s solve) - the model is
+    # cached keyed by geometry + bridge params, so band sweeps
+    # and regressions pay it once. --no-cache disables.
+    model = None
+    ck = None
+    if not args.no_cache:
+        import hashlib
+        h = hashlib.sha256(pickle.dumps((g, sorted(kw.items()))))
+        cdir = args.out / ".bridge_cache"
+        ck = cdir / f"{name}-{h.hexdigest()[:16]}.pkl"
+        if ck.exists():
+            model = pickle.loads(ck.read_bytes())
+            print(f"  bridge cache hit: {ck.name}", flush=True)
+    if model is None:
+        model = board_to_mom_ml(g, **kw)
+        if ck is not None:
+            ck.parent.mkdir(parents=True, exist_ok=True)
+            ck.write_bytes(pickle.dumps(model))
     npo = len(model.meta["iports"])
     if npo == 0:
         raise SystemExit("no interior ports found on the net")
