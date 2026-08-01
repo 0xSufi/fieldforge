@@ -39,10 +39,29 @@ OUT = Path("/data2/fieldforge/p38")
 F = 2.0e9
 
 
-def run_cli(pkl, name, extra):
+def _banked_pour():
+    """Per-net pour_mode from the p34 bank - the M3.4 trap:
+    re-solving a gauntlet row needs the SAME pour_mode as the
+    banked reference. jetson_can/cp_main_*/hubble banked in DROP
+    mode (signal-only masks, 8-23k DOFs); mask mode explodes
+    them to 87k-16M DOFs (convicted: --force turned the guard's
+    refusal into a PB-scale allocation)."""
+    p34 = json.loads((R / "p34_gpu.json").read_text())
+    out = {}
+    for row in p34["map_table"]:
+        if row.get("net"):
+            out[row["net"]] = (
+                "drop" if row.get("pour_mode") == "drop"
+                or row.get("solved_pour_mode") == "drop"
+                else "mask")
+    return out
+
+
+def run_cli(pkl, name, extra, pour="mask"):
     py = os.environ.get("FF_P38_PYTHON", sys.executable)
     cmd = [py, "-m", "mom", str(pkl), "--name", name,
-           "--band", "2:2", "--out", str(OUT), "--force"] + extra
+           "--band", "2:2", "--out", str(OUT), "--force",
+           "--pour-mode", pour] + extra
     t0 = time.time()
     p = subprocess.run(cmd, cwd=ROOT, capture_output=True,
                        text=True)
@@ -66,10 +85,12 @@ def main():
         str(ROOT / ".m34_work/gauntlet_geoms.pkl")))
     OUT.mkdir(parents=True, exist_ok=True)
     t_all = time.time()
+    pour = _banked_pour()
     rows = []
     ok = True
     for name in NETS10:
-        p, wall = run_cli(pkl, name, ["--gpu", "on"])
+        p, wall = run_cli(pkl, name, ["--gpu", "on"],
+                          pour=pour.get(name, "mask"))
         row = {"net": name, "wall_s": wall, "rc": p.returncode}
         if p.returncode != 0:
             row["error"] = (p.stderr or p.stdout)[-300:]
