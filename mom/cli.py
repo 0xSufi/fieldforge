@@ -1,0 +1,231 @@
+# SPDX-License-Identifier: Apache-2.0
+"""FieldForge MoM product loop (M3.9): ONE command from a KiCad
+board (or a banked BoardGeometry cache) to a Touchstone file.
+
+  python -m mom board.kicad_pcb --nets NET1,NET2 --band 0.5:4
+  python -m mom geoms.pkl --name jetson_can --band 0.5:4
+
+Pipeline: extract (or cache load) -> board_to_mom_ml -> interior
+via-gap ports -> adaptive band synthesis (absweep vector-fit
+model, M3.8) -> <name>.sNp + <name>.report.json. Single-frequency
+mode (--band 2:2 or --points 1) solves one point and writes a
+one-line Touchstone - the gauntlet-v5 regression path.
+
+Extraction needs the KiCad IPC session (dev box); the pkl cache
+decouples solves from KiCad, so band sweeps can run on the GPU
+rig against banked geometry."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import pickle
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+
+def _parse_band(s):
+    a, _, b = s.partition(":")
+    f0 = float(a) * 1e9
+    f1 = float(b) * 1e9 if b else f0
+    if f1 < f0:
+        raise SystemExit(f"bad --band {s!r}: f1 < f0")
+    return f0, f1
+
+
+def _load_geometry(inp, name, nets, margin_mm):
+    # BoardGeometry classes live in pyff (also needed to unpickle)
+    root = Path(__file__).resolve().parent.parent
+    if str(root / "pyff") not in sys.path:
+        sys.path.insert(0, str(root / "pyff"))
+    if inp.suffix == ".pkl":
+        cache = pickle.loads(inp.read_bytes())
+        if not isinstance(cache, dict):
+            return cache, name or inp.stem
+        if name is None:
+            if len(cache) == 1:
+                name = next(iter(cache))
+            else:
+                raise SystemExit(
+                    f"--name required; cache holds "
+                    f"{sorted(cache)}")
+        if name not in cache:
+            raise SystemExit(f"{name!r} not in cache "
+                             f"{sorted(cache)}")
+        return cache[name], name
+    if inp.suffix == ".kicad_pcb":
+        if not nets:
+            raise SystemExit("--nets required for .kicad_pcb "
+                             "extraction")
+        from pyff.board_sim import clip_geometry
+        from pyff.extract import extract_geometry
+        from pyff.kicad_session import headless_board
+        with headless_board(inp) as (_kicad, b):
+            g, _ = extract_geometry(b, list(nets) + ["GND"],
+                                    board_path=str(inp))
+        g = clip_geometry(g, list(nets), margin_mm=margin_mm)
+        return g, name or inp.stem
+    raise SystemExit(f"unsupported input {inp.suffix!r} "
+                     "(.kicad_pcb or .pkl)")
+
+
+def _quality(s_list):
+    sv = max(float(np.linalg.svd(s, compute_uv=False)[0])
+             for s in s_list)
+    rec = max((float(np.max(np.abs(s - s.T)))
+               for s in s_list if s.shape[0] > 1), default=0.0)
+    return sv, rec
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(
+        prog="python -m mom",
+        description="FieldForge shielded-MoM: KiCad board -> "
+                    "Touchstone")
+    ap.add_argument("input", type=Path,
+                    help=".kicad_pcb or BoardGeometry cache .pkl")
+    ap.add_argument("--name", help="cache entry / output stem")
+    ap.add_argument("--nets", default="",
+                    help="comma-separated net names (extraction)")
+    ap.add_argument("--band", default="2:2",
+                    help="f0:f1 in GHz (f0==f1 -> single point)")
+    ap.add_argument("--points", type=int, default=12,
+                    help="max adaptive solve points")
+    ap.add_argument("--tol-db", type=float, default=0.05)
+    ap.add_argument("--grid", type=int, default=201,
+                    help="model sample points written to the .sNp")
+    ap.add_argument("--loss", nargs="?", const="5.8e7",
+                    default=None, metavar="SIGMA[:TAND]",
+                    help="conductor sigma S/m (default copper) "
+                         "and optional tan_d override")
+    ap.add_argument("--thick", action="store_true",
+                    help="multi-sheet thick metal from stackup "
+                         "copper thickness (M3.9 item 2)")
+    ap.add_argument("--gpu", choices=("auto", "on", "off"),
+                    default="auto")
+    ap.add_argument("--cells-per-w", type=int, default=8)
+    ap.add_argument("--dx-mm", type=float, default=None)
+    ap.add_argument("--pour-mode", default="mask",
+                    choices=("mask", "drop"))
+    # 9000 = the board_to_mom_ml default the banked gauntlet used
+    # (the DOF estimator under-counts pour-fallback boards, so a
+    # higher cap can explode: 423k DOFs at 35000 on cp_exp_pulse)
+    ap.add_argument("--dense-cap", type=int, default=9000)
+    ap.add_argument("--margin-mm", type=float, default=3.0)
+    ap.add_argument("--force", action="store_true",
+                    help="bypass the dense-size ceiling guard")
+    ap.add_argument("--out", type=Path, default=Path("."))
+    args = ap.parse_args(argv)
+
+    t_all = time.time()
+    f0, f1 = _parse_band(args.band)
+    nets = [n for n in args.nets.split(",") if n]
+    g, name = _load_geometry(args.input, args.name, nets,
+                             args.margin_mm)
+
+    sigma = tan_d = None
+    if args.loss is not None:
+        sg, _, td = args.loss.partition(":")
+        sigma = float(sg)
+        tan_d = float(td) if td else None
+
+    from .board import board_to_mom_ml, solve_iports
+    kw = dict(cells_per_w=args.cells_per_w, dx_mm=args.dx_mm,
+              pour_mode=args.pour_mode, dense_cap=args.dense_cap,
+              sigma=sigma, tan_d=tan_d)
+    if args.thick:
+        kw["thickness_um"] = "stackup"
+    model = board_to_mom_ml(g, **kw)
+    npo = len(model.meta["iports"])
+    if npo == 0:
+        raise SystemExit("no interior ports found on the net")
+    nt = model.rz.n + len(model.meta["vias"]) + npo
+    cap = 30000 if args.gpu != "off" else 40000
+    if nt > cap and not args.force:
+        raise SystemExit(
+            f"{nt} DOFs exceeds the dense ceiling (~{cap} for "
+            f"this backend; ~12 GB at 30k on a 24 GB GPU). "
+            "Pour-fallback boards can explode the mask - try "
+            "--dx-mm coarser, --pour-mode drop, or --force if "
+            "you know the memory is there.")
+
+    if args.gpu == "on":
+        os.environ["FF_MOM_GPU"] = "1"
+    elif args.gpu == "off":
+        os.environ.pop("FF_MOM_GPU", None)
+    else:
+        try:
+            import cupy  # noqa: F401
+            os.environ["FF_MOM_GPU"] = "1"
+        except Exception:
+            os.environ.pop("FF_MOM_GPU", None)
+    gpu = os.environ.get("FF_MOM_GPU") == "1"
+
+    solved, s_solved, walls = [], [], []
+
+    def oracle(f):
+        t0 = time.time()
+        s, _ = solve_iports(model, float(f))
+        walls.append(round(time.time() - t0, 2))
+        solved.append(float(f))
+        s_solved.append(s)
+        print(f"  solve {f / 1e9:7.3f} GHz  {walls[-1]:6.2f}s  "
+              f"|S11| {abs(s[0, 0]):.4f}", flush=True)
+        return s
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    info = {}
+    if f0 == f1 or args.points <= 1:
+        s = oracle(f0)
+        freqs_out = np.array([f0])
+        s_out = [s]
+    else:
+        from .absweep import absweep
+        _m, _f, info = absweep(oracle, f0, f1,
+                               tol_db=args.tol_db,
+                               max_pts=args.points)
+        freqs_out = np.linspace(f0, f1, args.grid)
+        s_out = list(_m(freqs_out))
+
+    sv, rec = _quality(s_out)
+    from .touchstone import write_touchstone
+    ts = args.out / f"{name}.s{s_out[0].shape[0]}p"
+    write_touchstone(
+        ts, freqs_out, s_out,
+        comments=[f"FieldForge M3.9 {name}",
+                  f"band {f0 / 1e9:g}:{f1 / 1e9:g} GHz, "
+                  f"solved at " + " ".join(
+                      f"{f / 1e9:.4f}" for f in solved)])
+    report = {
+        "name": name, "n_ports": npo,
+        "n_dofs": int(model.rz.n),
+        "grid": {k: model.meta[k] for k in
+                 ("nx", "ny", "dx_mm", "mode", "levels")},
+        "iports": [list(map(int, p[:3])) + [p[3]]
+                   for p in model.meta["iports"]],
+        "band_ghz": [f0 / 1e9, f1 / 1e9],
+        "solved_ghz": [round(f / 1e9, 6) for f in solved],
+        "solve_walls_s": walls,
+        "gpu": gpu,
+        "sigma": sigma, "tan_d": tan_d,
+        "thick": bool(args.thick),
+        "absweep": {k: info[k] for k in
+                    ("disagree_db", "converged", "max_smag",
+                     "npairs") if k in info},
+        "passivity_sv": sv, "recip": rec,
+        "touchstone": ts.name,
+        "wall_s": round(time.time() - t_all, 1)}
+    rp = args.out / f"{name}.report.json"
+    rp.write_text(json.dumps(report, indent=1))
+    print(json.dumps({k: report[k] for k in
+                      ("name", "n_ports", "n_dofs", "gpu",
+                       "passivity_sv", "recip", "wall_s")}))
+    print(f"wrote {ts} + {rp}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
