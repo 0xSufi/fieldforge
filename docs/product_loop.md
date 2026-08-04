@@ -43,7 +43,12 @@ diagnostics, passivity/reciprocity, wall time).
   constant-R/X grid at the 50 Ω reference) + |S| dB panel.
   Matplotlib-only; standalone use on any Touchstone file:
   `python -m mom.plot a.s2p [b.s2p ...]` (several files overlay,
-  e.g. lossless vs `--loss` for the same net).
+  e.g. lossless vs `--loss` for the same net). `--sphere` renders
+  the hemisphere (3D Smith chart) view instead: the passive disk
+  lifted onto the Riemann sphere by inverse stereographic
+  projection, impedance + admittance grids combined, loci on the
+  dome with shadows on the flat chart (`--elev/--azim` set the
+  viewpoint).
 
 ## Thick metal on the board path (item 2)
 

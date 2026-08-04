@@ -106,6 +106,10 @@ def test_plot_smith(tmp_path):
     cmp_png = plot_touchstone([a, b], labels=["a", "b"])
     assert cmp_png == tmp_path / "a_cmp.png"
     assert cmp_png.stat().st_size > 5000
+    from mom.plot import plot_touchstone_sphere
+    sph = plot_touchstone_sphere([a])
+    assert sph == tmp_path / "a_sphere.png"
+    assert sph.stat().st_size > 5000
 
 
 if __name__ == "__main__":

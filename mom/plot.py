@@ -31,6 +31,13 @@ def _db(v):
     return 20.0 * np.log10(np.maximum(np.abs(v), 1e-12))
 
 
+def _plt():
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    return plt
+
+
 def _smith_grid(ax):
     th = np.linspace(0.0, 2.0 * np.pi, 721)
     ax.plot(np.cos(th), np.sin(th), color="0.45", lw=1.0,
@@ -76,9 +83,7 @@ def _locus(ax, g, color, label):
 def plot_touchstone(paths, out=None, labels=None, title=None):
     """Render one .sNp (full port set) or overlay several (S11 +
     dB traces per file). Returns the written png Path."""
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+    plt = _plt()
 
     if isinstance(paths, (str, Path)):
         paths = [paths]
@@ -138,6 +143,141 @@ def plot_touchstone(paths, out=None, labels=None, title=None):
     return out
 
 
+def _sphere_pts(gx, gy):
+    """Inverse stereographic map (from the south pole): the
+    passive disk |G|<=1 lifts onto the upper hemisphere - G=0 at
+    the north pole ("match"), |G|=1 on the equator, the 3D Smith
+    chart construction on the Riemann sphere."""
+    gx = np.asarray(gx, float)
+    gy = np.asarray(gy, float)
+    d = 1.0 + gx * gx + gy * gy
+    return 2 * gx / d, 2 * gy / d, (1.0 - gx * gx - gy * gy) / d
+
+
+def _grid_curves():
+    """(gx, gy) polylines of the impedance grid clipped to the
+    unit disk (NaN gaps outside)."""
+    th = np.linspace(0.0, 2.0 * np.pi, 721)
+    out = []
+    for r in _RS:
+        c, rad = r / (1 + r), 1 / (1 + r)
+        out.append((c + rad * np.cos(th), rad * np.sin(th)))
+    for x in _XS:
+        for sgn in (1.0, -1.0):
+            gx = 1 + (1 / x) * np.cos(th)
+            gy = sgn / x + (1 / x) * np.sin(th)
+            m = gx * gx + gy * gy <= 1.000001
+            out.append((np.where(m, gx, np.nan),
+                        np.where(m, gy, np.nan)))
+    return out
+
+
+def _sphere_grid(ax):
+    th = np.linspace(0.0, 2.0 * np.pi, 361)
+    # equator = |G|=1 boundary, shared by every family
+    ax.plot(np.cos(th), np.sin(th), np.zeros_like(th),
+            color="0.35", lw=1.2)
+    curves = _grid_curves()
+    # combined grids on the dome: impedance solid, admittance
+    # (G -> -G, the 180-degree rotation) dashed + lighter
+    for flip, style in (
+            (1.0, dict(color="0.55", lw=0.7)),
+            (-1.0, dict(color="0.78", lw=0.55,
+                        ls=(0, (2.5, 2.5))))):
+        for gx, gy in curves:
+            X, Y, Z = _sphere_pts(flip * gx, flip * gy)
+            ax.plot(X, Y, Z, **style)
+    # flat chart kept on the base plane (the projection source)
+    for gx, gy in curves:
+        ax.plot(gx, gy, np.zeros_like(gx), color="0.88", lw=0.45)
+    for r in _RS:
+        g = (r - 1) / (r + 1)
+        X, Y, Z = _sphere_pts(g, 0.0)
+        ax.text(float(X), float(Y), float(Z) + 0.04, f"{r:g}",
+                fontsize=6, color="0.4", ha="center")
+    for g, lab in ((-1.0, "short"), (1.0, "open")):
+        ax.text(g * 1.12, 0, 0, lab, fontsize=7, color="0.4",
+                ha="center")
+    ax.text(0, 0, 1.10, "match", fontsize=7, color="0.4",
+            ha="center")
+
+
+def _locus3(ax, g, color, label):
+    X, Y, Z = _sphere_pts(g.real, g.imag)
+    if g.size == 1:
+        ax.plot(X, Y, Z, "o", color=color, ms=6, label=label)
+        return
+    ax.plot(X, Y, Z, color=color, lw=2.0, label=label)
+    # shadow on the base plane + projection ties at endpoints
+    ax.plot(g.real, g.imag, np.zeros_like(g.real), color=color,
+            lw=0.9, alpha=0.35)
+    for i, mfc in ((0, "white"), (-1, color)):
+        ax.plot([X[i]], [Y[i]], [Z[i]], marker="o", ms=5,
+                color=color, mfc=mfc)
+        ax.plot([g.real[i], X[i]], [g.imag[i], Y[i]],
+                [0.0, Z[i]], color=color, lw=0.7, alpha=0.5,
+                ls=(0, (2, 2)))
+
+
+def plot_touchstone_sphere(paths, out=None, labels=None,
+                           title=None, elev=24.0, azim=-56.0):
+    """Hemisphere (3D Smith chart) view: loci on the Riemann-
+    sphere dome over the flat chart, impedance + admittance
+    grids combined. Returns the written png Path."""
+    plt = _plt()
+    if isinstance(paths, (str, Path)):
+        paths = [paths]
+    paths = [Path(p) for p in paths]
+    data = []
+    for p in paths:
+        n = int(p.suffix[2:-1])
+        f, s = read_touchstone(p, n)
+        data.append((f, s, n))
+    if labels is None:
+        labels = [p.stem for p in paths]
+
+    fig = plt.figure(figsize=(8.0, 6.6))
+    ax = fig.add_subplot(projection="3d")
+    _sphere_grid(ax)
+    cyc = plt.rcParams["axes.prop_cycle"].by_key()["color"]
+    if len(paths) == 1:
+        f, s, n = data[0]
+        for k in range(n):
+            _locus3(ax, s[:, k, k], cyc[k % len(cyc)],
+                    f"S{k + 1}{k + 1}")
+    else:
+        for i, ((f, s, n), lab) in enumerate(zip(data, labels)):
+            _locus3(ax, s[:, 0, 0], cyc[i % len(cyc)],
+                    f"S11 {lab}")
+
+    f0, f1 = data[0][0][0] / 1e9, data[0][0][-1] / 1e9
+    ax.set_xlim(-1.06, 1.06)
+    ax.set_ylim(-1.06, 1.06)
+    ax.set_zlim(-0.02, 1.06)
+    ax.set_box_aspect((1, 1, 0.60))
+    ax.view_init(elev=elev, azim=azim)
+    ax.set_axis_off()
+    # a bare 3D axes pads heavily - stretch it past the figure
+    # edges so the dome fills the canvas
+    ax.set_position((-0.12, -0.16, 1.24, 1.30))
+    ax.legend(loc="upper left", fontsize=8,
+              bbox_to_anchor=(0.06, 0.92))
+    fig.suptitle(title or (
+        f"{' vs '.join(labels)}   {f0:g}–{f1:g} GHz   "
+        "hemisphere projection (solid Z-grid, dashed Y-grid)"),
+        fontsize=10, y=0.96)
+
+    if out is None:
+        stem = (paths[0].stem
+                + ("_cmp" if len(paths) > 1 else "")
+                + "_sphere")
+        out = paths[0].with_name(stem + ".png")
+    out = Path(out)
+    fig.savefig(out, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(
         prog="python -m mom.plot",
@@ -148,10 +288,22 @@ def main(argv=None):
     ap.add_argument("--labels",
                     help="comma-separated legend labels")
     ap.add_argument("--title")
+    ap.add_argument("--sphere", action="store_true",
+                    help="hemisphere (3D Smith chart) view with "
+                         "combined impedance+admittance grids")
+    ap.add_argument("--elev", type=float, default=24.0,
+                    help="sphere view elevation (deg)")
+    ap.add_argument("--azim", type=float, default=-56.0,
+                    help="sphere view azimuth (deg)")
     args = ap.parse_args(argv)
     labels = args.labels.split(",") if args.labels else None
-    png = plot_touchstone(args.files, out=args.out,
-                          labels=labels, title=args.title)
+    if args.sphere:
+        png = plot_touchstone_sphere(
+            args.files, out=args.out, labels=labels,
+            title=args.title, elev=args.elev, azim=args.azim)
+    else:
+        png = plot_touchstone(args.files, out=args.out,
+                              labels=labels, title=args.title)
     print(f"wrote {png}")
     return 0
 
