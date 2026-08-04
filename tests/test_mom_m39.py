@@ -50,6 +50,11 @@ def test_cli_synthetic_board(tmp_path):
     assert abs(s[0][0, 1] - s[0][1, 0]) <= 1e-8
     rep = json.loads((tmp_path / "tiny.report.json").read_text())
     assert rep["n_ports"] == 2 and rep["n_dofs"] > 100
+    # M3.10 wideband-honesty report surface
+    assert rep["band_mode"] == "single"
+    assert rep["validity"]["dx_ok"] is True
+    assert isinstance(
+        rep["validity"]["box_modes_in_band_ghz"], list)
 
 
 def test_thick_bridge_invariants():

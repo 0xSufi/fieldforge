@@ -225,7 +225,36 @@ def main(argv=None):
         return s
 
     args.out.mkdir(parents=True, exist_ok=True)
+    # ---- wideband validity (M3.10 item 3): grid sampling vs
+    # lambda/20 at f1, and the shielded box's own resonances -
+    # they are REAL for this model and the report should say
+    # where they sit ----
+    eps_max = max((complex(e).real
+                   for e, _t in model.meta["stack"]), default=1.0)
+    dxm = model.meta["dx_mm"]
+    lam20 = 299.792458 / (f1 / 1e9 * np.sqrt(eps_max)) / 20.0
+    a_box = model.meta["nx"] * dxm * 1e-3
+    b_box = model.meta["ny"] * dxm * 1e-3
+    modes = sorted(
+        299792458.0 / (2 * np.sqrt(eps_max))
+        * np.sqrt((mm / a_box) ** 2 + (nn / b_box) ** 2)
+        for mm in range(0, 6) for nn in range(0, 6)
+        if (mm, nn) != (0, 0))
+    modes_in = [round(f / 1e9, 3) for f in modes
+                if f0 <= f <= f1][:10]
+    validity = {"dx_mm": dxm, "lambda20_mm": round(lam20, 4),
+                "dx_ok": bool(dxm <= lam20),
+                "box_modes_in_band_ghz": modes_in}
+    if not validity["dx_ok"]:
+        print(f"  WARNING: dx={dxm} mm exceeds lambda/20="
+              f"{lam20:.3f} mm at {f1 / 1e9:g} GHz", flush=True)
+    if modes_in:
+        print(f"  box modes in band (GHz): {modes_in}",
+              flush=True)
+
     info = {}
+    band_mode = "single"
+    fit_sv = None
     if f0 == f1 or args.points <= 1:
         s = oracle(f0)
         freqs_out = np.array([f0])
@@ -235,8 +264,26 @@ def main(argv=None):
         _m, _f, info = absweep(oracle, f0, f1,
                                tol_db=args.tol_db,
                                max_pts=args.points)
-        freqs_out = np.linspace(f0, f1, args.grid)
-        s_out = list(_m(freqs_out))
+        grid = np.linspace(f0, f1, args.grid)
+        s_grid = list(_m(grid))
+        fit_sv = max(float(np.linalg.svd(s, compute_uv=False)[0])
+                     for s in s_grid)
+        # trust the rational fit only when it converged AND its
+        # interpolant stays passive - the bridge3090 trap was a
+        # non-converged fit quietly written with sv up to 1.29
+        if info.get("converged") and fit_sv <= 1.0 + 5e-3:
+            freqs_out, s_out = grid, s_grid
+            band_mode = "fit"
+        else:
+            print(f"  absweep fit NOT trusted (converged="
+                  f"{info.get('converged')}, fit sv="
+                  f"{fit_sv:.4f}) -> falling back to "
+                  f"{args.points} linear point solves",
+                  flush=True)
+            lin = np.linspace(f0, f1, args.points)
+            s_out = [oracle(f) for f in lin]
+            freqs_out = lin
+            band_mode = "points_fallback"
 
     sv, rec = _quality(s_out)
     from .touchstone import write_touchstone
@@ -307,6 +354,9 @@ def main(argv=None):
         "absweep": {k: info[k] for k in
                     ("disagree_db", "converged", "max_smag",
                      "npairs") if k in info},
+        "band_mode": band_mode,
+        "fit_sv": fit_sv,
+        "validity": validity,
         "passivity_sv": sv, "recip": rec,
         "touchstone": ts.name,
         "wall_s": round(time.time() - t_all, 1)}

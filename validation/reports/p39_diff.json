@@ -88,5 +88,67 @@
   "readme": true,
   "wall_s": 680.5,
   "gate": true
+ },
+ "wideband": {
+  "thru_fit_band": {
+   "rc": 0,
+   "band": "0.2:3.5",
+   "band_mode": "fit",
+   "fit_sv": 1.000262483215255,
+   "box_modes_in_band_ghz": [],
+   "n_check": 15,
+   "max_ds_vs_direct": 0.0007580669753248694,
+   "ok": true,
+   "fit_path_ran": true
+  },
+  "thru_wide": {
+   "rc": 0,
+   "band": "0.2:13",
+   "band_mode": "points_fallback",
+   "fit_sv": 1.0565695308884955,
+   "box_modes_in_band_ghz": [
+    4.211,
+    4.211,
+    5.955,
+    8.422,
+    8.422,
+    9.416,
+    9.416,
+    11.91,
+    12.633,
+    12.633
+   ],
+   "n_check": 12,
+   "max_ds_vs_direct": 1.121906996783648e-08,
+   "ok": true,
+   "modes_listed": true
+  },
+  "nvhs_wide": {
+   "rc": 0,
+   "band_mode": "points_fallback",
+   "fit_sv": 2.1419136502226057,
+   "points_sv": 1.000000000099111,
+   "validity": {
+    "dx_mm": 0.05019,
+    "lambda20_mm": 0.5436,
+    "dx_ok": true,
+    "box_modes_in_band_ghz": [
+     1.76,
+     3.52,
+     5.28,
+     7.039,
+     8.799,
+     10.747,
+     10.89,
+     11.309,
+     11.974,
+     12.847
+    ]
+   },
+   "wall_s": 2515.8,
+   "ok": true
+  },
+  "gate": true,
+  "wall_s": 2560.9
  }
 }
