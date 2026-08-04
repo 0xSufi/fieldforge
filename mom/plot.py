@@ -114,7 +114,7 @@ def _slabel(pnames, i, j):
 
 
 def plot_touchstone(paths, out=None, labels=None, title=None,
-                    ports=None):
+                    ports=None, port_names=None):
     """Render one .sNp (full port set) or overlay several (S11 +
     dB traces per file). ports=[i, j] (1-based) restricts the
     display to that sub-block, keeping the original port names
@@ -125,6 +125,8 @@ def plot_touchstone(paths, out=None, labels=None, title=None,
         paths = [paths]
     paths = [Path(p) for p in paths]
     data, pnames = _read_sel(paths, ports)
+    if port_names:
+        pnames = port_names
     if labels is None:
         labels = [p.stem for p in paths]
 
@@ -137,25 +139,27 @@ def plot_touchstone(paths, out=None, labels=None, title=None,
     if len(paths) == 1:
         f, s, n = data[0]
         for k in range(n):
-            pk = _pn(pnames, k)
             _locus(axs, s[:, k, k], cyc[k % len(cyc)],
-                   f"S{pk}{pk}")
+                   _slabel(pnames, k, k))
             axd.plot(f / 1e9, _db(s[:, k, k]), color=cyc[k],
-                     ls="--", lw=1.3, label=f"|S{pk}{pk}|")
+                     ls="--", lw=1.3,
+                     label=f"|{_slabel(pnames, k, k)}|")
         if n > 1:
             axd.plot(f / 1e9, _db(s[:, 1, 0]), color="k",
                      lw=1.6,
-                     label=f"|S{_pn(pnames, 1)}{_pn(pnames, 0)}|")
+                     label=f"|{_slabel(pnames, 1, 0)}|")
     else:
-        p0, p1 = _pn(pnames, 0), _pn(pnames, 1)
         for i, ((f, s, n), lab) in enumerate(zip(data, labels)):
             c = cyc[i % len(cyc)]
-            _locus(axs, s[:, 0, 0], c, f"S{p0}{p0} {lab}")
+            _locus(axs, s[:, 0, 0], c,
+                   f"{_slabel(pnames, 0, 0)} {lab}")
             axd.plot(f / 1e9, _db(s[:, 0, 0]), color=c, ls="--",
-                     lw=1.3, label=f"|S{p0}{p0}| {lab}")
+                     lw=1.3,
+                     label=f"|{_slabel(pnames, 0, 0)}| {lab}")
             if n > 1:
                 axd.plot(f / 1e9, _db(s[:, 1, 0]), color=c,
-                         lw=1.6, label=f"|S{p1}{p0}| {lab}")
+                         lw=1.6,
+                         label=f"|{_slabel(pnames, 1, 0)}| {lab}")
 
     f0, f1 = data[0][0][0] / 1e9, data[0][0][-1] / 1e9
     axs.legend(loc="lower left", fontsize=8, framealpha=0.9)
@@ -256,7 +260,7 @@ def _locus3(ax, g, color, label):
 
 def plot_touchstone_sphere(paths, out=None, labels=None,
                            title=None, elev=24.0, azim=-56.0,
-                           ports=None):
+                           ports=None, port_names=None):
     """Hemisphere (3D Smith chart) view: loci on the Riemann-
     sphere dome over the flat chart, impedance + admittance
     grids combined. ports=[i, j] (1-based) restricts the display
@@ -266,6 +270,8 @@ def plot_touchstone_sphere(paths, out=None, labels=None,
         paths = [paths]
     paths = [Path(p) for p in paths]
     data, pnames = _read_sel(paths, ports)
+    if port_names:
+        pnames = port_names
     if labels is None:
         labels = [p.stem for p in paths]
 
@@ -276,14 +282,12 @@ def plot_touchstone_sphere(paths, out=None, labels=None,
     if len(paths) == 1:
         f, s, n = data[0]
         for k in range(n):
-            pk = _pn(pnames, k)
             _locus3(ax, s[:, k, k], cyc[k % len(cyc)],
-                    f"S{pk}{pk}")
+                    _slabel(pnames, k, k))
     else:
-        p0 = _pn(pnames, 0)
         for i, ((f, s, n), lab) in enumerate(zip(data, labels)):
             _locus3(ax, s[:, 0, 0], cyc[i % len(cyc)],
-                    f"S{p0}{p0} {lab}")
+                    f"{_slabel(pnames, 0, 0)} {lab}")
 
     f0, f1 = data[0][0][0] / 1e9, data[0][0][-1] / 1e9
     ax.set_xlim(-1.06, 1.06)
@@ -326,6 +330,10 @@ def main(argv=None):
     ap.add_argument("--ports",
                     help="1-based port pair to display from a "
                          "multiport file, e.g. 5,6")
+    ap.add_argument("--mm", action="store_true",
+                    help="interpret ports as mixed-mode "
+                         "[d1..dK c1..cK] (the CLI --diff "
+                         "output) and label SDD/SCC style")
     ap.add_argument("--sphere", action="store_true",
                     help="hemisphere (3D Smith chart) view with "
                          "combined impedance+admittance grids")
@@ -337,15 +345,23 @@ def main(argv=None):
     labels = args.labels.split(",") if args.labels else None
     ports = [int(x) for x in args.ports.split(",")] \
         if args.ports else None
+    port_names = None
+    if args.mm:
+        n0 = int(args.files[0].suffix[2:-1])
+        k = n0 // 2
+        full = [f"d{q + 1}" for q in range(k)] \
+            + [f"c{q + 1}" for q in range(k)]
+        port_names = [full[q - 1] for q in ports] if ports \
+            else full
     if args.sphere:
         png = plot_touchstone_sphere(
             args.files, out=args.out, labels=labels,
             title=args.title, elev=args.elev, azim=args.azim,
-            ports=ports)
+            ports=ports, port_names=port_names)
     else:
         png = plot_touchstone(args.files, out=args.out,
                               labels=labels, title=args.title,
-                              ports=ports)
+                              ports=ports, port_names=port_names)
     print(f"wrote {png}")
     return 0
 

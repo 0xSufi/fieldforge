@@ -150,5 +150,18 @@
   },
   "gate": true,
   "wall_s": 2560.9
+ },
+ "pair_proof": {
+  "rc": 0,
+  "band_mode": "points_fallback",
+  "n_stations": 4,
+  "mm_passivity_sv": 1.0000000000129805,
+  "mm_recip": 1.221447771814843e-11,
+  "zdiff_ohm": 102.82,
+  "zdiff_rule_ohm": 85.0,
+  "zdiff_dev_pct": 20.96,
+  "n_z_points": 4,
+  "note": "recorded, not gated: 0.11 mm trace at 2 cells/w (edge basis = convicted blocker); single-ended-leg context has no return-coupling error but coarse-width Z0 bias",
+  "wall_s": 1878.5
  }
 }
