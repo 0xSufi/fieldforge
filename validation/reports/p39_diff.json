@@ -27,5 +27,37 @@
   "mm_passivity_sv": 1.0000000000005462,
   "wall_s": 47.4,
   "gate": true
+ },
+ "edge_product": {
+  "gate": false,
+  "refuted": "edge augmentation does not compose with interior via ports: via junction charge couples to strip divergence only, so the port measures a fraction of the augmented-space line current and reads as an open at EVERY width (thru fixture |S21| plain vs edge below). Wall-gap ports (the M3.8 validation context) drive and measure strips+edges together and remain the edge basis's only valid port type. Fix = edge-subspace via-junction columns + edge current in the measurement.",
+  "thru_rows": [
+   {
+    "cells_per_w": 3,
+    "n_dofs": 597,
+    "plain": {
+     "s11": 0.5272,
+     "s21": 0.8497
+    },
+    "edge_unsafe": {
+     "s11": 1.0,
+     "s21": 0.0008
+    }
+   },
+   {
+    "cells_per_w": 8,
+    "n_dofs": 1792,
+    "plain": {
+     "s11": 0.0348,
+     "s21": 0.9994
+    },
+    "edge_unsafe": {
+     "s11": 0.9996,
+     "s21": 0.0289
+    }
+   }
+  ],
+  "tikhonov_note": "session 2026-08-04: alpha up to 0.5x diag leaves |S21| <= 0.06 - not a conditioning problem",
+  "wall_s": 32.0
  }
 }

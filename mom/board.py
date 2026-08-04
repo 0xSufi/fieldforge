@@ -713,20 +713,57 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
     return MomBoardModel(rz=ml, ports=iports, meta=meta)
 
 
-def solve_iports(model, freq):
+def solve_iports(model, freq, edge=False):
     """S-params of a multi-level bridge model at its interior ports
     (unit series V per via port). Returns (S, Y). FF_MOM_GPU=1
     routes fill + LU through cupy (mixed-precision refined LU, see
     mom.gpu); the CPU path is the numpy default, bit-identical to
-    M3.4."""
+    M3.4. edge=True augments the strip basis with the M3.8
+    edge-singular half-rooftops (single-level models, CPU)."""
     from .gpu import get_cupy, solve_mixed, want_gpu
     from .ports import s_from_y
-    from .via import extend_with_vias
+    from .via import extend_with_vias, via_blocks
     ml = model.rz
     vias = model.meta["vias"] + model.meta["iports"]
     np_ = len(model.meta["iports"])
     from .rooftop import _free_pool
     xp = get_cupy() if want_gpu() else np
+    if edge:
+        # CONVICTED (p39_diff.json edge_product): the M3.8 edge
+        # augmentation was validated with WALL-GAP ports that
+        # excite/measure the full augmented column; interior via
+        # ports couple through junction charge built on STRIP
+        # divergence only, so the port sees a fraction of the
+        # line current and reads as an open (|S11|=1.000 / 0.9996
+        # at 3 / 8 cells per width vs plain 0.53 / 0.03; Tikhonov
+        # to 0.5x diag leaves |S21|<=0.06). Fix = edge-subspace
+        # via-junction columns + edge current in the measurement.
+        # edge="unsafe" runs anyway for research/repro.
+        if edge != "unsafe":
+            raise BridgeError(
+                "edge basis does not compose with interior via "
+                "ports yet - see p39_diff.json edge_product "
+                "(edge='unsafe' to reproduce)")
+        if len(ml.rz) != 1:
+            raise BridgeError("edge basis v1: single-level "
+                              "models only")
+        from .edgebasis import assemble_with_edges
+        zz_e, edges = assemble_with_edges(ml.rz[0], freq, xp=xp)
+        n, ne, nv = ml.n, len(edges), len(vias)
+        zz = np.zeros((n + ne + nv, n + ne + nv), complex)
+        zz[:n + ne, :n + ne] = zz_e
+        del zz_e
+        cols, dvv = via_blocks(ml, freq, vias, np)
+        zz[:n, n + ne:] = cols
+        zz[n + ne:, :n] = cols.T
+        zz[n + ne:, n + ne:] = dvv
+        n0 = n + ne + len(model.meta["vias"])
+        rhs = np.zeros((zz.shape[0], np_))
+        for q in range(np_):
+            rhs[n0 + q, q] = 1.0
+        sol = np.linalg.solve(zz, rhs)
+        y = sol[n0:n0 + np_, :]
+        return s_from_y(np.asarray(y)), y
     nt = ml.n + len(vias)
     zz = xp.zeros((nt, nt), complex)
     ml.assemble(freq, xp=xp, out=zz[:ml.n, :ml.n])

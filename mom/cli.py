@@ -104,6 +104,10 @@ def main(argv=None):
     ap.add_argument("--thick", action="store_true",
                     help="multi-sheet thick metal from stackup "
                          "copper thickness (M3.9 item 2)")
+    ap.add_argument("--edge", action="store_true",
+                    help="M3.8 edge-singular basis (BLOCKED: does "
+                         "not compose with interior via ports - "
+                         "p39_diff.json edge_product)")
     ap.add_argument("--gpu", choices=("auto", "on", "off"),
                     default="auto")
     ap.add_argument("--cells-per-w", type=int, default=8)
@@ -203,6 +207,13 @@ def main(argv=None):
 
     solved, s_solved, walls = [], [], []
 
+    if args.edge:
+        raise SystemExit(
+            "--edge is blocked: the edge basis does not compose "
+            "with interior via ports (convicted with numbers in "
+            "validation/reports/p39_diff.json edge_product; fix "
+            "= edge-subspace via-junction columns, queued)")
+
     def oracle(f):
         t0 = time.time()
         s, _ = solve_iports(model, float(f))
@@ -292,6 +303,7 @@ def main(argv=None):
         "gpu": gpu,
         "sigma": sigma, "tan_d": tan_d,
         "thick": bool(args.thick),
+        "edge": bool(args.edge),
         "absweep": {k: info[k] for k in
                     ("disagree_db", "converged", "max_smag",
                      "npairs") if k in info},
