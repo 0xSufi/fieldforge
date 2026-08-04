@@ -59,5 +59,34 @@
   ],
   "tikhonov_note": "session 2026-08-04: alpha up to 0.5x diag leaves |S21| <= 0.06 - not a conditioning problem",
   "wall_s": 32.0
+ },
+ "coupon_v1": {
+  "dims": {
+   "w50_mm": 3.066,
+   "w25_mm": 8.38,
+   "er_assumed": 4.4,
+   "h_mm": 1.6,
+   "lens_mm": {
+    "C1": 30.0,
+    "C2": 60.0,
+    "C3": 60.0
+   }
+  },
+  "drc_errors": 0,
+  "drc_unconnected": 0,
+  "gerber_files": 26,
+  "predict_rc": {
+   "C1": 0,
+   "C2": 0,
+   "C3": 0
+  },
+  "band_modes": {
+   "C1": "points_fallback",
+   "C2": "points_fallback",
+   "C3": "points_fallback"
+  },
+  "readme": true,
+  "wall_s": 680.5,
+  "gate": true
  }
 }
