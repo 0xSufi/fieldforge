@@ -72,8 +72,11 @@ def _locus(ax, g, color, label):
         ax.plot(g.real, g.imag, "o", color=color, ms=6,
                 label=label, zorder=4)
         return
+    # sparse data: mark the actual points - the chords between
+    # them are NOT the physical locus
+    mk = dict(marker="o", ms=3.5) if g.size <= 24 else {}
     ax.plot(g.real, g.imag, color=color, lw=1.6, label=label,
-            zorder=4)
+            zorder=4, **mk)
     ax.plot(g.real[0], g.imag[0], "o", color=color, ms=5,
             mfc="white", zorder=5)
     ax.plot(g.real[-1], g.imag[-1], "o", color=color, ms=5,
