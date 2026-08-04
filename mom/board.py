@@ -244,7 +244,7 @@ def board_to_mom(geometry, routed_layer=None, cells_per_w=8,
 def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
                     plane_cover=0.80, pour_mode="mask",
                     dense_cap=9000, sigma=None, tan_d=None,
-                    thickness_um=None):
+                    thickness_um=None, level_pick="deepest"):
     """Multi-level bridge (M3.3, pours v3 in M3.4): several routed
     copper levels between a reference floor and cover. Reference
     planes may be GND POURS: a layer is a reference when its GND
@@ -369,8 +369,26 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
                            "area": _area([n for _, n in g])})
         deepest = ref_z[-1]
         prio = [gr for gr in groups if gr["floor"] == deepest]
-        pick = (prio[0] if prio else
-                max(groups, key=lambda gr: gr["area"], default=None))
+        # "deepest" = the M3.3 bit-compatible default. "area" picks
+        # the group with the most signal copper - needed on boards
+        # whose PAD STACKS project signal polys onto every layer:
+        # the phantom pad group on the deepest ref then shadows the
+        # real route (TC1 DDR_CK_T: 23 mm of F.Cu dropped for pad
+        # crumbs on In2/In3 -> |S11|=1 at every frequency).
+        best = max(groups, key=lambda gr: gr["area"], default=None)
+        if level_pick == "area":
+            pick = best
+        else:
+            pick = prio[0] if prio else best
+            if (pick is not None and best is not None
+                    and best is not pick
+                    and best["area"] > 3.0 * pick["area"]):
+                print(f"  level-pick warning: kept "
+                      f"{[n for _, n in pick['g']]} "
+                      f"({pick['area']:.3f} mm^2 signal) but "
+                      f"{[n for _, n in best['g']]} holds "
+                      f"{best['area']:.3f} mm^2 - consider "
+                      f"level_pick='area'", flush=True)
         if pick is None or (pick["floor"] is None
                             and pick["cover"] is None):
             raise BridgeError("no routed level adjacent to a "
@@ -524,6 +542,23 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
             iports.append((0, ic, jc, 'ground'))
         elif inside:
             vias_skipped += 1     # pour-metal: no plane to leave to
+        elif mode == "sandwich":
+            # NEITHER endpoint modeled: a through-via barrel still
+            # connects every layer it passes (TC1 PS_CK: F.Cu->B.Cu
+            # drill carries the In2 route to the F.Cu feed). Tie the
+            # modeled levels inside the drill span; the barrel also
+            # reaches the reference planes -> truncation port.
+            za, zb = sorted((z_of.get(via.from_layer, 0.0),
+                             z_of.get(via.to_layer, 0.0)))
+            thru = sorted(lvl_of[n] for n in lv_names
+                          if za <= z_of.get(n, np.inf) <= zb)
+            if thru:
+                for la, lb in zip(thru[:-1], thru[1:]):
+                    for li in range(la, lb):
+                        span_vias.append((li, ic, jc, 'span'))
+                iports.append((0, ic, jc, 'ground'))
+            else:
+                vias_skipped += 1
     # ---- pad port sites (net-filtered; clip_geometry keeps only
     # in-window sites since M3.4) ----
     for ps in geometry.ports:

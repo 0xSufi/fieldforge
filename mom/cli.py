@@ -110,6 +110,11 @@ def main(argv=None):
     ap.add_argument("--dx-mm", type=float, default=None)
     ap.add_argument("--pour-mode", default="mask",
                     choices=("mask", "drop"))
+    ap.add_argument("--level-pick", default="deepest",
+                    choices=("deepest", "area"),
+                    help="sandwich group choice: 'deepest' = "
+                         "banked M3.3 heuristic; 'area' = most "
+                         "signal copper (pad-stack boards)")
     # 9000 = the board_to_mom_ml default the banked gauntlet used
     # (the DOF estimator under-counts pour-fallback boards, so a
     # higher cap can explode: 423k DOFs at 35000 on cp_exp_pulse)
@@ -143,6 +148,10 @@ def main(argv=None):
               sigma=sigma, tan_d=tan_d)
     if args.thick:
         kw["thickness_um"] = "stackup"
+    if args.level_pick != "deepest":
+        # only key the cache on it when non-default, so existing
+        # banked bridge caches stay valid
+        kw["level_pick"] = args.level_pick
     # bridge cache: polygon rasterization dominates big boards
     # (jetson_can ~1 h CPU vs a 212 s solve) - the model is
     # cached keyed by geometry + bridge params, so band sweeps

@@ -83,6 +83,49 @@ def test_thick_stackup_pull():
     assert m.meta["thickness_um"] == 35.0
 
 
+def test_level_pick_area():
+    """Pad-stack trap (TC1): signal pad crumbs projected onto a
+    deep layer shadow the real outer route under the default
+    'deepest' pick; level_pick='area' recovers the route."""
+    from pyff.model import (BoardGeometry, CopperLayerGeometry,
+                            LayerRole, Stackup, StackupLayer)
+    st = Stackup(layers=(
+        StackupLayer("F.Cu", LayerRole.COPPER, 0, kicad_layer=3),
+        StackupLayer("core1", LayerRole.DIELECTRIC_CORE,
+                     int(1.0 * 1_000_000), epsilon_r=4.0),
+        StackupLayer("In1.Cu", LayerRole.COPPER, 0,
+                     kicad_layer=1),
+        StackupLayer("core2", LayerRole.DIELECTRIC_CORE,
+                     int(1.0 * 1_000_000), epsilon_r=4.0),
+        StackupLayer("In2.Cu", LayerRole.COPPER, 0,
+                     kicad_layer=2),
+        StackupLayer("core3", LayerRole.DIELECTRIC_CORE,
+                     int(1.0 * 1_000_000), epsilon_r=4.0),
+        StackupLayer("B.Cu", LayerRole.COPPER, 0,
+                     kicad_layer=34)))
+    gnd = tb.rect(0, 0, 30.0, 24.0)
+    g = BoardGeometry(
+        source="synthetic://padstack-trap", stackup=st,
+        copper=(
+            CopperLayerGeometry("F.Cu",
+                                (tb.rect(6, 11, 24, 13),),
+                                net="SIG"),      # the real route
+            CopperLayerGeometry("In1.Cu", (gnd,), net="GND"),
+            CopperLayerGeometry("In2.Cu",
+                                (tb.rect(6, 11.5, 7, 12.5),),
+                                net="SIG"),      # phantom pad
+            CopperLayerGeometry("B.Cu", (gnd,), net="GND")),
+        nets=("SIG", "GND"))
+    m_deep = board_to_mom_ml(g, cells_per_w=4)
+    m_area = board_to_mom_ml(g, cells_per_w=4,
+                             level_pick="area")
+    assert m_deep.meta["levels"] == ["In2.Cu"]   # the trap
+    assert m_area.meta["levels"] == ["F.Cu"]     # the route
+    s, _ = solve_iports(m_area, 2e9)
+    assert np.max(np.abs(s)) < 1.0 + 1e-6
+    assert abs(s[0, 0]) < 0.999                  # not an open
+
+
 def test_plot_smith(tmp_path):
     """Smith renderer: synthetic passive 2-port -> png; two
     files -> one overlay png. Skips where matplotlib is absent
