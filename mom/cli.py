@@ -119,6 +119,9 @@ def main(argv=None):
                     help="bypass the dense-size ceiling guard")
     ap.add_argument("--no-cache", action="store_true",
                     help="skip the bridge model cache")
+    ap.add_argument("--plot", action="store_true",
+                    help="render Smith chart + |S| dB panels "
+                         "to <name>.png (needs matplotlib)")
     ap.add_argument("--out", type=Path, default=Path("."))
     args = ap.parse_args(argv)
 
@@ -219,8 +222,17 @@ def main(argv=None):
                   f"band {f0 / 1e9:g}:{f1 / 1e9:g} GHz, "
                   f"solved at " + " ".join(
                       f"{f / 1e9:.4f}" for f in solved)])
+    png = None
+    if args.plot:
+        try:
+            from .plot import plot_touchstone
+            png = plot_touchstone([ts])
+        except ImportError:
+            print("--plot skipped: matplotlib not installed",
+                  file=sys.stderr)
     report = {
         "name": name, "n_ports": npo,
+        "plot": png.name if png else None,
         "n_dofs": int(model.rz.n),
         "grid": {k: model.meta[k] for k in
                  ("nx", "ny", "dx_mm", "mode", "levels")},

@@ -39,6 +39,11 @@ diagnostics, passivity/reciprocity, wall time).
 - `--cells-per-w / --dx-mm / --pour-mode / --dense-cap` — bridge
   resolution controls. A guard refuses dense models over ~30k DOFs
   (GPU) / 40k (CPU); `--force` overrides.
+- `--plot` — render `<name>.png`: Smith chart (S_kk loci,
+  constant-R/X grid at the 50 Ω reference) + |S| dB panel.
+  Matplotlib-only; standalone use on any Touchstone file:
+  `python -m mom.plot a.s2p [b.s2p ...]` (several files overlay,
+  e.g. lossless vs `--loss` for the same net).
 
 ## Thick metal on the board path (item 2)
 

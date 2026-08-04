@@ -83,5 +83,30 @@ def test_thick_stackup_pull():
     assert m.meta["thickness_um"] == 35.0
 
 
+def test_plot_smith(tmp_path):
+    """Smith renderer: synthetic passive 2-port -> png; two
+    files -> one overlay png. Skips where matplotlib is absent
+    (rig ff-venv)."""
+    pytest.importorskip("matplotlib")
+    from mom.plot import plot_touchstone
+    f = np.linspace(0.5e9, 4e9, 25)
+    ph = np.exp(-2j * np.pi * f / 2e9)
+    g = 0.35 * ph
+    t = np.sqrt(1 - 0.35 ** 2) * ph ** 2
+    s = [np.array([[gi, ti], [ti, gi]])
+         for gi, ti in zip(g, t)]
+    a = tmp_path / "a.s2p"
+    write_touchstone(a, f, s, comments=["plot test"])
+    png = plot_touchstone([a])
+    assert png == tmp_path / "a.png"
+    assert png.stat().st_size > 5000
+    b = tmp_path / "b.s2p"
+    write_touchstone(b, f, [0.8 * si for si in s],
+                     comments=["plot test"])
+    cmp_png = plot_touchstone([a, b], labels=["a", "b"])
+    assert cmp_png == tmp_path / "a_cmp.png"
+    assert cmp_png.stat().st_size > 5000
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
