@@ -126,6 +126,39 @@ def test_level_pick_area():
     assert abs(s[0, 0]) < 0.999                  # not an open
 
 
+def test_mixedmode_cli(tmp_path):
+    """M3.10 item 1: coupled-pair CLI --diff end-to-end on a tiny
+    fixture; MM transform properties; single-net path untouched."""
+    import gen_p39_diff as gd
+    from mom.mixedmode import mm_from_se, s_renorm
+    g = gd.coupled_geom(10.0)
+    (tmp_path / "c.pkl").write_bytes(pickle.dumps({"pair": g}))
+    rc = cli_main([str(tmp_path / "c.pkl"), "--name", "pair",
+                   "--band", "2:2", "--gpu", "off",
+                   "--cells-per-w", "4", "--diff", "SIGP,SIGN",
+                   "--out", str(tmp_path)])
+    assert rc == 0
+    rep = json.loads((tmp_path / "pair.report.json").read_text())
+    assert rep["diff"]["mm_labels"] == ["d1", "d2", "c1", "c2"]
+    assert rep["diff"]["mm_recip"] < 1e-8
+    assert rep["diff"]["mm_passivity_sv"] <= 1 + 1e-8
+    f, smm = read_touchstone(tmp_path / "pair_mm.s4p", 4)
+    # transform preserves energy; renorm round-trips
+    f2, sse = read_touchstone(tmp_path / "pair.s4p", 4)
+    assert np.isclose(np.linalg.norm(smm[0]),
+                      np.linalg.norm(sse[0]))
+    rt = s_renorm(s_renorm(sse[0], 50, 100), 100, 50)
+    assert np.max(np.abs(rt - sse[0])) < 1e-10
+    # single-net models: every port tagged with the one net, and
+    # the solve path never reads the tags (bit-identical gate)
+    m = board_to_mom_ml(tb.thru_geom(12.0), cells_per_w=4)
+    assert set(m.meta["iport_nets"]) == {"SIG"}
+    s1, _ = solve_iports(m, 2e9)
+    del m.meta["iport_nets"]
+    s2, _ = solve_iports(m, 2e9)
+    assert np.array_equal(s1, s2)
+
+
 def test_plot_smith(tmp_path):
     """Smith renderer: synthetic passive 2-port -> png; two
     files -> one overlay png. Skips where matplotlib is absent

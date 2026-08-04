@@ -525,6 +525,7 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
     # ---- vias ----
     lvl_of = {n: q + 1 for q, n in enumerate(lv_names)}
     span_vias, iports, vias_skipped = [], [], 0
+    pnet = {}         # iport tuple -> owning net (M3.10 mixed-mode)
     for via in geometry.vias:
         ic = int((via.x_nm / NM - x0) / (a_mm / nx))
         jc = int((via.y_nm / NM - y0) / (b_mm / ny))
@@ -540,6 +541,7 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
             # leaves the modeled stack: interior port site (ground
             # via with a series gap) at the lowest modeled level
             iports.append((0, ic, jc, 'ground'))
+            pnet.setdefault(iports[-1], via.net)
         elif inside:
             vias_skipped += 1     # pour-metal: no plane to leave to
         elif mode == "sandwich":
@@ -557,6 +559,7 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
                     for li in range(la, lb):
                         span_vias.append((li, ic, jc, 'span'))
                 iports.append((0, ic, jc, 'ground'))
+                pnet.setdefault(iports[-1], via.net)
             else:
                 vias_skipped += 1
     # ---- pad port sites (net-filtered; clip_geometry keeps only
@@ -571,6 +574,7 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
             continue
         if mode == "sandwich":
             iports.append((0, ic, jc, 'ground'))
+            pnet.setdefault(iports[-1], getattr(ps, "net", None))
         else:
             # pour-metal: series-V span via between the signal cell
             # on the port's own level and the FACING metal cell on
@@ -584,6 +588,8 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
                 if 0 <= r < len(levels) and \
                         levels[r][1][ic, jc] and msig[q][ic, jc]:
                     iports.append((min(q, r) + 1, ic, jc, 'span'))
+                    pnet.setdefault(iports[-1],
+                                    getattr(ps, "net", None))
                     break
     # sanitize: dedup; ground iports must land on SIGNAL metal of
     # the lowest level (the via must feed the strip, not a pour
@@ -693,6 +699,12 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
             "auto_end_ports": auto_ports,
             "over_dense_cap": ml.n > 9000,
             "iports": iports, "nx": nx, "ny": ny,
+            # per-iport owning net (None where unknown, e.g. auto
+            # end feeds on multi-net models) - M3.10 mixed-mode
+            "iport_nets": [
+                pnet.get(p, (next(iter(sig_nets))
+                             if len(sig_nets) == 1 else None))
+                for p in iports],
             "thickness_um": t_um,
             "dx_mm": round(a_mm / nx, 5),
             "sigma": sigma, "tan_d": tan_d,

@@ -115,6 +115,11 @@ def main(argv=None):
                     help="sandwich group choice: 'deepest' = "
                          "banked M3.3 heuristic; 'area' = most "
                          "signal copper (pad-stack boards)")
+    ap.add_argument("--diff", metavar="NETP,NETN",
+                    help="treat the two named nets as a coupled "
+                         "pair: also write <name>_mm.sNp mixed-"
+                         "mode S ([d1..dK c1..cK]; DD ref 100, "
+                         "CC ref 25 ohm)")
     # 9000 = the board_to_mom_ml default the banked gauntlet used
     # (the DOF estimator under-counts pour-fallback boards, so a
     # higher cap can explode: 423k DOFs at 35000 on cp_exp_pulse)
@@ -231,6 +236,39 @@ def main(argv=None):
                   f"band {f0 / 1e9:g}:{f1 / 1e9:g} GHz, "
                   f"solved at " + " ".join(
                       f"{f / 1e9:.4f}" for f in solved)])
+    diff = None
+    if args.diff:
+        from .mixedmode import mm_from_se, pair_stations
+        pn = [x for x in args.diff.split(",") if x]
+        if len(pn) != 2:
+            raise SystemExit(f"--diff wants NETP,NETN, got "
+                             f"{args.diff!r}")
+        inets = model.meta.get("iport_nets")
+        if not inets:
+            raise SystemExit("--diff needs a net-tagged model - "
+                             "cached model predates M3.10; rerun "
+                             "with --no-cache")
+        pairs = pair_stations(model.meta["iports"], inets,
+                              pn[0], pn[1])
+        mm_list = []
+        labels = None
+        for s in s_out:
+            smm, labels = mm_from_se(s, pairs)
+            mm_list.append(smm)
+        mm_sv, mm_rec = _quality(mm_list)
+        tsm = args.out / f"{name}_mm.s{mm_list[0].shape[0]}p"
+        write_touchstone(
+            tsm, freqs_out, mm_list,
+            comments=[f"FieldForge mixed-mode {name}",
+                      f"pair {pn[0]} / {pn[1]}, port order "
+                      + " ".join(labels),
+                      "DD ref 100 ohm, CC ref 25 ohm"])
+        diff = {"pair_nets": pn,
+                "stations": [[int(a), int(b)] for a, b in pairs],
+                "mm_labels": labels,
+                "mm_touchstone": tsm.name,
+                "mm_passivity_sv": mm_sv, "mm_recip": mm_rec}
+        print(f"wrote {tsm}")
     png = None
     if args.plot:
         try:
@@ -241,6 +279,7 @@ def main(argv=None):
                   file=sys.stderr)
     report = {
         "name": name, "n_ports": npo,
+        "diff": diff,
         "plot": png.name if png else None,
         "n_dofs": int(model.rz.n),
         "grid": {k: model.meta[k] for k in

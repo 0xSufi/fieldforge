@@ -103,6 +103,16 @@ def _pn(pnames, k):
     return pnames[k] if pnames else str(k + 1)
 
 
+def _slabel(pnames, i, j):
+    """S-parameter label for (row i, col j). Mixed-mode port
+    names (d1/c2...) render as standard SDD21-style labels."""
+    a, b = _pn(pnames, i), _pn(pnames, j)
+    if (a[0] in "dc" and a[1:].isdigit()
+            and b[0] in "dc" and b[1:].isdigit()):
+        return f"S{a[0].upper()}{b[0].upper()}{a[1:]}{b[1:]}"
+    return f"S{a}{b}"
+
+
 def plot_touchstone(paths, out=None, labels=None, title=None,
                     ports=None):
     """Render one .sNp (full port set) or overlay several (S11 +
