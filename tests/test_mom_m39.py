@@ -134,6 +134,7 @@ def test_level_pick_area():
 def test_mixedmode_cli(tmp_path):
     """M3.10 item 1: coupled-pair CLI --diff end-to-end on a tiny
     fixture; MM transform properties; single-net path untouched."""
+    pytest.importorskip("scipy")     # gen_p39_diff needs it
     import gen_p39_diff as gd
     from mom.mixedmode import mm_from_se, s_renorm
     g = gd.coupled_geom(10.0)

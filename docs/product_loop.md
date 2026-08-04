@@ -39,6 +39,25 @@ diagnostics, passivity/reciprocity, wall time).
 - `--cells-per-w / --dx-mm / --pour-mode / --dense-cap` — bridge
   resolution controls. A guard refuses dense models over ~30k DOFs
   (GPU) / 40k (CPU); `--force` overrides.
+- `--diff NETP,NETN` (M3.10) — treat two nets as a coupled pair:
+  ports pair into stations (nearest P/N cells) and a mixed-mode
+  `<name>_mm.sNp` is written alongside ([d1..dK c1..cK] order,
+  DD referenced to 100 Ω, CC to 25 Ω). Validated against Cohn's
+  exact coupled-stripline odd/even impedances to <1% (p39_diff
+  `diff_pair`). `mom.plot --mm` renders SDD/SCC-style labels.
+- `--level-pick {deepest,area}` — sandwich layer-group choice;
+  `area` picks the group with the most signal copper (needed on
+  pad-stack boards; `deepest` = banked M3.3 default).
+- `--edge` — BLOCKED: the M3.8 edge basis does not compose with
+  interior via ports (convicted with numbers in p39_diff
+  `edge_product`); the flag exits with the pointer.
+- Band sweeps are honest about fit quality (M3.10): a rational
+  fit is written only when absweep CONVERGED and the fitted grid
+  stays passive (sv ≤ 1.005); otherwise the CLI falls back to
+  linear point solves and the report says so (`band_mode`:
+  `fit` | `points_fallback`). The report's `validity` block
+  carries dx vs λ/20 at f_max and the box modes inside the band
+  — they are real resonances of the shielded model.
 - `--plot` — render `<name>.png`: Smith chart (S_kk loci,
   constant-R/X grid at the 50 Ω reference) + |S| dB panel.
   Matplotlib-only; standalone use on any Touchstone file:

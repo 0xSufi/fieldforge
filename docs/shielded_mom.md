@@ -490,3 +490,32 @@ at real-board sizes they cost more memory than Z itself.
 - Gates + deltas banked in `validation/reports/p37_thick.json`
   (edge Pozar BW, thick Wheeler cases, Rautio t=35 µm 1-oz
   correction, summary roll-up vs p36).
+
+## M3.10: differential + wideband honesty (mixed-mode, fit fallback)
+
+- **Mixed-mode S** (`mom/mixedmode.py`): the solver stays
+  single-ended; a P+N+GND geometry yields 2K ports which
+  `pair_stations` groups into differential stations (nearest P/N
+  cells; `board_to_mom_ml` tags every iport with its owning net in
+  `meta["iport_nets"]` — via tuples stay 4-tuples). `mm_from_se`
+  applies the orthogonal transform (d = (P−N)/√2, c = (P+N)/√2,
+  order [d.. c..], DD ref 100 Ω / CC ref 25 Ω); `s_renorm` moves
+  blocks between real reference impedances exactly (via Z).
+  Gate (`gen_p39_diff.py`): edge-coupled stripline vs Cohn exact —
+  Z0_odd 0.82%, Z0_even 0.87%, MM recip 8.5e-13. TRAP: strip
+  edges must land exactly on grid lines; half-cell mask rounding
+  read +2.7% on both modes.
+- **Edge basis × via ports: CONVICTED** (`gen_p39_edge.py`): the
+  M3.8 augmentation was validated with wall-gap ports that drive
+  and measure strips+edges together; interior via ports couple
+  through strip-divergence junction charge only and read as an
+  OPEN at every width (thru |S21| 0.0008/0.029 vs plain
+  0.85/0.999 at 3/8 cells per width; Tikhonov to 0.5× diag does
+  not recover it). Fix = edge-subspace via-junction columns +
+  edge current in the port measurement.
+- **Wideband honesty** (CLI): rational fits are written only when
+  absweep converged AND the fitted grid stays passive (sv ≤
+  1.005); otherwise linear point solves are written and
+  `band_mode` says so (the bridge3090 σ=1.29 trap closed).
+  `validity` reports dx vs λ/20 at f_max + in-band box modes.
+- Gates + numbers in `validation/reports/p39_diff.json`.

@@ -36,10 +36,14 @@ Shielded-MoM product loop (M3.9) — one command to S-parameters:
 ```
 python -m mom board.kicad_pcb --nets NET_P,NET_N --band 0.5:4
 python -m mom geoms.pkl --name jetson_can --band 0.5:4 --loss --thick
+python -m mom pair.pkl --name pair --diff NET_P,NET_N   # mixed-mode SDD/SCC
+python -m mom.plot out/pair_mm.s4p --mm --sphere        # Smith charts
 ```
-Writes `<name>.sNp` + `<name>.report.json`; adaptive band synthesis
-solves ~8–12 points for a full band; GPU auto-detected. Details:
-[`docs/product_loop.md`](docs/product_loop.md).
+Writes `<name>.sNp` + `<name>.report.json` (and `<name>_mm.sNp`
+with `--diff`); adaptive band synthesis solves ~8–12 points for a
+full band and falls back to honest point solves when the fit
+can't be trusted (`band_mode` in the report); GPU auto-detected.
+Details: [`docs/product_loop.md`](docs/product_loop.md).
 
 ## Layout
 

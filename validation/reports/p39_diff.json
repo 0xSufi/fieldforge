@@ -163,5 +163,18 @@
   "n_z_points": 4,
   "note": "recorded, not gated: 0.11 mm trace at 2 cells/w (edge basis = convicted blocker); single-ended-leg context has no return-coupling error but coarse-width Z0 bias",
   "wall_s": 1878.5
+ },
+ "summary": {
+  "date": "2026-08-04",
+  "host": "dev-box CPU (rig benched: 3 reboots, 2 under GPU0 load)",
+  "gates": {
+   "diff_pair": true,
+   "edge_product": "CONVICTED_BLOCKER",
+   "wideband": true,
+   "pair_proof": "recorded (no hard gate): zdiff 102.82 vs 85",
+   "coupon_v1": true
+  },
+  "mom_tier_local": "68 passed + 3 skipped, 4m39s (niced)",
+  "rig_tier": "DEFERRED to rig repair"
  }
 }

@@ -717,3 +717,45 @@ PRODUCT LOOP - ONE COMMAND, BOARD TO TOUCHSTONE. ALL GATES GREEN
    trip, thick invariants, stackup pull) in mom tier; rig tier
    68 passed 4m18s; local estimated ~7m45s (un-niced re-measure
    pending); docs/product_loop.md + README quickstart; memory.
+
+## M3.10 - differential + wideband honesty (2026-08-04)
+
+Goal: close the four gaps the TC1/bridge3090 campaign named.
+All on dev-box CPU (niced) - the rig is BENCHED: three hard
+reboots on 2026-08-04, two of them minutes into GPU0-only jobs
+with GPU1 idle; box-level power suspect; also drops off the
+network while idle (USB NIC). No rig GPU work until repaired.
+
+1. DIFFERENTIAL: mom/mixedmode.py + net-tagged iports + CLI
+   --diff NETP,NETN -> <name>_mm.sNp (DD ref 100 / CC ref 25).
+   Gate: edge-coupled stripline vs Cohn exact - Z0_odd 0.82%,
+   Z0_even 0.87% (<=2%), MM recip 8.5e-13, passivity 1+5e-13.
+   TRAP: strip edges must land exactly on grid lines (half-cell
+   mask rounding = +2.7% Z0 on both modes); port sites must sit
+   inside trace ends or sanitize drops them.
+2. EDGE BASIS ON PRODUCT PATH: CONVICTED BLOCKER. Wall-gap
+   ports (M3.8's validation context) drive strips+edges
+   together; interior via ports couple via strip-only junction
+   charge -> port reads OPEN at every width (thru |S21| 0.0008 /
+   0.029 vs plain 0.85 / 0.999 at 3 / 8 c/w; Tikhonov to 0.5x
+   diag does not recover). Fix = edge-subspace via-junction
+   columns + edge current in the measurement. CLI --edge exits
+   with the pointer; solve_iports(edge='unsafe') reproduces.
+3. WIDEBAND HONESTY: fit written only if absweep converged AND
+   fitted grid passive (sv<=1.005) else linear point solves +
+   band_mode=points_fallback; validity block = dx vs lambda/20
+   + in-band box modes. Gates: thru fit path dS 7.6e-4 vs
+   direct; 0.2-13 GHz thru lists modes + falls back (dS 1e-8);
+   NVHS 13 GHz refuses sigma=2.14 fit, points 1+1e-10 passive.
+4. PAIR PROOF: NV12_L0L0 P+N one model (7k DOFs, 4 stations),
+   SDD11 -10..-14 dB / SDD21 -4 dB; Zdiff 102.8 vs 85 ohm rule
+   (+21%, RECORDED - 2 c/w coarse-width bias, edge blocker).
+   bridge3090 artifact page updated (SDD plates).
+5. COUPON PANEL v1: pcbnew-generated 2-layer board, DRC 0/0,
+   26 gerber+drill files, predicted .s2p x3 (all honest point
+   fallbacks; box modes listed), README honesty box.
+   out/coupon_v1/ = overlay-and-done when a VNA exists.
+Wire-up: mom tier 68 passed + 3 skipped in 4m39s local (niced,
+under contention); RIG TIER DEFERRED to rig repair (CPU tier
+will run there; matplotlib/scipy tests skip by design). Banked:
+validation/reports/p39_diff.json (5 sections).
