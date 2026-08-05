@@ -42,28 +42,32 @@ case "$TIER" in
   cuda)   run_cuda ;;
   gpu-solver) run_gpu_solver ;;
   cuda-ws3)
-    # canary box: no CUDA toolchain - tests run against the rig-built
-    # libffdtd.so (same sm_86 arch, static cudart)
+    # canary box: no CUDA toolchain - tests run against a dev-built
+    # multi-arch (sm_61+sm_86) libffdtd.so. Since 2026-08-05 the dev
+    # box builds it (nvcc 12.0); the rig is no longer in the loop.
     WS=binyu@workstation3
-    RIG=binyu@192.168.1.252
-    for h in "$WS" "$RIG"; do
-      if ! ssh -o BatchMode=yes -o ConnectTimeout=8 "$h" true 2>/dev/null; then
-        echo "FATAL: $h unreachable (lab access)." >&2; exit 2
-      fi
-    done
-    rsync -aq --exclude .git --exclude "*_work" --exclude core/build \
+    if ! ssh -o BatchMode=yes -o ConnectTimeout=8 "$WS" true 2>/dev/null; then
+      echo "FATAL: $WS unreachable (lab access)." >&2; exit 2
+    fi
+    nice -n 15 cmake --build core/build -j4 >/dev/null
+    rsync -aq --exclude .git --exclude "*_work" \
       --exclude core/build-march "$(pwd)" "$WS":~/
-    rsync -aq --exclude .git --exclude "*_work" --exclude core/build \
-      "$(pwd)" "$RIG":~/
-    ssh "$RIG" "cd ~/fieldforge/core && cmake -B build -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build build -j >/dev/null"
-    scp -q "$RIG":~/fieldforge/core/build/libffdtd.so /tmp/ffdtd-ws3.so
-    ssh "$WS" "mkdir -p ~/fieldforge/core/build"
-    scp -q /tmp/ffdtd-ws3.so "$WS":~/fieldforge/core/build/libffdtd.so
+    ssh "$WS" "mkdir -p ~/fieldforge/core/build && sync"
     # ws3 heat-soaks under sustained load (clocks collapse ~10 min in);
     # perf-sensitive checks run AFTER a cooldown, per the lab protocol
     ssh "$WS" "cd ~/fieldforge && FFDTD_BUILD_DIR=\$HOME/fieldforge/core/build LD_LIBRARY_PATH=\$HOME/opt/lib ~/opt/ff-venv/bin/python -m pytest tests/test_cuda_1d.py tests/test_cuda_3d.py tests/test_cuda_cpml.py tests/test_cuda_march.py tests/test_cuda_debye.py tests/test_cuda_sibc.py tests/test_resonator_q.py tests/test_liveview.py tests/test_halo.py tests/test_dual_gpu.py tests/test_dual_board.py tests/test_ffdtd_driver.py -q --deselect tests/test_cuda_march.py::test_march_throughput"
     ssh "$WS" "until [ \$(nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits) -le 55 ]; do sleep 30; done"
     ssh "$WS" "cd ~/fieldforge && FFDTD_BUILD_DIR=\$HOME/fieldforge/core/build LD_LIBRARY_PATH=\$HOME/opt/lib ~/opt/ff-venv/bin/python -m pytest tests/test_cuda_march.py::test_march_throughput -q && FFDTD_BUILD_DIR=\$HOME/fieldforge/core/build LD_LIBRARY_PATH=\$HOME/opt/lib ~/opt/ff-venv/bin/python ci/perf_guard.py"
+    ;;
+  mom-ws3)
+    # MoM tier with the GPU tests live (cupy in ~/ff-venv on ws3)
+    WS=binyu@workstation3
+    if ! ssh -o BatchMode=yes -o ConnectTimeout=8 "$WS" true 2>/dev/null; then
+      echo "FATAL: $WS unreachable (lab access)." >&2; exit 2
+    fi
+    rsync -aq --exclude .git --exclude "*_work" \
+      --exclude core/build-march "$(pwd)" "$WS":~/
+    ssh "$WS" "cd ~/fieldforge && PATH=\$HOME/ff-venv/bin:\$PATH ./ci/run_ci.sh mom"
     ;;
   cuda-server)
     HOST=binyu@192.168.1.252

@@ -759,3 +759,25 @@ Wire-up: mom tier 68 passed + 3 skipped in 4m39s local (niced,
 under contention); RIG TIER DEFERRED to rig repair (CPU tier
 will run there; matplotlib/scipy tests skip by design). Banked:
 validation/reports/p39_diff.json (5 sections).
+
+## ws3 GPU restoration (2026-08-05)
+
+User: "restart work on workstation3" — ws3 has an RTX 3090
+(sm_86) again; the P5000 moved to the dev box. The two parked
+GPU items closed the same morning, no rig involved:
+1. CUDA CANARY REVIVED: dev box has nvcc 12.0 + cmake and the
+   Jul-20 core/build was already multi-arch (sm_61+sm_86), so
+   the canary no longer depends on rig builds. The prebuilt .so
+   was STALE (missing ff_halo_pack_axis from the P2 axis-
+   agnostic split) — rebuilt on dev, pushed, md5-verified.
+   Tier on the 3090: 41 passed + 8 dual-GPU skips (3:20), halo
+   7/7 after rebuild, march_throughput pass, perf_guard 101.9%
+   / 100.5% vs recorded 3090 baselines (run at 36 C).
+2. MOM TIER (GPU, the deferred one): 71 passed, ZERO skips,
+   1m51s — fastest tier box (rig 4m18s, dev niced 4m39s).
+   Env: ~/ff-venv (get-pip bootstrap; numpy 2.5.1, scipy 1.18,
+   cupy 14.1.1 + nvidia-*-cu12 wheels + cupy[ctk] headers — no
+   system CUDA toolkit on ws3). FFDTD tier keeps using the old
+   ~/opt/ff-venv + LD_LIBRARY_PATH=~/opt/lib.
+Rig remains BENCHED (box-level crash suspect, 2026-08-04);
+ws3 is the GPU box for solves and both GPU CI tiers.
