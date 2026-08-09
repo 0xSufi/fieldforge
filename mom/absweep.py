@@ -175,8 +175,32 @@ def absweep(solve_fn, f0, f1, tol_db=0.05, max_pts=16,
             n2 = max(3, _pick_order(freqs, smat,
                                     list(range(3, hi + 1)),
                                     tol_db))
-        m_a = fit_rational(freqs, smat, n2)
-        m_b = fit_rational(freqs, smat, max(2, n2 - 1))
+        try:
+            m_a = fit_rational(freqs, smat, n2)
+            m_b = fit_rational(freqs, smat, max(2, n2 - 1))
+        except np.linalg.LinAlgError:
+            # LAPACK gave up on this sample set (bridge3090 repaired-
+            # board trap: SVD non-convergence at 6 points). More data
+            # usually conditions the fit; otherwise report an unfit
+            # sweep and let the caller fall back to a points sweep.
+            info["fit_error"] = "LinAlgError in vector fit"
+            if len(freqs) >= max_pts:
+                info["solved"] = [float(f) for f in freqs]
+                info["converged"] = False
+                return None, freqs, info
+            gaps = np.diff(freqs)
+            fnew = float(freqs[int(np.argmax(gaps))]
+                         + gaps.max() / 2)
+            if verbose:
+                print(f"  absweep: fit LinAlgError at {len(freqs)} "
+                      f"pts, sampling {fnew / 1e9:.3f} GHz",
+                      flush=True)
+            freqs.append(fnew)
+            smat.append(solve_fn(fnew))
+            order = np.argsort(freqs)
+            freqs = [freqs[i] for i in order]
+            smat = [smat[i] for i in order]
+            continue
         da = m_a(dense)
         db = m_b(dense)
         dis = np.array([_err_db(da[i], db[i])

@@ -265,19 +265,24 @@ def main(argv=None):
                                tol_db=args.tol_db,
                                max_pts=args.points)
         grid = np.linspace(f0, f1, args.grid)
-        s_grid = list(_m(grid))
-        fit_sv = max(float(np.linalg.svd(s, compute_uv=False)[0])
-                     for s in s_grid)
+        if _m is not None:
+            s_grid = list(_m(grid))
+            fit_sv = max(float(np.linalg.svd(s, compute_uv=False)[0])
+                         for s in s_grid)
+        else:       # vector fit unfittable (LinAlgError) at max_pts
+            s_grid, fit_sv = None, None
         # trust the rational fit only when it converged AND its
         # interpolant stays passive - the bridge3090 trap was a
         # non-converged fit quietly written with sv up to 1.29
-        if info.get("converged") and fit_sv <= 1.0 + 5e-3:
+        if _m is not None and info.get("converged") \
+                and fit_sv <= 1.0 + 5e-3:
             freqs_out, s_out = grid, s_grid
             band_mode = "fit"
         else:
             print(f"  absweep fit NOT trusted (converged="
                   f"{info.get('converged')}, fit sv="
-                  f"{fit_sv:.4f}) -> falling back to "
+                  f"{'n/a' if fit_sv is None else format(fit_sv, '.4f')})"
+                  f" -> falling back to "
                   f"{args.points} linear point solves",
                   flush=True)
             lin = np.linspace(f0, f1, args.points)
