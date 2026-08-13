@@ -113,6 +113,16 @@ def main(argv=None):
                     help="conductor roughness K(f) on Zs: "
                          "hammerstad:RQ_UM or huray:R_UM[:SR] "
                          "(p40 K1; needs conductor loss on)")
+    ap.add_argument("--via-stub", choices=("on", "off"),
+                    default="off",
+                    help="p40 K4: analytic residual through-stub + "
+                         "antipad shunt at truncation ports. "
+                         "DEFAULT OFF: the composite with the "
+                         "one-cell via-port kernel is CONVICTED at "
+                         "Ka (p40_ka.json k4 - port branch ~950 pH "
+                         "vs ~17 pH physical; notch 40 vs 25.5 "
+                         "GHz). Descriptors still recorded in "
+                         "meta; flip on only for experiments")
     ap.add_argument("--thick", action="store_true",
                     help="multi-sheet thick metal from stackup "
                          "copper thickness (M3.9 item 2)")
@@ -255,11 +265,29 @@ def main(argv=None):
             "validation/reports/p39_diff.json edge_product; fix "
             "= edge-subspace via-junction columns, queued)")
 
+    stubs = model.meta.get("iport_stubs") or [None] * npo
+    n_stubs = sum(1 for st_ in stubs if st_)
+    use_stubs = args.via_stub == "on" and n_stubs > 0
+    if use_stubs:
+        from .materials import djordjevic
+        from .viastub import apply_stub_shunts
+        from .ports import s_from_y as _s_from_y
+        stub_eps_fn = ((lambda er, f: djordjevic(er, tan_d)(f))
+                       if args.debye and tan_d else None)
+        print(f"  via-stub: {n_stubs}/{npo} truncation ports carry "
+              f"a residual barrel (antipad clear "
+              f"{model.meta.get('antipad_clear_mm')} mm assumed)",
+              flush=True)
+
     def oracle(f):
         t0 = time.time()
         if stack_fn is not None:      # dispersive eps at THIS f
             model.rz.set_stack(stack_fn(float(f)))
-        s, _ = solve_iports(model, float(f))
+        s, y = solve_iports(model, float(f))
+        if use_stubs:
+            y = apply_stub_shunts(y, float(f), stubs, tan_d=tan_d,
+                                  eps_fn=stub_eps_fn)
+            s = _s_from_y(np.asarray(y))
         walls.append(round(time.time() - t0, 2))
         solved.append(float(f))
         s_solved.append(s)
@@ -399,6 +427,10 @@ def main(argv=None):
         "sigma": sigma, "tan_d": tan_d,
         "debye": bool(args.debye),
         "roughness": args.roughness,
+        "via_stub": {"applied": bool(use_stubs),
+                     "n_stub_ports": n_stubs,
+                     "antipad_clear_mm":
+                     model.meta.get("antipad_clear_mm")},
         "thick": bool(args.thick),
         "edge": bool(args.edge),
         "absweep": {k: info[k] for k in

@@ -244,7 +244,8 @@ def board_to_mom(geometry, routed_layer=None, cells_per_w=8,
 def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
                     plane_cover=0.80, pour_mode="mask",
                     dense_cap=9000, sigma=None, tan_d=None,
-                    thickness_um=None, level_pick="deepest"):
+                    thickness_um=None, level_pick="deepest",
+                    antipad_clear_mm=0.25):
     """Multi-level bridge (M3.3, pours v3 in M3.4): several routed
     copper levels between a reference floor and cover. Reference
     planes may be GND POURS: a layer is a reference when its GND
@@ -446,6 +447,82 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
                    else e, t) for e, t in layers]
     stack = Stack(tuple(layers), 1)
 
+    # ---- p40 K4: residual through-stub descriptors for truncation
+    # iports. Works in ORIGINAL stackup coords (flip never touches
+    # st). A branch exists where the barrel continues beyond the
+    # floor (or cover) reference plane; a branch whose far-end
+    # layer carries same-net copper at the via site is the FEED,
+    # not a stub, and is skipped. Residual past a no-cover air
+    # standoff is out of v1 scope (no truncation plane there). ----
+    def _zs_nm(name):
+        try:
+            return st.copper_sheet_z_nm(name) / NM
+        except Exception:                        # noqa: BLE001
+            return None
+
+    def _stub_events(za, zb):
+        """(kind, er, t_m) events walking the stack from z=za to
+        z=zb (any order), sorted truncation-plane -> far end."""
+        lo, hi = min(za, zb), max(za, zb)
+        ev = []
+        for l in st.layers:
+            zt, zb2 = st.z_span_nm(l.name)
+            zt, zb2 = zt / NM, zb2 / NM
+            s0, s1 = max(lo, min(zt, zb2)), min(hi, max(zt, zb2))
+            if s1 - s0 <= 1e-9:
+                continue
+            if l.role.value == "copper":
+                er = eps_at(s1 + 1e-4 if zb > za else s0 - 1e-4)
+                ev.append((s0, "plane", float(er),
+                           (s1 - s0) * 1e-3))
+            elif l.role.value in ("core", "prepreg"):
+                ev.append((s0, "diel", float(l.epsilon_r or 1.0),
+                           (s1 - s0) * 1e-3))
+        ev.sort(key=lambda e: e[0], reverse=(zb < za))
+        return [e[1:] for e in ev]
+
+    def _via_stub(via):
+        if mode != "sandwich":
+            return None
+        z_from = _zs_nm(via.from_layer)
+        z_to = _zs_nm(via.to_layer)
+        if z_from is None or z_to is None:
+            return None
+        z_lo, z_hi = sorted((z_from, z_to))
+        rz0 = _zs_nm(lv_names[0])
+        vx, vy = via.x_nm / NM, via.y_nm / NM
+
+        def _is_feed(end_layer):
+            polys = [p for cl in by_name.get(end_layer, [])
+                     if cl.net == via.net and cl.net in sig_nets
+                     for p in cl.polygons]
+            return bool(polys) and bool(_point_in_polys(
+                np.array([vx]), np.array([vy]), polys)[0, 0])
+
+        branches = []
+        for ref in (floor, cover):
+            if ref is None or ref == "air":
+                continue
+            pz = _zs_nm(ref)
+            if pz is None:
+                continue
+            s = 1.0 if pz > rz0 else -1.0       # outward direction
+            z_far = z_hi if s > 0 else z_lo
+            if (z_far - pz) * s <= 1e-6:
+                continue                         # no residual
+            end_layer = via.from_layer if \
+                abs(z_from - z_far) < abs(z_to - z_far) \
+                else via.to_layer
+            if _is_feed(end_layer):
+                continue
+            branches.append(_stub_events(pz, z_far))
+        if not branches:
+            return None
+        r_b = 0.5 * via.diameter_nm / NM * 1e-3
+        r_a = (0.5 * via.drill_nm / NM + antipad_clear_mm) * 1e-3
+        return {"branches": branches, "r_barrel_m": r_b,
+                "r_anti_m": max(r_a, 1.15 * r_b)}
+
     # ---- grid + masks per level (signal + pour) ----
     sig_polys_all = [p for n in lv_names for cl in by_name[n]
                      if cl.net not in ("", "GND")
@@ -526,6 +603,7 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
     lvl_of = {n: q + 1 for q, n in enumerate(lv_names)}
     span_vias, iports, vias_skipped = [], [], 0
     pnet = {}         # iport tuple -> owning net (M3.10 mixed-mode)
+    pstub = {}        # iport tuple -> residual stub (p40 K4)
     for via in geometry.vias:
         ic = int((via.x_nm / NM - x0) / (a_mm / nx))
         jc = int((via.y_nm / NM - y0) / (b_mm / ny))
@@ -542,6 +620,9 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
             # via with a series gap) at the lowest modeled level
             iports.append((0, ic, jc, 'ground'))
             pnet.setdefault(iports[-1], via.net)
+            sd = _via_stub(via)
+            if sd is not None:
+                pstub.setdefault(iports[-1], sd)
         elif inside:
             vias_skipped += 1     # pour-metal: no plane to leave to
         elif mode == "sandwich":
@@ -560,6 +641,9 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
                         span_vias.append((li, ic, jc, 'span'))
                 iports.append((0, ic, jc, 'ground'))
                 pnet.setdefault(iports[-1], via.net)
+                sd = _via_stub(via)
+                if sd is not None:
+                    pstub.setdefault(iports[-1], sd)
             else:
                 vias_skipped += 1
     # ---- pad port sites (net-filtered; clip_geometry keeps only
@@ -705,6 +789,11 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
                 pnet.get(p, (next(iter(sig_nets))
                              if len(sig_nets) == 1 else None))
                 for p in iports],
+            # p40 K4: residual through-stub past the truncation
+            # plane, None where absent; antipad clearance is a
+            # DECLARED ASSUMPTION (KiCad zone rules not extracted)
+            "iport_stubs": [pstub.get(p) for p in iports],
+            "antipad_clear_mm": antipad_clear_mm,
             "thickness_um": t_um,
             "dx_mm": round(a_mm / nx, 5),
             "sigma": sigma, "tan_d": tan_d,
