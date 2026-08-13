@@ -143,17 +143,24 @@ def cohn_z0(w_m, b_m, er):
     x = np.pi * w_m / (2 * b_m)
     k = 1.0 / np.cosh(x)
     kp = np.tanh(x)
-    return (ETA0 / (4 * np.sqrt(er))) * ellipk(kp ** 2) \
-        / ellipk(k ** 2)
+    return (ETA0 / (4 * np.sqrt(er))) * ellipk(k ** 2) \
+        / ellipk(kp ** 2)
 
 
 def wheeler_alpha_c(freq, w_m, b_m, er, sigma):
-    """Incremental-inductance alpha_c on Cohn Z0: planes recede
-    b -> b + 2dn, strip edges w -> w - 2dn (zero-thickness strip)."""
+    """Incremental-inductance alpha_c on Cohn Z0. EVERY conductor
+    surface recedes by dn: the two plane faces (b + 2dn), the two
+    strip faces - for a zero-thickness strip each face-to-plane gap
+    grows dn, a second b + 2dn - and the two strip edges
+    (w - 2dn). Net: (w - 2dn, b + 4dn). Recovers the exact
+    parallel-plate anchor 2 Rs sqrt(er)/(eta0 b) as w/b -> inf
+    (receding only b+2dn, the textbook zero-t shortcut, misses the
+    strip faces and lands at HALF the anchor - convicted here
+    numerically)."""
     rs = np.sqrt(np.pi * freq * 4e-7 * np.pi / sigma)
     dn = 1e-9
     z0 = cohn_z0(w_m, b_m, er)
-    z1 = cohn_z0(w_m - 2 * dn, b_m + 2 * dn, er)
+    z1 = cohn_z0(w_m - 2 * dn, b_m + 4 * dn, er)
     return rs * np.sqrt(er) / (2 * z0 * ETA0) * (z1 - z0) / dn
 
 
@@ -244,8 +251,199 @@ def run_k1():
     return out
 
 
+# --- K2 fixture: w/b = 4 scaled so 4 cells/w still meets
+# lambda/20 at 30 GHz and the strip centers exactly on every grid
+# in the 4 -> 8 -> 16 cells/w ladder (box = 2 w). Even n=2
+# transverse mode cutoff 84 GHz; odd n=1 (42 GHz) symmetry-blocked.
+W2, B2, BOX2 = 1.2, 0.3, 2.4
+Y02, Y12 = 0.6, 1.8
+L2A, L2B = 4.8, 9.6
+
+
+def z0_gamma(freq, dx_mm, tan_d=1e-5):
+    """(gamma, Z0) of the K2 line. Z0 from the port-C-free
+    off-diagonal: Y12 = -1/(Z0 sinh(gamma L)) (the p31 gate_ports
+    line convention); tiny tan_d makes the decaying eigenvalue
+    pick deterministic."""
+    ss, y_l1 = [], None
+    for ll in (L2A, L2B):
+        m = board_to_mom(thru_geom(ll, er=ER, b_mm=B2, y0=Y02,
+                                   y1=Y12, box_w=BOX2),
+                         dx_mm=dx_mm, sigma=None, tan_d=tan_d)
+        y = two_port_y(m.rz, freq)
+        if y_l1 is None:
+            y_l1 = y
+        ss.append(s_from_y(y))
+    beta_hint = 2 * np.pi * freq * np.sqrt(ER) / C0
+    g = gamma_l2l_unwrapped(ss[0], ss[1], (L2B - L2A) * 1e-3,
+                            beta_hint)
+    z0 = -1.0 / (y_l1[0, 1] * np.sinh(g * L2A * 1e-3))
+    return g, complex(z0)
+
+
+def _bisect(fn, flo, fhi, iters=60):
+    vlo = fn(flo)
+    for _ in range(iters):
+        fm = 0.5 * (flo + fhi)
+        vm = fn(fm)
+        if vm == 0.0:
+            return fm
+        if (vm > 0) == (vlo > 0):
+            flo, vlo = fm, vm
+        else:
+            fhi = fm
+    return 0.5 * (flo + fhi)
+
+
 def run_k2():
-    raise SystemExit("K2 section not implemented yet")
+    from mom.shielded import y_total
+    from mom.via import via_tm_tables
+    gates = {}
+
+    # --- (a) cohn: Z0 + eps_eff at 30/50 GHz, 8 cells/w ---
+    z_ref = float(cohn_z0(W2 * 1e-3, B2 * 1e-3, ER))
+    rows, ok = [], True
+    for fg in (30.0, 50.0):
+        g, z0 = z0_gamma(fg * 1e9, W2 / 8)
+        ee = (float(np.imag(g)) * C0 / (2 * np.pi * fg * 1e9)) ** 2
+        ez = abs(z0.real / z_ref - 1)
+        ea = abs(ee / ER - 1)
+        ok = ok and ez < 0.02 and ea < 0.02
+        rows.append({"f_ghz": fg, "z0_sim": round(z0.real, 3),
+                     "z0_cohn": round(z_ref, 3),
+                     "z0_rel_err": round(float(ez), 5),
+                     "eps_eff_sim": round(ee, 4), "eps_eff_ref": ER,
+                     "eps_eff_rel_err": round(float(ea), 5)})
+        print(f"  cohn {fg:4.0f} GHz  Z0 {z0.real:.2f}/{z_ref:.2f} "
+              f"({ez * 100:.2f}%)  eps_eff {ee:.4f}/{ER} "
+              f"({ea * 100:.2f}%)", flush=True)
+    gates["cohn"] = {"rows": rows, "tol": 0.02, "pass": bool(ok)}
+
+    # --- (b) conv: 4 -> 8 -> 16 cells/w monotone at 30 GHz ---
+    errs = []
+    for cw in (4, 8, 16):
+        _, z0 = z0_gamma(30.0e9, W2 / cw)
+        errs.append({"cells_per_w": cw,
+                     "z0_sim": round(z0.real, 3),
+                     "abs_err_ohm": round(abs(z0.real - z_ref), 4)})
+        print(f"  conv {cw:2d}/w  Z0 {z0.real:.3f}  "
+              f"|err| {errs[-1]['abs_err_ohm']}", flush=True)
+    mono = all(errs[i + 1]["abs_err_ohm"] <= errs[i]["abs_err_ohm"]
+               for i in range(len(errs) - 1))
+    gates["conv"] = {"rows": errs, "z0_cohn": round(z_ref, 3),
+                     "pass": bool(mono)}
+
+    # --- (c) boxmode: resonance placement vs analytic ---
+    # uniform-fill box 6 x 4 x 3 mm, er 4.2, probe h = 0.37 c.
+    # (m,n,p>=1) live in the horizontal kernel: zeros of Im(Y_TM);
+    # (m,n,0) parallel-plate modes live in the VIA kernel: pole of
+    # G_I at kz -> 0, located as the peak of |dbl|(f).
+    ab_, bb_, cb_ = 6e-3, 4e-3, 3e-3
+    erb = 4.2
+    hb = 0.37 * cb_
+    stb = Stack(((erb, hb), (erb, cb_ - hb)), 1)
+    rows, ok = [], True
+    for m, n, p in ((1, 0, 1), (0, 1, 1), (1, 1, 1)):
+        krho2 = np.array([(m * np.pi / ab_) ** 2
+                          + (n * np.pi / bb_) ** 2])
+        f_ref = C0 / (2 * np.sqrt(erb)) * np.sqrt(
+            (m / ab_) ** 2 + (n / bb_) ** 2 + (p / cb_) ** 2)
+
+        def im_ytm(f):
+            ytm, _ = y_total(f, krho2, stb)
+            return float(np.imag(ytm[0]))
+
+        f_sim = _bisect(im_ytm, f_ref * 0.97, f_ref * 1.03)
+        rel = abs(f_sim / f_ref - 1)
+        ok = ok and rel < 0.01
+        rows.append({"mnp": [m, n, p],
+                     "f_sim_ghz": round(f_sim / 1e9, 4),
+                     "f_ref_ghz": round(f_ref / 1e9, 4),
+                     "rel_err": float(rel), "kernel": "Y_TM"})
+    for m, n in ((1, 1), (2, 1)):
+        krho2 = np.array([(m * np.pi / ab_) ** 2
+                          + (n * np.pi / bb_) ** 2])
+        f_ref = C0 / (2 * np.sqrt(erb)) * np.sqrt(
+            (m / ab_) ** 2 + (n / bb_) ** 2)
+
+        def negdbl(f):
+            k = via_tm_tables(f, krho2, stb, 1)
+            return -abs(complex(k["dbl"][0]))
+
+        # golden-section-ish peak of |dbl| via scan + refine
+        fs = np.linspace(f_ref * 0.97, f_ref * 1.03, 121)
+        vals = [negdbl(f) for f in fs]
+        i0 = int(np.argmin(vals))
+        lo = fs[max(i0 - 1, 0)]
+        hi = fs[min(i0 + 1, len(fs) - 1)]
+        fs2 = np.linspace(lo, hi, 201)
+        f_sim = float(fs2[int(np.argmin([negdbl(f) for f in fs2]))])
+        rel = abs(f_sim / f_ref - 1)
+        ok = ok and rel < 0.01
+        rows.append({"mnp": [m, n, 0],
+                     "f_sim_ghz": round(f_sim / 1e9, 4),
+                     "f_ref_ghz": round(f_ref / 1e9, 4),
+                     "rel_err": float(rel), "kernel": "via G_I"})
+    for r in rows:
+        print(f"  boxmode {r['mnp']}  {r['f_sim_ghz']:.3f} vs "
+              f"{r['f_ref_ghz']:.3f} GHz  ({r['rel_err']:.2e})",
+              flush=True)
+    gates["boxmode"] = {"rows": rows, "tol": 0.01, "pass": bool(ok)}
+
+    # --- (d) lossy_res: 25-50 GHz sweep, full loss + roughness,
+    # strip shifted one cell OFF center so the odd transverse mode
+    # (27.6 GHz cutoff) is excitable ---
+    kf = hammerstad(0.5, sigma=SIGMA)
+    fs = np.linspace(25e9, 50e9, 51)
+    s21 = np.empty(len(fs))
+    sv = np.empty(len(fs))
+    rc = np.empty(len(fs))
+    m = board_to_mom(
+        thru_geom(L1_MM, y0=4 * DX, y1=16 * DX), dx_mm=DX,
+        sigma=SIGMA, tan_d=TAND)
+    m.rz.rough = kf
+    for i, f in enumerate(fs):
+        y = two_port_y(m.rz, f)
+        s = s_from_y(y)
+        s21[i] = abs(s[1, 0])
+        sv[i] = float(np.linalg.svd(s, compute_uv=False)[0])
+        rc[i] = float(abs(s[0, 1] - s[1, 0]))
+    db = 20 * np.log10(np.maximum(s21, 1e-30))
+    i0 = int(np.argmin(db))
+    # 3-dB-width Q of the deepest notch (None if band-edge/shallow)
+    q = None
+    if 0 < i0 < len(fs) - 1 and db[i0] < np.median(db) - 3.0:
+        half = db[i0] + 3.0
+        ilo = i0
+        while ilo > 0 and db[ilo] < half:
+            ilo -= 1
+        ihi = i0
+        while ihi < len(fs) - 1 and db[ihi] < half:
+            ihi += 1
+        bw = fs[ihi] - fs[ilo]
+        q = float(fs[i0] / bw) if bw > 0 else None
+    ok = bool(np.max(sv) < 1.0 and np.max(rc) < 1e-8
+              and np.max(db) <= 1e-9
+              and (q is None or q < 1e4))
+    gates["lossy_res"] = {
+        "band_ghz": [25, 50], "points": len(fs),
+        "sv_max": float(np.max(sv)), "recip_max": float(np.max(rc)),
+        "s21_db_max": float(np.max(db)),
+        "deepest_notch": {"f_ghz": round(float(fs[i0] / 1e9), 3),
+                          "s21_db": round(float(db[i0]), 2),
+                          "q_3db": q},
+        "pass": ok,
+        "note": "asymmetric strip, sigma+tan_d+hammerstad(0.5um); "
+                "q_3db None = no >3 dB notch (still passive)"}
+    print(f"  lossy_res sv_max {np.max(sv):.6f}  recip "
+          f"{np.max(rc):.2e}  notch {fs[i0] / 1e9:.1f} GHz "
+          f"{db[i0]:.2f} dB  Q {q}", flush=True)
+
+    out = {"fixture_k2": {"er": ER, "b_mm": B2, "w_mm": W2,
+                          "box_w_mm": BOX2, "l_mm": [L2A, L2B]},
+           "gates": gates,
+           "pass": bool(all(g["pass"] for g in gates.values()))}
+    return out
 
 
 def main(argv=None):

@@ -26,21 +26,21 @@
       "f_ghz": 10.0,
       "alpha_sim_np_m": 0.4196414011334599,
       "alpha_anchor_np_m": 0.41087208519054486,
-      "alpha_wheeler_np_m": -0.23127975920210675,
+      "alpha_wheeler_np_m": 0.4163052904323724,
       "ratio": 1.021343177740703
      },
      {
       "f_ghz": 30.0,
       "alpha_sim_np_m": 0.7271551839486615,
       "alpha_anchor_np_m": 0.7116513269617919,
-      "alpha_wheeler_np_m": -0.4005882937003445,
+      "alpha_wheeler_np_m": 0.7210619144885867,
       "ratio": 1.021785748722003
      },
      {
       "f_ghz": 50.0,
       "alpha_sim_np_m": 0.938514385452207,
       "alpha_anchor_np_m": 0.9187379125431431,
-      "alpha_wheeler_np_m": -0.5171572633956932,
+      "alpha_wheeler_np_m": 0.9308869287995775,
       "ratio": 1.0215256958911394
      }
     ],
@@ -90,8 +90,148 @@
    }
   },
   "pass": true,
-  "utc": "2026-08-13T21:44:52.822702+00:00",
-  "git_rev": "8cc9557"
+  "utc": "2026-08-13T21:53:21.631154+00:00",
+  "git_rev": "d59c171"
  },
- "wall_s": 4.0
+ "wall_s": 3.8,
+ "k2": {
+  "fixture_k2": {
+   "er": 2.2,
+   "b_mm": 0.3,
+   "w_mm": 1.2,
+   "box_w_mm": 2.4,
+   "l_mm": [
+    4.8,
+    9.6
+   ]
+  },
+  "gates": {
+   "cohn": {
+    "rows": [
+     {
+      "f_ghz": 30.0,
+      "z0_sim": 14.531,
+      "z0_cohn": 14.297,
+      "z0_rel_err": 0.01632,
+      "eps_eff_sim": 2.1996,
+      "eps_eff_ref": 2.2,
+      "eps_eff_rel_err": 0.0002
+     },
+     {
+      "f_ghz": 50.0,
+      "z0_sim": 14.455,
+      "z0_cohn": 14.297,
+      "z0_rel_err": 0.01101,
+      "eps_eff_sim": 2.1988,
+      "eps_eff_ref": 2.2,
+      "eps_eff_rel_err": 0.00056
+     }
+    ],
+    "tol": 0.02,
+    "pass": true
+   },
+   "conv": {
+    "rows": [
+     {
+      "cells_per_w": 4,
+      "z0_sim": 14.545,
+      "abs_err_ohm": 0.248
+     },
+     {
+      "cells_per_w": 8,
+      "z0_sim": 14.531,
+      "abs_err_ohm": 0.2333
+     },
+     {
+      "cells_per_w": 16,
+      "z0_sim": 14.447,
+      "abs_err_ohm": 0.1496
+     }
+    ],
+    "z0_cohn": 14.297,
+    "pass": true
+   },
+   "boxmode": {
+    "rows": [
+     {
+      "mnp": [
+       1,
+       0,
+       1
+      ],
+      "f_sim_ghz": 27.2584,
+      "f_ref_ghz": 27.2584,
+      "rel_err": 2.7220958820350916e-10,
+      "kernel": "Y_TM"
+     },
+     {
+      "mnp": [
+       0,
+       1,
+       1
+      ],
+      "f_sim_ghz": 30.4758,
+      "f_ref_ghz": 30.4758,
+      "rel_err": 2.722098102481141e-10,
+      "kernel": "Y_TM"
+     },
+     {
+      "mnp": [
+       1,
+       1,
+       1
+      ],
+      "f_sim_ghz": 32.8234,
+      "f_ref_ghz": 32.8234,
+      "rel_err": 2.7220958820350916e-10,
+      "kernel": "Y_TM"
+     },
+     {
+      "mnp": [
+       1,
+       1,
+       0
+      ],
+      "f_sim_ghz": 21.9764,
+      "f_ref_ghz": 21.9764,
+      "rel_err": 0.0,
+      "kernel": "via G_I"
+     },
+     {
+      "mnp": [
+       2,
+       1,
+       0
+      ],
+      "f_sim_ghz": 30.4758,
+      "f_ref_ghz": 30.4758,
+      "rel_err": 0.0,
+      "kernel": "via G_I"
+     }
+    ],
+    "tol": 0.01,
+    "pass": true
+   },
+   "lossy_res": {
+    "band_ghz": [
+     25,
+     50
+    ],
+    "points": 51,
+    "sv_max": 0.9813494488104552,
+    "recip_max": 2.9546328455357126e-15,
+    "s21_db_max": -1.1590728194002677,
+    "deepest_notch": {
+     "f_ghz": 38.5,
+     "s21_db": -6.76,
+     "q_3db": null
+    },
+    "pass": true,
+    "note": "asymmetric strip, sigma+tan_d+hammerstad(0.5um); q_3db None = no >3 dB notch (still passive)"
+   }
+  },
+  "pass": true,
+  "utc": "2026-08-13T21:53:03.359824+00:00",
+  "git_rev": "d59c171"
+ }
 }
