@@ -446,9 +446,56 @@ def run_k2():
     return out
 
 
+def run_k3():
+    """Spectral matrix-free vs dense LU, WITH conductor loss +
+    roughness + lossy dielectric, 30 GHz, fixture fits both.
+    Gate: |dS| <= 0.05 dB elementwise on |S| in dB (plus the raw
+    complex max recorded)."""
+    from mom.board import MomBoardModel, solve_iports
+    from mom.rooftop import MultiRooftopZ
+    from mom.spectral import solve_iports_spectral
+    nx, ny = 48, 24
+    mask = np.zeros((nx, ny), bool)
+    mask[:, 10:14] = True
+    st = Stack(((2.2 * (1 - 0.02j), 0.5e-3),
+                (2.2 * (1 - 0.02j), 1.0e-3),
+                (2.2 * (1 - 0.02j), 0.5e-3)), 1)
+    ml = MultiRooftopZ(24e-3, 12e-3, nx, ny, [(1, mask)], st,
+                       km=6, sigma=SIGMA)
+    ml.set_rough(hammerstad(0.5, sigma=SIGMA))
+    iports = [(0, 6, 11, 'ground'), (0, 41, 12, 'ground')]
+    m = MomBoardModel(rz=ml, ports=iports,
+                      meta={"vias": [], "iports": iports})
+    f = 30.0e9
+    s_dense, _ = solve_iports(m, f)
+    s_spec, _, info = solve_iports_spectral(m, f, tol=1e-10)
+    d_cplx = float(np.max(np.abs(s_spec - s_dense)))
+    with np.errstate(divide="ignore"):
+        db_d = 20 * np.log10(np.maximum(np.abs(s_dense), 1e-30))
+        db_s = 20 * np.log10(np.maximum(np.abs(s_spec), 1e-30))
+    sig = np.abs(s_dense) > 1e-6
+    d_db = float(np.max(np.abs(db_s - db_d)[sig]))
+    ok = d_db <= 0.05 and max(info["relres"]) < 1e-8
+    print(f"  k3 spectral-vs-dense  |dS|_db {d_db:.2e}  "
+          f"|dS|_cplx {d_cplx:.2e}  relres "
+          f"{max(info['relres']):.1e}  iters {info['iters']}",
+          flush=True)
+    return {"f_ghz": 30.0, "sigma": SIGMA, "tan_d": 0.02,
+            "roughness": "hammerstad:0.5",
+            "n_dofs": int(ml.n),
+            "ds_db_max": d_db, "ds_complex_max": d_cplx,
+            "gmres_relres": info["relres"],
+            "gmres_iters": info["iters"],
+            "tol_db": 0.05, "pass": bool(ok),
+            "gates": {"spectral_vs_dense": {
+                "measured_db": d_db, "tol": 0.05,
+                "pass": bool(ok)}}}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--only", choices=("k1", "k2"), default=None)
+    ap.add_argument("--only", choices=("k1", "k2", "k3"),
+                    default=None)
     args = ap.parse_args(argv)
     t0 = time.time()
     rep = json.loads(OUT.read_text()) if OUT.exists() else \
@@ -464,6 +511,8 @@ def main(argv=None):
         sections.append(("k1", run_k1))
     if args.only in (None, "k2"):
         sections.append(("k2", run_k2))
+    if args.only in (None, "k3"):
+        sections.append(("k3", run_k3))
     ok = True
     for name, fn in sections:
         print(f"== {name} ==", flush=True)

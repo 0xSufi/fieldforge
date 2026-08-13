@@ -297,6 +297,36 @@ class RooftopZ:
                 g[a, bq] = g[bq, a] = dx * dy / 6.0
         return g
 
+    def _gram_coo(self):
+        """(rows, cols, vals) of the SPARSE Gram - same entries as
+        _gram (diag 2/3 dxdy x half-weight, in-line neighbor
+        dxdy/6), but buildable at spectral scale where the dense
+        n x n Gram is impossible (p40 K3 strip loss)."""
+        dx, dy = self.a / self.nx, self.b / self.ny
+        rows = list(range(self.n))
+        cols = list(range(self.n))
+        vals = list(np.r_[(2.0 / 3.0) * self.wx_half,
+                          (2.0 / 3.0) * self.wy_half] * dx * dy)
+        by_x = {(i, j): q for q, (i, j) in
+                enumerate(zip(self.ix, self.jx))}
+        for q, (i, j) in enumerate(zip(self.ix, self.jx)):
+            r = by_x.get((i + 1, j))
+            if r is not None:
+                rows += [q, r]
+                cols += [r, q]
+                vals += [dx * dy / 6.0] * 2
+        by_y = {(i, j): q for q, (i, j) in
+                enumerate(zip(self.iy, self.jy))}
+        for q, (i, j) in enumerate(zip(self.iy, self.jy)):
+            r = by_y.get((i, j + 1))
+            if r is not None:
+                a, bq = self.nux + q, self.nux + r
+                rows += [a, bq]
+                cols += [bq, a]
+                vals += [dx * dy / 6.0] * 2
+        return (np.array(rows, np.int64), np.array(cols, np.int64),
+                np.array(vals, float))
+
     def _tables(self):
         """Frequency-INDEPENDENT tables, built once (item 3 sweeps):
         mode grids, sinc spectral prefactors, cos/sin GEMM tables.

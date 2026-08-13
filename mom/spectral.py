@@ -13,7 +13,14 @@ memory per apply instead of the O(n^2) dense matrix.
 
 Via/port DOFs (a handful) are bordered densely: GMRES solves the
 horizontal operator against each via column, then the small Schur
-complement finishes the port Y/S. PEC only (sigma unsupported)."""
+complement finishes the port Y/S.
+
+Conductor loss (p40 K3): sigma on the model composes exactly as in
+the dense fill - Leontovich wall_zs inside the per-pair z_transfer
+weights, plus the (Zs/2) strip Gram applied as a sparse
+3-nnz-per-row spmv in the matvec (and its diagonal in the Jacobi
+preconditioner). _TilePrec's exact tiles carry the lossy walls but
+NOT the Gram term (preconditioner-quality only, off by default)."""
 from __future__ import annotations
 
 import numpy as np
@@ -32,13 +39,40 @@ class SpectralZ:
     (same Carson-Higham shape as the dense mixed LU)."""
 
     def __init__(self, ml, freq, xp=np, dtype=np.complex128):
-        assert ml.sigma is None, "spectral path is PEC-only"
         self.ml = ml
         self.xp = xp
         self.n = ml.n
         self.shape = (ml.n, ml.n)
         self.dtype = dtype
         rdtype = np.float32 if dtype == np.complex64 else np.float64
+        # p40 K3 conductor loss: the SAME Zs the dense fill uses -
+        # Leontovich wall termination inside z_transfer + the
+        # (Zs/2) sparse strip Gram applied in the matvec (dense
+        # builds it into Z; here it stays a 3-nnz/row spmv)
+        self.zs = None
+        self._gram = None
+        if ml.sigma is not None:
+            rs = np.sqrt(np.pi * freq * 4e-7 * np.pi / ml.sigma)
+            zs = rs * (1 + 1j)
+            rough = getattr(ml, "rough", None)
+            if rough is not None:
+                zs = zs * float(rough(freq))
+            self.zs = complex(zs)
+            from scipy.sparse import coo_matrix
+            rows, cols, vals = [], [], []
+            for q, r in enumerate(ml.rz):
+                rr, cc, vv = r._gram_coo()
+                rows.append(rr + ml.off[q])
+                cols.append(cc + ml.off[q])
+                vals.append(vv)
+            g = coo_matrix(
+                (np.concatenate(vals),
+                 (np.concatenate(rows), np.concatenate(cols))),
+                shape=(ml.n, ml.n)).tocsr().astype(dtype)
+            if xp is not np:
+                from cupyx.scipy.sparse import csr_matrix
+                g = csr_matrix(g)
+            self._gram = g
         t = ml.rz[0]._tables_dev(xp)
         nx, ny = ml.nx, ml.ny
         # basis-transform slices: x-dofs live at integer (i, j+1/2),
@@ -56,7 +90,8 @@ class SpectralZ:
             for qb in range(qa, len(rz)):
                 z_tm, z_te = z_transfer(freq, krho2, ml.stack,
                                         ml.ifaces[qa],
-                                        ml.ifaces[qb])
+                                        ml.ifaces[qb],
+                                        wall_zs=self.zs or 0.0)
                 gxx = -(kx2 * z_tm + ky2 * z_te) / krho2
                 gyy = -(ky2 * z_tm + kx2 * z_te) / krho2
                 gxy = -kxky * (z_tm - z_te) / krho2
@@ -89,6 +124,15 @@ class SpectralZ:
                 kc_yy[0, 0] + kc_yy[0, 2 * jy]
                 - kc_yy[2 * iy + 1, 0] - kc_yy[2 * iy + 1, 2 * jy]) \
                 * wyh * wyh
+        if self.zs is not None:
+            dx = ml.a / ml.nx
+            dy = ml.b / ml.ny
+            for q, r in enumerate(ml.rz):
+                _, _, _, _, wxh, wyh = r._dofs_dev(xp)
+                o = ml.off[q]
+                gd = (2.0 / 3.0) * dx * dy
+                d[o:o + r.nux] += (self.zs / 2.0) * gd * wxh
+                d[o + r.nux:o + r.n] += (self.zs / 2.0) * gd * wyh
         return d
 
     def matvec(self, v):
@@ -121,6 +165,9 @@ class SpectralZ:
             o = ml.off[qa]
             out[o:o + ra.nux] = gx[ix, jx] * wxh
             out[o + ra.nux:o + ra.n] = gy[iy, jy] * wyh
+        if self._gram is not None:
+            out = out + np.asarray(self.zs, self.dtype) / 2 \
+                * (self._gram @ v)
         return out
 
     __call__ = matvec

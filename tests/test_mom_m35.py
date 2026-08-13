@@ -135,6 +135,33 @@ def test_spectral_solve_matches_dense():
         (np.abs(s_spec - s_dense).max(), info)
 
 
+def test_spectral_lossy_matches_dense():
+    """p40 K3: sigma + roughness + lossy dielectric on the spectral
+    path == dense (Leontovich walls in the weights + sparse strip
+    Gram in the matvec)."""
+    from mom.materials import hammerstad
+    from mom.spectral import solve_iports_spectral
+    nx, ny = 48, 24
+    mask = np.zeros((nx, ny), bool)
+    mask[:, 10:14] = True
+    st = Stack(((2.2 * (1 - 0.02j), 0.5e-3),
+                (2.2 * (1 - 0.02j), 1.0e-3),
+                (2.2 * (1 - 0.02j), 0.5e-3)), 1)
+    ml = MultiRooftopZ(24e-3, 12e-3, nx, ny, [(1, mask)], st,
+                       km=6, sigma=5.8e7)
+    ml.set_rough(hammerstad(0.5))
+    iports = [(0, 6, 11, 'ground'), (0, 41, 12, 'ground')]
+    m = MomBoardModel(rz=ml, ports=iports,
+                      meta={"vias": [], "iports": iports})
+    s_dense, _ = solve_iports(m, 30e9)
+    s_spec, _, info = solve_iports_spectral(m, 30e9, tol=1e-10)
+    assert max(info["relres"]) < 1e-8
+    assert np.max(np.abs(s_spec - s_dense)) < 1e-6, \
+        (np.abs(s_spec - s_dense).max(), info)
+    sv = np.linalg.svd(s_spec, compute_uv=False)[0]
+    assert sv < 1.0        # strictly passive with loss on
+
+
 def test_spectral_tile_prec_matches_dense():
     """The exact near-field tile preconditioner path (M3.6,
     off-by-default) still converges to the dense S."""
