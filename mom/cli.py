@@ -94,6 +94,18 @@ def main(argv=None):
                     help="f0:f1 in GHz (f0==f1 -> single point)")
     ap.add_argument("--points", type=int, default=12,
                     help="max adaptive solve points")
+    ap.add_argument("--solver", choices=("dense", "spectral"),
+                    default="dense",
+                    help="spectral = matrix-free bordered FGMRES "
+                         "(p40 K5: above the dense VRAM ceiling; "
+                         "composes with loss since K3). GPU via "
+                         "--gpu as usual")
+    ap.add_argument("--sweep", choices=("auto", "linear"),
+                    default="auto",
+                    help="auto = absweep fit with linear fallback; "
+                         "linear = straight to --points linear "
+                         "solves (resonance-dense Ka bands where "
+                         "the rational fit cannot converge - p40)")
     ap.add_argument("--tol-db", type=float, default=0.05)
     ap.add_argument("--grid", type=int, default=201,
                     help="model sample points written to the .sNp")
@@ -236,6 +248,8 @@ def main(argv=None):
         raise SystemExit("no interior ports found on the net")
     nt = model.rz.n + len(model.meta["vias"]) + npo
     cap = 30000 if args.gpu != "off" else 40000
+    if args.solver == "spectral":
+        cap = 10 ** 9        # matrix-free: no dense matrix exists
     if nt > cap and not args.force:
         raise SystemExit(
             f"{nt} DOFs exceeds the dense ceiling (~{cap} for "
@@ -279,11 +293,28 @@ def main(argv=None):
               f"{model.meta.get('antipad_clear_mm')} mm assumed)",
               flush=True)
 
+    sp_info = []
+
     def oracle(f):
         t0 = time.time()
         if stack_fn is not None:      # dispersive eps at THIS f
             model.rz.set_stack(stack_fn(float(f)))
-        s, y = solve_iports(model, float(f))
+        if args.solver == "spectral":
+            from .gpu import get_cupy, want_gpu
+            from .spectral import solve_iports_spectral
+            xp_ = get_cupy() if want_gpu() else np
+            s, y, inf = solve_iports_spectral(model, float(f),
+                                              xp=xp_)
+            sp_info.append({"f_ghz": round(float(f) / 1e9, 4),
+                            "iters": inf["iters"],
+                            "relres": [float(r) for r in
+                                       inf["relres"]]})
+            if max(inf["relres"]) > 1e-7:
+                print(f"  WARNING: spectral relres "
+                      f"{max(inf['relres']):.1e} at "
+                      f"{f / 1e9:.3f} GHz", flush=True)
+        else:
+            s, y = solve_iports(model, float(f))
         if use_stubs:
             y = apply_stub_shunts(y, float(f), stubs, tan_d=tan_d,
                                   eps_fn=stub_eps_fn)
@@ -330,6 +361,11 @@ def main(argv=None):
         s = oracle(f0)
         freqs_out = np.array([f0])
         s_out = [s]
+    elif args.sweep == "linear":
+        lin = np.linspace(f0, f1, args.points)
+        s_out = [oracle(f) for f in lin]
+        freqs_out = lin
+        band_mode = "linear"
     else:
         from .absweep import absweep
         _m, _f, info = absweep(oracle, f0, f1,
@@ -437,6 +473,8 @@ def main(argv=None):
                     ("disagree_db", "converged", "max_smag",
                      "npairs") if k in info},
         "band_mode": band_mode,
+        "solver": args.solver,
+        "spectral_info": sp_info or None,
         "fit_sv": fit_sv,
         "validity": validity,
         "passivity_sv": sv, "recip": rec,

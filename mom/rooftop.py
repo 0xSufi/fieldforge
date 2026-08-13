@@ -385,15 +385,25 @@ class RooftopZ:
                         pxy_n=-(en / b) * fy * gy)
         return self._tb
 
-    def _tables_dev(self, xp):
+    def _tables_dev(self, xp, full=False):
         """_tables on the xp device (one transfer, cached). Above
         _CHUNK_MODES only the separable factors and one fold
         period of the transform tables go to the device - the
         full-grid krho2/pre_* alone are ~10 GB on a
-        board-spanning net (convicted on jetson_can)."""
+        board-spanning net (convicted on jetson_can).
+        full=True forces the complete tables regardless (p40 K5:
+        the SPECTRAL operator needs the full cos/sin transforms;
+        its per-array cost is O(modes) not O(modes x lattice), so
+        ~30M-mode grids fit in ~2 GB where the dense fill's fold
+        path was built for the 300M+ regime). Cached separately."""
         t = self._tables()
         if xp is np:
             return t
+        if full and t["krho2"].size > _CHUNK_MODES:
+            if getattr(self, "_tbd_full", None) is None:
+                self._tbd_full = {k: _to_dev(xp, v)
+                                  for k, v in t.items()}
+            return self._tbd_full
         if getattr(self, "_tbd", None) is None:
             if t["krho2"].size <= _CHUNK_MODES:
                 self._tbd = {k: _to_dev(xp, v)

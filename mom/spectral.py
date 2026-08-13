@@ -73,7 +73,7 @@ class SpectralZ:
                 from cupyx.scipy.sparse import csr_matrix
                 g = csr_matrix(g)
             self._gram = g
-        t = ml.rz[0]._tables_dev(xp)
+        t = ml.rz[0]._tables_dev(xp, full=True)
         nx, ny = ml.nx, ml.ny
         # basis-transform slices: x-dofs live at integer (i, j+1/2),
         # y-dofs at (i+1/2, j) - all inside the tables' lattices
@@ -108,7 +108,7 @@ class SpectralZ:
         """Exact operator diagonal (Jacobi preconditioner): the
         p == q case of the fill gathers, one small GEMM per level."""
         xp, ml = self.xp, self.ml
-        t = ml.rz[0]._tables_dev(xp)
+        t = ml.rz[0]._tables_dev(xp, full=True)
         d = xp.empty(self.n, complex)
         for q, r in enumerate(ml.rz):
             wxx, wyy, _ = self.w[(q, q)]
