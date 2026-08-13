@@ -1,0 +1,97 @@
+{
+ "id": "p40_ka",
+ "k1": {
+  "fixture": {
+   "er": 2.2,
+   "b_mm": 0.5,
+   "w_mm": 2.0,
+   "box_w_mm": 3.6667,
+   "dx_mm": 0.1667,
+   "l_mm": [
+    6.0,
+    12.0
+   ],
+   "cells_per_w": 12
+  },
+  "gates": {
+   "kk": {
+    "measured": 8.156385377466159e-07,
+    "tol": 0.001,
+    "pass": true,
+    "note": "Djordjevic(4.2, 0.02) subtracted-KK residual, 0.1-60 GHz"
+   },
+   "alpha_c": {
+    "rows": [
+     {
+      "f_ghz": 10.0,
+      "alpha_sim_np_m": 0.4196414011334599,
+      "alpha_anchor_np_m": 0.41087208519054486,
+      "alpha_wheeler_np_m": -0.23127975920210675,
+      "ratio": 1.021343177740703
+     },
+     {
+      "f_ghz": 30.0,
+      "alpha_sim_np_m": 0.7271551839486615,
+      "alpha_anchor_np_m": 0.7116513269617919,
+      "alpha_wheeler_np_m": -0.4005882937003445,
+      "ratio": 1.021785748722003
+     },
+     {
+      "f_ghz": 50.0,
+      "alpha_sim_np_m": 0.938514385452207,
+      "alpha_anchor_np_m": 0.9187379125431431,
+      "alpha_wheeler_np_m": -0.5171572633956932,
+      "ratio": 1.0215256958911394
+     }
+    ],
+    "tol": 0.15,
+    "pass": true
+   },
+   "alpha_d": {
+    "rows": [
+     {
+      "f_ghz": 10.0,
+      "alpha_sim_np_m": 3.1083968242830724,
+      "alpha_anchor_np_m": 3.108640536197008,
+      "alpha_wheeler_np_m": null,
+      "ratio": 0.9999216017705818
+     },
+     {
+      "f_ghz": 30.0,
+      "alpha_sim_np_m": 9.323061639840267,
+      "alpha_anchor_np_m": 9.325921608591024,
+      "alpha_wheeler_np_m": null,
+      "ratio": 0.9996933312469491
+     },
+     {
+      "f_ghz": 50.0,
+      "alpha_sim_np_m": 15.531257238865834,
+      "alpha_anchor_np_m": 15.54320268098504,
+      "alpha_wheeler_np_m": null,
+      "ratio": 0.9992314684197087
+     }
+    ],
+    "tol": 0.15,
+    "pass": true
+   },
+   "rough": {
+    "k_measured": 1.747920554773257,
+    "k_model": 1.7490664568852374,
+    "tol": 0.03,
+    "pass": true,
+    "note": "hammerstad Rq=0.5um alpha ratio rough/smooth at 30 GHz"
+   },
+   "debye": {
+    "eps_eff_ratio_measured": 0.950200921606547,
+    "eps_ratio_model": 0.9501744282302039,
+    "tol": 0.005,
+    "pass": true,
+    "note": "eps_eff ratio debye/constant vs eps'(50G)/Dk"
+   }
+  },
+  "pass": true,
+  "utc": "2026-08-13T21:44:52.822702+00:00",
+  "git_rev": "8cc9557"
+ },
+ "wall_s": 4.0
+}

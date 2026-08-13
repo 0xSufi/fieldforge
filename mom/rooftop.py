@@ -261,6 +261,7 @@ class RooftopZ:
         self.mask = mask
         self.km = km
         self.sigma = sigma
+        self.rough = None       # K(f) multiplier on Zs (p40 K1)
         (self.ix, self.jx, self.iy, self.jy) = dofs_from_mask(mask)
         self.nux = len(self.ix)
         self.nuy = len(self.iy)
@@ -403,6 +404,13 @@ class RooftopZ:
             self._gcd = _to_dev(xp, self._gc)
         return self._gcd
 
+    def set_stack(self, stack):
+        """Swap the dielectric stack (per-frequency dispersive eps,
+        p40 K1). The cached tables are geometry-only, so nothing
+        else invalidates; the layer thicknesses must not change."""
+        from .shielded import Stack
+        self.stack = Stack(stack.layers, self.stack.iface)
+
     def assemble(self, freq, xp=np, t=None, out=None):
         if t is None:
             t = self._tables_dev(xp)
@@ -411,6 +419,9 @@ class RooftopZ:
         else:
             rs = np.sqrt(np.pi * freq * 4e-7 * np.pi / self.sigma)
             zs = rs * (1 + 1j)
+            rough = getattr(self, "rough", None)
+            if rough is not None:      # roughness K(f) on full Zs
+                zs = zs * float(rough(freq))
 
         def gfun(kr, sl):
             return z_pars(freq, kr, self.stack,
@@ -482,6 +493,21 @@ class MultiRooftopZ:
                    for iface, mask in levels]
         self.off = np.cumsum([0] + [r.n for r in self.rz])
         self.n = int(self.off[-1])
+        self.rough = None       # K(f) multiplier on Zs (p40 K1)
+
+    def set_stack(self, stack):
+        """Swap the dielectric stack on every level (per-frequency
+        dispersive eps, p40 K1). Thicknesses must not change."""
+        from .shielded import Stack
+        self.stack = Stack(stack.layers, self.stack.iface)
+        for iface, r in zip(self.ifaces, self.rz):
+            r.stack = Stack(stack.layers, iface)
+
+    def set_rough(self, k_fn):
+        """Roughness K(f) on this model and every level."""
+        self.rough = k_fn
+        for r in self.rz:
+            r.rough = k_fn
 
     def _cross(self, freq, ra, rb, ifa, ifb, t, xp=np):
         """Cross block (rows = level A DOFs, cols = level B DOFs)."""
@@ -491,6 +517,9 @@ class MultiRooftopZ:
         else:
             rs = np.sqrt(np.pi * freq * 4e-7 * np.pi / self.sigma)
             wall_zs = rs * (1 + 1j)
+            rough = getattr(self, "rough", None)
+            if rough is not None:
+                wall_zs = wall_zs * float(rough(freq))
 
         def gfun(kr, sl):
             return z_transfer(freq, kr, self.stack, ifa, ifb,

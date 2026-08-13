@@ -98,9 +98,21 @@ def main(argv=None):
     ap.add_argument("--grid", type=int, default=201,
                     help="model sample points written to the .sNp")
     ap.add_argument("--loss", nargs="?", const="5.8e7",
-                    default=None, metavar="SIGMA[:TAND]",
-                    help="conductor sigma S/m (default copper) "
-                         "and optional tan_d override")
+                    default="5.8e7:0.02", metavar="SIGMA[:TAND]",
+                    help="conductor sigma S/m and tan_d. ON BY "
+                         "DEFAULT since p40 K1 (copper 5.8e7, "
+                         "tan_d 0.02); '--loss off' restores the "
+                         "lossless PEC solver")
+    ap.add_argument("--debye", action="store_true",
+                    help="Djordjevic wideband-Debye eps(f) per "
+                         "dielectric layer, pinned to (layer Dk, "
+                         "tan_d) at 1 GHz - per-frequency stack "
+                         "rebuild (p40 K1)")
+    ap.add_argument("--roughness", default=None,
+                    metavar="MODEL:PARAM",
+                    help="conductor roughness K(f) on Zs: "
+                         "hammerstad:RQ_UM or huray:R_UM[:SR] "
+                         "(p40 K1; needs conductor loss on)")
     ap.add_argument("--thick", action="store_true",
                     help="multi-sheet thick metal from stackup "
                          "copper thickness (M3.9 item 2)")
@@ -146,7 +158,8 @@ def main(argv=None):
                              args.margin_mm)
 
     sigma = tan_d = None
-    if args.loss is not None:
+    if args.loss is not None and \
+            args.loss.lower() not in ("off", "none", "0"):
         sg, _, td = args.loss.partition(":")
         sigma = float(sg)
         tan_d = float(td) if td else None
@@ -180,6 +193,34 @@ def main(argv=None):
         if ck is not None:
             ck.parent.mkdir(parents=True, exist_ok=True)
             ck.write_bytes(pickle.dumps(model))
+    # ---- p40 K1 materials: roughness K(f) on Zs + per-frequency
+    # Djordjevic stack. Applied POST-cache (they change no geometry;
+    # sigma/tan_d are already cache-keyed). ----
+    rough = None
+    if args.roughness:
+        if sigma is None:
+            raise SystemExit("--roughness needs conductor loss on "
+                             "(drop '--loss off')")
+        from .materials import parse_roughness
+        rough = parse_roughness(args.roughness, sigma=sigma)
+        if hasattr(model.rz, "set_rough"):
+            model.rz.set_rough(rough)
+        else:
+            model.rz.rough = rough
+    stack_fn = None
+    if args.debye:
+        if not tan_d:
+            raise SystemExit("--debye needs tan_d "
+                             "(--loss SIGMA:TAND)")
+        from .materials import debye_layers
+        from .shielded import Stack
+        base_layers = model.rz.stack.layers
+        base_iface = model.rz.stack.iface
+
+        def stack_fn(f):
+            return Stack(debye_layers(base_layers, f, tan_d),
+                         base_iface)
+
     npo = len(model.meta["iports"])
     if npo == 0:
         raise SystemExit("no interior ports found on the net")
@@ -216,6 +257,8 @@ def main(argv=None):
 
     def oracle(f):
         t0 = time.time()
+        if stack_fn is not None:      # dispersive eps at THIS f
+            model.rz.set_stack(stack_fn(float(f)))
         s, _ = solve_iports(model, float(f))
         walls.append(round(time.time() - t0, 2))
         solved.append(float(f))
@@ -354,6 +397,8 @@ def main(argv=None):
         "solve_walls_s": walls,
         "gpu": gpu,
         "sigma": sigma, "tan_d": tan_d,
+        "debye": bool(args.debye),
+        "roughness": args.roughness,
         "thick": bool(args.thick),
         "edge": bool(args.edge),
         "absweep": {k: info[k] for k in
