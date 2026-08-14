@@ -477,9 +477,23 @@ class RooftopZ:
                    z[self.nux:, self.nux:])
         _gather_xy(ks_xy, ix, jx, wxh, iy, jy, wyh, xp,
                    z[:self.nux, self.nux:])
-        z[self.nux:, :self.nux] = z[:self.nux, self.nux:].T
+        # strip-wise transpose copy: the one-shot .T assignment
+        # materializes an nux x nuy temp (8.5 GB at 32.6k DOFs -
+        # OOM'd the 24 GB hostlu fill, p40 K5); strips bound it
+        for c0 in range(0, self.nux, 2048):
+            c1 = min(c0 + 2048, self.nux)
+            z[self.nux:, c0:c1] = z[c0:c1, self.nux:].T
         if zs is not None:
-            z += (zs / 2.0) * self._gram_dev(xp)
+            # sparse scatter-add of the (Zs/2) strip Gram: the
+            # dense n^2 Gram upload was 8.5 GB at 32.6k DOFs
+            # (convicted OOM, p40 K5); (rows, cols) pairs are
+            # unique so fancy += is exact, and the skipped
+            # entries only ever added 0.0 - bit-identical
+            if getattr(self, "_gco", None) is None:
+                self._gco = self._gram_coo()
+            rr, cc, vv = self._gco
+            z[_to_dev(xp, rr), _to_dev(xp, cc)] += \
+                (zs / 2.0) * _to_dev(xp, vv)
         return z
 
     def wall_port_rhs(self, side='x0', ysel=None):
