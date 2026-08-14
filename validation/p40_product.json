@@ -1,0 +1,136 @@
+{
+ "id": "p40_product",
+ "utc": "2026-08-14T01:54:08.073266+00:00",
+ "git_rev": "6a9b44e",
+ "board": "bridge3090 NV12_L0L0_P_A/N_A (repaired, extracted fresh 2026-08-13)",
+ "band_ghz": [
+  0.2,
+  50.0
+ ],
+ "points": 64,
+ "product_mesh": {
+  "dx_mm": 0.02652,
+  "cells_per_w": "~4 (traces ~0.1 mm)",
+  "n_dofs": 32625,
+  "wall_s": 2162.3
+ },
+ "coarse_twin": {
+  "dx_mm": 0.05,
+  "n_dofs": 7016,
+  "wall_s": 2993.7
+ },
+ "mesh_error_bound_two_mesh": [
+  {
+   "band_ghz": [
+    0.2,
+    17.0
+   ],
+   "max_dsdd21_db": 0.66,
+   "mean_dsdd21_db": 0.34
+  },
+  {
+   "band_ghz": [
+    17.0,
+    34.0
+   ],
+   "max_dsdd21_db": 0.442,
+   "mean_dsdd21_db": 0.206
+  },
+  {
+   "band_ghz": [
+    34.0,
+    50.0
+   ],
+   "max_dsdd21_db": 0.226,
+   "mean_dsdd21_db": 0.092
+  }
+ ],
+ "sdd21_db_head": [
+  -3.67,
+  -4.52,
+  -4.27,
+  -4.17,
+  -4.95,
+  -4.65,
+  -4.62,
+  -5.34
+ ],
+ "sdd21_db_tail": [
+  -12.06,
+  -12.23,
+  -12.41,
+  -11.85,
+  -11.87,
+  -11.96,
+  -12.15,
+  -12.19
+ ],
+ "validity": {
+  "dx_mm": 0.02652,
+  "lambda20_mm": 0.1413,
+  "dx_ok": true,
+  "box_modes_in_band_ghz": [
+   1.766,
+   3.531,
+   5.297,
+   7.063,
+   8.829,
+   9.55,
+   9.712,
+   10.182,
+   10.921,
+   11.878
+  ]
+ },
+ "gates": {
+  "passivity": {
+   "sv": 0.9999392829770051,
+   "tol": 1.0,
+   "pass": true,
+   "note": "STRICT <1: loss on, equality would mean a lossless artifact"
+  },
+  "mm_passivity": {
+   "sv": 0.999939282977005,
+   "tol": 1.0,
+   "pass": true
+  },
+  "reciprocity": {
+   "recip": 3.2627327827556803e-10,
+   "tol": 1e-08,
+   "pass": true
+  },
+  "band_mode": {
+   "value": "linear",
+   "pass": true,
+   "note": "linear by design: ~100 box modes in band, rational fit cannot converge (honest mode)"
+  },
+  "loss_models_on": {
+   "sigma": 58000000.0,
+   "tan_d": 0.02,
+   "debye": true,
+   "roughness": "huray:0.5",
+   "pass": true
+  },
+  "validity_block_present": {
+   "pass": true
+  }
+ },
+ "pass": true,
+ "declared_assumptions": {
+  "huray_sr": "2.0 (cannonball ballpark, NOT a vendor fit)",
+  "antipad_clear_mm": 0.25,
+  "tan_d": "0.02 at 1 GHz (FR-4 nominal, no vendor datasheet)",
+  "clip": "PEC box walls at the +-3 mm clip - box modes listed in validity are clip artifacts unless the real pour stitching matches"
+ },
+ "convicted_caveats": {
+  "via_port_ka": "one-cell via-port tubes carry ~953 pH vs ~17 pH physical (p40_ka.json k4) - port-dominated features above ~10 GHz are NOT trustworthy; the line loss/skew content is the deliverable",
+  "eight_cells_per_w": "blocked this run: 112k DOFs needs the spectral path on a GPU; ws3 unreachable (no route to host) - bounded instead by the two-mesh delta above",
+  "via_stub_off": "--via-stub default OFF per K4"
+ },
+ "artifacts": {
+  "prod": "out/bridge3090_ka/prod",
+  "dx50": "out/bridge3090_ka/dx50",
+  "mm_touchstone": "nvl_l0l0_pair_ka_mm.s8p"
+ },
+ "wall_s": 0.0
+}

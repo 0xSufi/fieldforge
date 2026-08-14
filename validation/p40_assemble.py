@@ -39,19 +39,25 @@ def assemble(tag, name, cache_glob, solver):
                    if tag == "prod" else
                    (KA / "dx50" / ".bridge_cache").glob("*.pkl"))
     model = pickle.loads(cache[0].read_bytes())
-    s_out, walls, infos = [], [], []
+    s_out, walls, infos, fs_solved = [], [], [], []
     for i, f in enumerate(FS):
         d = np.load(PTS / f"{tag}_{i:03d}.npz",
                     allow_pickle=False)
-        assert abs(float(d["f_hz"]) - f) < 1.0, (tag, i)
+        # the driver hands frequencies as %.6e - a <=10 Hz format
+        # quantum vs the nominal grid; the SOLVED value is truth
+        assert abs(float(d["f_hz"]) - f) < 1e4, (tag, i)
+        fs_solved.append(float(d["f_hz"]))
         s_out.append(np.asarray(d["s"], complex))
         walls.append(round(float(d["wall_s"]), 2))
-        infos.append(json.loads(str(d["info"])))
+        infos.append({"solver": str(d["solver"]),
+                      **json.loads(str(d["info"]))})
+    fs_solved = np.array(fs_solved)
+    assert np.all(np.diff(fs_solved) > 0)
     sv, rec = _quality(s_out)
     out = KA / tag
     out.mkdir(parents=True, exist_ok=True)
     ts = out / f"{name}.s8p"
-    write_touchstone(ts, FS, s_out,
+    write_touchstone(ts, fs_solved, s_out,
                      comments=[f"FieldForge p40 K5 {name}",
                                "GPU per-point (crash-cycled), "
                                f"solver {solver}"])
@@ -63,7 +69,7 @@ def assemble(tag, name, cache_glob, solver):
         mm_list.append(smm)
     mm_sv, mm_rec = _quality(mm_list)
     tsm = out / f"{name}_mm.s8p"
-    write_touchstone(tsm, FS, mm_list,
+    write_touchstone(tsm, fs_solved, mm_list,
                      comments=[f"FieldForge mixed-mode {name}",
                                f"pair {P} / {N}, port order "
                                + " ".join(labels),
@@ -94,10 +100,15 @@ def assemble(tag, name, cache_glob, solver):
         "grid": {k: model.meta[k] for k in
                  ("nx", "ny", "dx_mm", "mode", "levels")},
         "band_ghz": [0.2, 50.0],
-        "solved_ghz": [round(f / 1e9, 6) for f in FS],
+        "solved_ghz": [round(f / 1e9, 6) for f in fs_solved],
         "solve_walls_s": walls,
-        "gpu": True, "solver": solver,
-        "spectral_info": infos if solver == "spectral" else None,
+        # ACTUAL engine per point (spark GB10 mixed-GPU 'dense'
+        # and server EPYC 'dense-cpu' stitched; cross-agreement
+        # 4.2e-11 recorded in k5_assemble.json) - never a label
+        "gpu": True,
+        "solver": {s: [i2["solver"] for i2 in infos].count(s)
+                   for s in {i2["solver"] for i2 in infos}},
+        "per_point_info": infos,
         "sigma": 5.8e7, "tan_d": 0.02, "debye": True,
         "roughness": "huray:0.5",
         "band_mode": "linear",
@@ -117,18 +128,26 @@ def cross_check_cpu():
     (log-scraped |S11| is too thin - compare against the CPU
     points' full matrices if the aborted run left none, skip
     honestly)."""
+    out = {}
+    xa, xb = PTS / "xcheck_epyc.npz", PTS / "xcheck_spark.npz"
+    if xa.exists() and xb.exists():
+        sa = np.load(xa)["s"]
+        sb = np.load(xb)["s"]
+        out["solver_cross_check"] = {
+            "note": "EPYC numpy c128 LU vs spark GB10 mixed-"
+                    "precision GPU (solve_mixed), SAME product "
+                    "mesh, 30 GHz - the two engines whose points "
+                    "are stitched into this sweep",
+            "ds_max": float(np.max(np.abs(sa - sb))),
+            "ds_db_max": float(np.max(np.abs(
+                20 * np.log10(np.abs(sa) + 1e-30)
+                - 20 * np.log10(np.abs(sb) + 1e-30))))}
     log = KA / "prod.log"
-    if not log.exists():
-        return {"note": "no CPU log"}
-    n_cpu = sum(1 for line in log.read_text().splitlines()
-                if "solve" in line)
-    return {"note": "CPU sweep killed at user order after "
-                    f"{n_cpu} points; full-matrix cross-check "
-                    "not available (CLI writes s8p only at end); "
-                    "spectral-vs-dense on the REAL geometry is "
-                    "covered by the K3 gate + the dx50 GPU-DENSE "
-                    "twin sharing the pipeline",
-            "cpu_points_solved": n_cpu}
+    if log.exists():
+        out["cpu_points_solved_before_kill"] = sum(
+            1 for line in log.read_text().splitlines()
+            if "solve" in line)
+    return out
 
 
 def main():

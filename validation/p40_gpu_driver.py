@@ -17,6 +17,7 @@ Order: dx50 dense first (fast, proves the cycle), then the
 dx 0.025 product mesh on the spectral path. Ends by invoking the
 assembler + receipt builder, leaving only the git commit.
 """
+import argparse
 import json
 import subprocess
 import sys
@@ -28,12 +29,25 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 KA = ROOT / "out" / "bridge3090_ka"
 PTS = KA / "points"
-STATUS = KA / "k5_gpu.status"
-SERVER = "binyu@server"
 RDIR = "~/fieldforge-p40"
-PY = "/home/binyu/llm-env/bin/python3"
 MAX_CRASHES = 3
 FS = np.linspace(0.2e9, 50e9, 64)
+
+_ap = argparse.ArgumentParser()
+_ap.add_argument("--host", default="binyu@server")
+_ap.add_argument("--py",
+                 default="/home/binyu/llm-env/bin/python3")
+_ap.add_argument("--solver", default="dense-cpu")
+_ap.add_argument("--reverse", action="store_true",
+                 help="iterate points high-f first (second worker "
+                      "meets the forward one in the middle; "
+                      "existing .npz always skip)")
+_ap.add_argument("--tag", default="gpu",
+                 help="status file suffix")
+ARGS = _ap.parse_args()
+SERVER = ARGS.host
+PY = ARGS.py
+STATUS = KA / f"k5_{ARGS.tag}.status"
 
 
 def log(msg):
@@ -83,11 +97,16 @@ def main():
     # specific to the FP64 fill's load profile. No further GPU
     # attempts on this box; the EPYC (stable throughout) solves
     # the points instead.
-    jobs = [("dx50", "dense-cpu", cache_dx50, 400),
-            ("prod", "dense-cpu", cache_prod, 900)]
+    jobs = [("dx50", ARGS.solver, cache_dx50, 400),
+            ("prod", ARGS.solver, cache_prod, 900)]
+    if ARGS.reverse:
+        jobs = jobs[::-1]
     crashes = 0
     for tag, solver, cache, tmo in jobs:
-        for i, f in enumerate(FS):
+        order = list(enumerate(FS))
+        if ARGS.reverse:
+            order = order[::-1]
+        for i, f in order:
             out = PTS / f"{tag}_{i:03d}.npz"
             if out.exists():
                 continue
