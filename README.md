@@ -6,8 +6,9 @@ Select a net or differential pair in KiCad → exact geometry + stackup extracte
 IPC API → auto-meshed openEMS / Palace model → Touchstone S-parameters plotted back in
 the plugin. No Gerber round-trip, no manual meshing.
 
-**Status: P0 (extraction + baseline simulation plugin) — core pipeline working.**
-Roadmap: [`../ROADMAP.md`](../ROADMAP.md).
+**Status: board extraction, automated meshing, GPU FDTD and shielded-MoM
+S-parameter production are working end to end, including mixed-mode pairs and
+via-transition sweeps through 50 GHz.**
 
 Shipped so far (each with tests + a committed validation report):
 - Headless KiCad 9 IPC extraction (nets → layered polygons + vias + stackup),
@@ -23,8 +24,33 @@ Shipped so far (each with tests + a committed validation report):
   for the lab server (`docs/server-runbook.md`).
 - PyQt6 plugin: net picker → extract → simulate → S-param panel, with automatic
   net-region cutout meshing.
-- P1 seed: CUDA Yee kernels (sm_61 + sm_86) with exact-advection gates;
-  `docs/bandwidth-model.md`.
+- CUDA Yee kernels (sm_61 + sm_86) with exact-advection gates, plus the
+  `ff_yee3d_*` physics-module ABI described below. Via-transition validation
+  reaches 50 GHz (`validation/reports/p40_fdtd_via.json`).
+- Shielded-MoM production path (`mom`): board or cached geometry in, dense GPU
+  solve where available, adaptive band synthesis, Touchstone output, and honest
+  linear-point fallback when a rational fit is not passive or cannot converge.
+  Coupled pairs produce mixed-mode SDD/SCC files (`--diff`), with passivity and
+  reciprocity recorded in the report (`docs/product_loop.md`).
+
+## SI plots
+
+Mixed-mode SDD parameters and the corresponding Smith chart for a real
+bridge3090 differential pair (12 solved points, 0.2–6 GHz):
+
+![Mixed-mode SDD parameters and Smith chart for a bridge3090 differential pair](docs/images/bridge3090_pair_sdd.png)
+
+The same SDD loci projected onto the Riemann hemisphere:
+
+![Bridge3090 SDD loci on the Riemann hemisphere](docs/images/bridge3090_pair_sdd_sphere.png)
+
+An |S(i,j)| heatmap for the NVCLK1_P four-port network at 2 GHz:
+
+![NVCLK1_P four-port S-matrix heatmap at 2 GHz](docs/images/bridge3090_nvclk1_heatmap.png)
+
+Generate these views with `mom.plot`: `--mm` for mixed-mode labels and
+`--sphere` for the hemisphere projection. The solver also writes the underlying
+Touchstone and JSON reports, so every figure remains machine-checkable.
 
 Quick start (dev box):
 ```
@@ -32,7 +58,7 @@ Quick start (dev box):
 python -m fieldforge_gui.app --board <your.kicad_pcb>   # from kicad-plugin/
 ```
 
-Shielded-MoM product loop (M3.9) — one command to S-parameters:
+Shielded-MoM product loop — one command to S-parameters:
 ```
 python -m mom board.kicad_pcb --nets NET_P,NET_N --band 0.5:4
 python -m mom geoms.pkl --name jetson_can --band 0.5:4 --loss --thick
@@ -44,6 +70,12 @@ with `--diff`); adaptive band synthesis solves ~8–12 points for a
 full band and falls back to honest point solves when the fit
 can't be trusted (`band_mode` in the report); GPU auto-detected.
 Details: [`docs/product_loop.md`](docs/product_loop.md).
+
+## Next milestones
+
+- Close the unattended convergence loop across the public mesh gauntlet.
+- Complete open-media MoM and SI-aware routing integrations.
+- Correlate additional coupon measurements above 6 GHz against the solvers.
 
 ## Layout
 
