@@ -1,0 +1,149 @@
+{
+ "id": "p41_width",
+ "fixture": {
+  "w_mm": 0.11,
+  "pitch_mm": 0.9,
+  "s_mm": 0.79,
+  "b_mm": 0.441428,
+  "er": 4.5,
+  "f_ghz": 2.0,
+  "l_mm": [
+   12.0,
+   24.0
+  ],
+  "extraction": "L-2L mixed-mode z0line scan"
+ },
+ "zdiff_cohn_ohm": 131.984,
+ "cases": {
+  "square_005_2c": {
+   "cells_across_w": 2.19,
+   "raster_cells": 2,
+   "pitch_across_mm": 0.05,
+   "aspect": null,
+   "n_dofs_12mm": 1436,
+   "n_dofs_24mm": 2876,
+   "zdiff_ohm": 143.142,
+   "err_pct": 8.45,
+   "err_vs_raster_width_pct": 4.29,
+   "wall_s": 19.5
+  },
+  "square_005_3c": {
+   "cells_across_w": 2.19,
+   "raster_cells": 3,
+   "pitch_across_mm": 0.05,
+   "aspect": null,
+   "n_dofs_12mm": 2394,
+   "n_dofs_24mm": 4794,
+   "zdiff_ohm": 118.586,
+   "err_pct": -10.15,
+   "err_vs_raster_width_pct": 3.11,
+   "wall_s": 18.9
+  },
+  "square_2": {
+   "cells_across_w": 2.02,
+   "raster_cells": 2,
+   "pitch_across_mm": 0.05447,
+   "aspect": null,
+   "n_dofs_12mm": 1322,
+   "n_dofs_24mm": 2630,
+   "zdiff_ohm": 138.387,
+   "err_pct": 4.85,
+   "err_vs_raster_width_pct": 4.43,
+   "wall_s": 13.6
+  },
+  "aspect4": {
+   "cells_across_w": 4.0,
+   "raster_cells": 4,
+   "pitch_across_mm": 0.0275,
+   "aspect": {
+    "requested": 4.0,
+    "axis": "x",
+    "aligned_frac": 0.9909,
+    "applied": true
+   },
+   "n_dofs_12mm": 1518,
+   "n_dofs_24mm": 3044,
+   "zdiff_ohm": 134.813,
+   "err_pct": 2.14,
+   "err_vs_raster_width_pct": 2.14,
+   "wall_s": 13.5
+  },
+  "aspect8": {
+   "cells_across_w": 8.0,
+   "raster_cells": 8,
+   "pitch_across_mm": 0.01375,
+   "aspect": {
+    "requested": 8.0,
+    "axis": "x",
+    "aligned_frac": 0.9909,
+    "applied": true
+   },
+   "n_dofs_12mm": 3254,
+   "n_dofs_24mm": 6524,
+   "zdiff_ohm": 133.351,
+   "err_pct": 1.04,
+   "err_vs_raster_width_pct": 1.04,
+   "wall_s": 26.6
+  },
+  "aspect16_4across": {
+   "cells_across_w": 4.0,
+   "raster_cells": 4,
+   "pitch_across_mm": 0.0275,
+   "aspect": {
+    "requested": 16.0,
+    "axis": "x",
+    "aligned_frac": 0.9909,
+    "applied": true
+   },
+   "n_dofs_12mm": 384,
+   "n_dofs_24mm": 762,
+   "zdiff_ohm": 134.868,
+   "err_pct": 2.19,
+   "err_vs_raster_width_pct": 2.19,
+   "wall_s": 3.8
+  },
+  "square_4": {
+   "cells_across_w": 4.03,
+   "raster_cells": 4,
+   "pitch_across_mm": 0.02724,
+   "aspect": null,
+   "n_dofs_12mm": 6152,
+   "n_dofs_24mm": 12256,
+   "zdiff_ohm": 135.259,
+   "err_pct": 2.48,
+   "err_vs_raster_width_pct": 2.08,
+   "wall_s": 101.3
+  }
+ },
+ "rotated_90": {
+  "zdiff_ohm": 134.813,
+  "axis": "y",
+  "rel_diff_vs_x": 2.671859420599887e-06
+ },
+ "gates": {
+  "aspect4_within_5pct": true,
+  "aspect8_within_2pct": true,
+  "monotone": true,
+  "aspect4_dofs_within_1p1x_of_square_005": true,
+  "aspect16_within_5pct_on_a_third_of_the_dofs": true,
+  "aspect8_fewer_dofs_than_square_4": true,
+  "long_pitch_irrelevant": true,
+  "rotation": true
+ },
+ "dofs_vs_square_005_2c": {
+  "square_005_2c": 1.0,
+  "square_005_3c": 1.667,
+  "square_2": 0.914,
+  "aspect4": 1.058,
+  "aspect8": 2.268,
+  "aspect16_4across": 0.265,
+  "square_4": 4.261
+ },
+ "bias_pct_times_cells": {
+  "square_2": 8.86,
+  "aspect4": 8.56,
+  "aspect8": 8.32
+ },
+ "wall_s": 209.0,
+ "gate": true
+}

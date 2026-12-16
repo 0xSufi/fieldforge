@@ -54,6 +54,12 @@ S_TOL_PORTABLE = 1e-8         # across numpy/BLAS builds
 JSON_ATOL, JSON_RTOL = 1e-9, 1e-4
 # report fields that legitimately vary run to run
 VOLATILE = ("wall_s", "solve_walls_s")
+# Fields ADDED to model meta / report validity after the goldens were
+# banked (quality plan phase 4). They did not exist at 9336ec5, so the
+# comparison ignores them when they appear only in the current output;
+# every field that did exist must still match exactly.
+ADDED_SINCE_BANK = ("cells_across_w", "z0_bias_pct_est", "w_min_mm",
+                    "raster_w_mm")
 
 
 # ---------------------------------------------------------------- geometry
@@ -649,6 +655,8 @@ def _json_diff(a, b, path="", strict=True):
     if isinstance(a, dict):
         d = []
         for k in sorted(set(a) | set(b)):
+            if k not in a and k in ADDED_SINCE_BANK:
+                continue
             if k not in a or k not in b:
                 d.append(f"{path}.{k}: only in "
                          f"{'golden' if k in a else 'current'}")

@@ -42,6 +42,25 @@ diagnostics, passivity/reciprocity, wall time).
 - `--cells-per-w / --dx-mm / --pour-mode / --dense-cap` — bridge
   resolution controls. A guard refuses dense models over ~30k DOFs
   (GPU) / 40k (CPU); `--force` overrides.
+- `--aspect N` — cells N times longer **along** an axis-aligned
+  route than across it. Z0 error is set by the number of cells
+  across the trace (about +8.6 % / cells, measured against Cohn:
+  +4.9 % at 2, +2.1 % at 4, +1.0 % at 8) and is indifferent to the
+  pitch along it (under 0.1 % from 4× to 16×), so `--cells-per-w 4
+  --aspect 4` costs what square cells at 2 across cost and
+  `--aspect 16` a quarter of that. With `--aspect` the pitch across
+  is taken from the trace width as drawn, so the trace is a whole
+  number of cells. Refused, with a message, unless 85 % of the
+  signal outline runs along one axis (bends and diagonals keep
+  square cells). Gate: `validation/reports/p41_width.json`.
+- Trace resolution is reported, whatever the grid: `validity` in the
+  report carries `cells_across_w` and the expected Z0 bias, and when
+  the narrowest trace is not a whole number of cells wide,
+  `raster_w_mm` — the two widths it can be drawn at. 0.11 mm on
+  `--dx-mm 0.05` is 2.2 cells: drawn 0.10 mm it reads 8 % high,
+  drawn 0.15 mm it reads 10 % low, and which one depends on where
+  the trace sits on the grid. The CLI warns below 3.5 cells and on
+  fractional widths; the KiCad panel shows the same lines.
 - `--diff NETP,NETN` (M3.10) — treat two nets as a coupled pair:
   ports pair into stations (nearest P/N cells) and a mixed-mode
   `<name>_mm.sNp` is written alongside ([d1..dK c1..cK] order,

@@ -46,6 +46,12 @@ def quality_lines(result) -> list:
         lines.append(("ok" if val["dx_ok"] else "warn",
                       f"grid: dx {val['dx_mm']} mm vs lambda/20 "
                       f"{val['lambda20_mm']} mm"))
+    ncw = val.get("cells_across_w")
+    if ncw and ncw >= 3.5 and not val.get("raster_w_mm"):
+        # the coarse and the fractional cases arrive as warnings
+        lines.append(("ok", f"trace width: {ncw:g} cells across the "
+                            "narrowest trace (Z0 about "
+                            f"+{val['z0_bias_pct_est']:g}% high)"))
     for w in result.warnings:
         lines.append(("warn", w))
     return lines

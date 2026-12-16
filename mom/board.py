@@ -80,6 +80,25 @@ def _est_min_width_mm(polys):
     return float(min(ws))
 
 
+def _drawn_width_mm(polys):
+    """Width of the narrowest polygon as DRAWN: the short side of the
+    rectangle with its area and perimeter, (P - sqrt(P^2 - 16 A)) / 4.
+    Exact for a rectangle of any length, where 2A/P reads w / (1 + w/L)
+    - 2% low for a trace 50 widths long. Used for reporting only: the
+    grid pitch stays on _est_min_width_mm."""
+    best = None
+    for poly in polys:
+        v = np.asarray(poly.outline, float) / 1e6
+        x, y = v[:, 0], v[:, 1]
+        a = 0.5 * abs(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))
+        p = float(np.sum(np.hypot(np.diff(np.r_[x, x[0]]),
+                                  np.diff(np.r_[y, y[0]]))))
+        if p > 0 and (best is None or 2.0 * a / p < best[0]):
+            best = (2.0 * a / p,
+                    (p - np.sqrt(max(p * p - 16.0 * a, 0.0))) / 4.0)
+    return float(best[1])
+
+
 @dataclass
 class MomBoardModel:
     rz: RooftopZ
@@ -307,6 +326,8 @@ class _Raster:
     pours_dropped: list
     merge_pours: bool
     w_min: float
+    aspect: dict = None            # anisotropic-grid record, None = square
+    w_drawn: float = None          # narrowest trace as drawn (reporting)
 
 
 def _frame(geometry):
@@ -614,9 +635,62 @@ def _level_masks(fr, plan, merge_pours, nx, ny):
     return lv, msig, pin, pdrop
 
 
-def _raster_levels(fr, plan, cells_per_w, dx_mm, pour_mode, dense_cap):
+# Fraction of signal-outline length that must run along one axis before
+# the grid is allowed to stretch along it.
+ROUTE_ALIGNED_MIN = 0.85
+# Z0 reads high by about this many percent divided by the number of cells
+# across the trace (measured against Cohn on coupled striplines:
+# +4.4% at 2, +2.1% at 4, +1.0% at 8 - validation/reports/p41_width.json).
+Z0_BIAS_PCT_PER_CELL = 8.6
+
+
+def raster_widths_mm(w_mm, cells_across):
+    """Widths a w_mm trace can come out as on a grid with cells_across
+    cells per width. Masks sample cell centres, so a trace that is not
+    a whole number of cells wide rasterizes to the count below OR above
+    depending on where it sits: (0.10, 0.15) for 0.11 mm at 0.05 mm.
+    One value when the width is a whole number of cells (within 5%)."""
+    n = round(cells_across)
+    if n >= 1 and abs(cells_across - n) <= 0.05:
+        return (round(w_mm, 5),)
+    pitch = w_mm / cells_across
+    lo = int(np.floor(cells_across))
+    return tuple(round(k * pitch, 5) for k in (lo, lo + 1) if k >= 1)
+
+
+def _route_axis(fr, plan):
+    """('x' | 'y', fraction): the axis the signal copper on the modeled
+    levels runs along, weighted by outline length. A w x L rectangle
+    along x scores L / (L + w); a 45-degree route scores 0.5."""
+    sx = sy = 0.0
+    for n in plan.lv_names:
+        for cl in fr.by_name[n]:
+            if cl.net not in fr.sig_nets:
+                continue
+            for p in cl.polygons:
+                v = np.asarray(p.outline, float) / _NM
+                d = np.abs(np.diff(np.vstack([v, v[:1]]), axis=0))
+                sx += float(d[:, 0].sum())
+                sy += float(d[:, 1].sum())
+    tot = sx + sy
+    if tot <= 0:
+        return "x", 0.0
+    return ("x", sx / tot) if sx >= sy else ("y", sy / tot)
+
+
+def _raster_levels(fr, plan, cells_per_w, dx_mm, pour_mode, dense_cap,
+                   aspect=1.0):
     """Grid + masks per level (signal + pour), auto-coarsened once when
-    the DOF estimate exceeds dense_cap (floors at 4 cells/w)."""
+    the DOF estimate exceeds dense_cap (floors at 4 cells/w).
+
+    aspect > 1 asks for cells that many times longer ALONG the route
+    than across it: the pitch across the trace stays w_min / cells_per_w
+    (that is what sets the Z0 error, ~ +8.6%/N for N cells across) while
+    the DOF count drops by the aspect. Line impedance is insensitive to
+    the long pitch (within 0.4% from 0.25 w to 4 w at 4 cells across).
+    Honored only when the signal copper is axis-aligned
+    (ROUTE_ALIGNED_MIN); otherwise the grid stays square and the
+    returned record says so."""
     sig_polys_all = [p for n in plan.lv_names for cl in fr.by_name[n]
                      if cl.net not in _GND_NETS
                      for p in cl.polygons]
@@ -624,8 +698,32 @@ def _raster_levels(fr, plan, cells_per_w, dx_mm, pour_mode, dense_cap):
     dx = dx_mm if dx_mm is not None else w_min / cells_per_w
     merge_pours = (pour_mode == "mask") or plan.mode == "pour_metal"
     a_mm, b_mm = fr.a_mm, fr.b_mm
-    nx = max(2, int(round(a_mm / dx)))
-    ny = max(2, int(round(b_mm / dx)))
+    w_drawn = _drawn_width_mm(sig_polys_all)
+    px = py = dx                    # pitch along x / along y
+    rec = None
+    if aspect is not None and float(aspect) > 1.0:
+        axis, frac = _route_axis(fr, plan)
+        applied = frac >= ROUTE_ALIGNED_MIN
+        rec = {"requested": float(aspect), "axis": axis,
+               "aligned_frac": round(frac, 4), "applied": bool(applied)}
+        if applied and dx_mm is None:
+            # across pitch from the width AS DRAWN, so the trace is a
+            # whole number of cells: w_min (2A/P) reads w / (1 + w/L)
+            # and would leave a short trace 4.08 cells wide - drawn 4
+            # or 5 depending on where it sits. The square grid keeps
+            # w_min (its results are pinned by the goldens).
+            px = py = dx = w_drawn / cells_per_w
+        if applied and axis == "x":
+            px = dx * float(aspect)
+        elif applied:
+            py = dx * float(aspect)
+        else:
+            print(f"  aspect {aspect:g} not applied: only "
+                  f"{100 * frac:.0f}% of the signal outline runs along "
+                  f"{axis} (need {100 * ROUTE_ALIGNED_MIN:.0f}%) - "
+                  "square cells kept", flush=True)
+    nx = max(2, int(round(a_mm / px)))
+    ny = max(2, int(round(b_mm / py)))
     levels, msig, pin, pdrop = _level_masks(fr, plan, merge_pours,
                                             nx, ny)
     ndof_est = sum(2 * int(m.sum()) for _, m in levels)
@@ -638,14 +736,19 @@ def _raster_levels(fr, plan, cells_per_w, dx_mm, pour_mode, dense_cap):
                               f"{a_mm / nx:.4f} mm even at 4 "
                               "cells/w: too large for the dense "
                               "solver")
-        nx = max(2, int(round(a_mm / dx2)))
-        ny = max(2, int(round(b_mm / dx2)))
+        if px == py:
+            px = py = dx2
+        else:
+            px, py = px * (dx2 / dx), py * (dx2 / dx)
+        nx = max(2, int(round(a_mm / px)))
+        ny = max(2, int(round(b_mm / py)))
         levels, msig, pin, pdrop = _level_masks(fr, plan, merge_pours,
                                                 nx, ny)
         # the 4 cells/w floor may leave the model over the dense
         # cap (pour-heavy masks) - recorded, not hidden; solving
         # such a model is a solver-scale question, not a map error
-    return _Raster(nx, ny, levels, msig, pin, pdrop, merge_pours, w_min)
+    return _Raster(nx, ny, levels, msig, pin, pdrop, merge_pours, w_min,
+                   rec, w_drawn)
 
 
 def _count_floating_pours(fr, plan, merge_pours):
@@ -869,7 +972,7 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
                     plane_cover=0.80, pour_mode="mask",
                     dense_cap=9000, sigma=None, tan_d=None,
                     thickness_um=None, level_pick="deepest",
-                    antipad_clear_mm=0.25):
+                    antipad_clear_mm=0.25, aspect=1.0):
     """Multi-level bridge (M3.3, pours v3 in M3.4): several routed
     copper levels between a reference floor and cover. Reference
     planes may be GND POURS: a layer is a reference when its GND
@@ -888,12 +991,16 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
     'span' via DOFs; signal vias leaving a reference sandwich become
     INTERIOR via-gap PORT sites; pad port sites (geometry.ports,
     net-filtered) become interior ports. Returns MomBoardModel with
-    model.levels / model.vias / model.iports in meta."""
+    model.levels / model.vias / model.iports in meta.
+
+    aspect > 1: cells that many times longer along an axis-aligned
+    route than across it (see _raster_levels). meta["cells_across_w"]
+    always records how many cells span the narrowest trace."""
     from .rooftop import MultiRooftopZ
     fr = _frame(geometry)
     plan = _plan_stack(fr, plane_cover, level_pick, tan_d)
     ras = _raster_levels(fr, plan, cells_per_w, dx_mm, pour_mode,
-                         dense_cap)
+                         dense_cap, aspect)
     floating = _count_floating_pours(fr, plan, ras.merge_pours)
     span_vias, iports, pnet, pstub, vias_skipped = _place_vias(
         fr, plan, ras, antipad_clear_mm)
@@ -935,6 +1042,19 @@ def board_to_mom_ml(geometry, cells_per_w=8, dx_mm=None, km=8,
             "sigma": sigma, "tan_d": tan_d,
             "stack": [(round(complex(e).real, 3), round(t, 6))
                       for e, t in layers]}
+    # cells spanning the narrowest signal trace, across the route when
+    # its direction is known (anisotropic), else at the coarser pitch
+    px, py = fr.a_mm / nx, fr.b_mm / ny
+    across = max(px, py)
+    if ras.aspect is not None:
+        meta["aspect"] = ras.aspect
+        if ras.aspect["applied"]:
+            # dy_mm exists only on anisotropic grids: square-cell
+            # models keep the meta they always had
+            meta["dy_mm"] = round(py, 5)
+            across = py if ras.aspect["axis"] == "x" else px
+    meta["cells_across_w"] = round(ras.w_drawn / across, 2)
+    meta["w_min_mm"] = round(ras.w_drawn, 5)
     return MomBoardModel(rz=ml, ports=iports, meta=meta)
 
 

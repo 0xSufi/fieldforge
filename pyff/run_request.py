@@ -205,6 +205,18 @@ def _run_mom(request, geometry, out_dir, progress):
         warnings.append(
             f"grid too coarse at f_max: dx {val['dx_mm']} mm > lambda/20 "
             f"{val['lambda20_mm']} mm")
+    ncw = val.get("cells_across_w")
+    if val.get("raster_w_mm"):
+        warnings.append(
+            f"the {val['w_min_mm']:g} mm trace is {ncw:g} cells wide, "
+            "not a whole number: it is modeled "
+            + " or ".join(f"{w:g}" for w in val["raster_w_mm"])
+            + " mm wide depending on where it sits on the grid")
+    if ncw and ncw < 3.5:
+        warnings.append(
+            f"narrowest trace is only {ncw:g} cells wide: expect Z0 "
+            f"about +{val['z0_bias_pct_est']:g}% high (options "
+            "cells_per_w / aspect)")
     modes = val.get("box_modes_in_band_ghz") or []
     if modes:
         warnings.append(

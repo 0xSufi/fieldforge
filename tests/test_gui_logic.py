@@ -89,3 +89,22 @@ def test_one_port_has_no_reciprocity_line_and_html_is_escaped():
     assert not any(t.startswith("reciprocity")
                    for _s, t in quality_lines(res))
     assert "a &lt; b &amp; c" in quality_html(res)
+
+
+def test_quality_shows_trace_resolution_when_it_is_fine():
+    val = {"dx_mm": 0.11, "lambda20_mm": 1.2, "dx_ok": True,
+           "cells_across_w": 4.0, "z0_bias_pct_est": 2.2}
+    lines = quality_lines(_result(validity=val))
+    assert ("ok", "trace width: 4 cells across the narrowest trace "
+                  "(Z0 about +2.2% high)") in lines
+    # coarse or fractional widths arrive as run_request warnings, so
+    # the readout must not also print a green line for them
+    for bad in ({"cells_across_w": 2.2, "z0_bias_pct_est": 3.9,
+                 "raster_w_mm": [0.1, 0.15], "w_min_mm": 0.11},
+                {"cells_across_w": 2.0, "z0_bias_pct_est": 4.3}):
+        lines = quality_lines(_result(validity={**val, **bad}))
+        assert not [t for _s, t in lines if t.startswith("trace width")]
+    # results cached before the field existed
+    lines = quality_lines(_result(validity={"dx_mm": 0.1, "dx_ok": True,
+                                            "lambda20_mm": 1.2}))
+    assert not [t for _s, t in lines if t.startswith("trace width")]

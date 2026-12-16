@@ -140,6 +140,15 @@ def build_parser():
                          "vs ~17 pH physical; notch 40 vs 25.5 "
                          "GHz). Descriptors still recorded in "
                          "meta; flip on only for experiments")
+    ap.add_argument("--aspect", type=float, default=1.0,
+                    metavar="N",
+                    help="cells N times longer ALONG an axis-aligned "
+                         "route than across it: same DOF budget buys "
+                         "N times the resolution across the trace, "
+                         "which is what sets the Z0 error (~ +8.6%%/"
+                         "cells across). Ignored, with a message, "
+                         "when the route is not axis-aligned. "
+                         "Default 1 (square cells)")
     ap.add_argument("--thick", action="store_true",
                     help="multi-sheet thick metal from stackup "
                          "copper thickness (M3.9 item 2)")
@@ -247,7 +256,8 @@ def solve_geometry(g, name, args, t_all=None):
         "plot": png.name if png else None,
         "n_dofs": int(model.rz.n),
         "grid": {k: model.meta[k] for k in
-                 ("nx", "ny", "dx_mm", "mode", "levels")},
+                 ("nx", "ny", "dx_mm", "dy_mm", "mode", "levels")
+                 if k in model.meta},
         "iports": [list(map(int, p[:3])) + [p[3]]
                    for p in model.meta["iports"]],
         "band_ghz": [f0 / 1e9, f1 / 1e9],
@@ -303,6 +313,8 @@ def _bridge_model(g, name, args, sigma, tan_d):
         # only keyed when non-default (keeps the kw dict - and so
         # the cache key - identical for the common case)
         kw["level_pick"] = args.level_pick
+    if args.aspect != 1.0:
+        kw["aspect"] = args.aspect
     model = None
     ck = None
     if not args.no_cache:
@@ -464,9 +476,10 @@ def _validity(model, f0, f1):
     eps_max = max((complex(e).real
                    for e, _t in model.meta["stack"]), default=1.0)
     dxm = model.meta["dx_mm"]
+    dym = model.meta.get("dy_mm", dxm)       # anisotropic grids only
     lam20 = 299.792458 / (f1 / 1e9 * np.sqrt(eps_max)) / 20.0
     a_box = model.meta["nx"] * dxm * 1e-3
-    b_box = model.meta["ny"] * dxm * 1e-3
+    b_box = model.meta["ny"] * dym * 1e-3
     modes = sorted(
         299792458.0 / (2 * np.sqrt(eps_max))
         * np.sqrt((mm / a_box) ** 2 + (nn / b_box) ** 2)
@@ -475,10 +488,38 @@ def _validity(model, f0, f1):
     modes_in = [round(f / 1e9, 3) for f in modes
                 if f0 <= f <= f1][:10]
     validity = {"dx_mm": dxm, "lambda20_mm": round(lam20, 4),
-                "dx_ok": bool(dxm <= lam20),
+                "dx_ok": bool(max(dxm, dym) <= lam20),
                 "box_modes_in_band_ghz": modes_in}
+    if dym != dxm:
+        validity["dy_mm"] = dym
+    # cells across the narrowest trace -> expected Z0 bias (always
+    # positive: too few cells cannot carry the edge-peaked current).
+    # Absent on models cached before the field existed.
+    ncw = model.meta.get("cells_across_w")
+    if ncw:
+        from .board import Z0_BIAS_PCT_PER_CELL, raster_widths_mm
+        validity["cells_across_w"] = ncw
+        validity["z0_bias_pct_est"] = round(
+            Z0_BIAS_PCT_PER_CELL / ncw, 1)
+        w_min = model.meta.get("w_min_mm")
+        widths = raster_widths_mm(w_min, ncw) if w_min else ()
+        if len(widths) > 1:
+            validity["w_min_mm"] = w_min
+            validity["raster_w_mm"] = list(widths)
+            print(f"  WARNING: the {w_min:g} mm trace is {ncw:g} cells "
+                  "wide - not a whole number, so it is modeled "
+                  + " or ".join(f"{w:g}" for w in widths)
+                  + " mm wide depending on where it sits; use "
+                  "--cells-per-w instead of --dx-mm to make it exact",
+                  flush=True)
+        if ncw < 3.5:
+            print(f"  WARNING: narrowest trace is {ncw:g} cells wide - "
+                  f"expect Z0 about +{validity['z0_bias_pct_est']:g}% "
+                  "high; raise --cells-per-w (with --aspect on "
+                  "axis-aligned routes it costs no extra unknowns)",
+                  flush=True)
     if not validity["dx_ok"]:
-        print(f"  WARNING: dx={dxm} mm exceeds lambda/20="
+        print(f"  WARNING: dx={max(dxm, dym)} mm exceeds lambda/20="
               f"{lam20:.3f} mm at {f1 / 1e9:g} GHz", flush=True)
     if modes_in:
         print(f"  box modes in band (GHz): {modes_in}",
