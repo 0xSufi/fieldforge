@@ -84,7 +84,7 @@ def _quality(s_list):
     return sv, rec
 
 
-def main(argv=None):
+def build_parser():
     ap = argparse.ArgumentParser(
         prog="python -m mom",
         description="FieldForge shielded-MoM: KiCad board -> "
@@ -176,13 +176,28 @@ def main(argv=None):
                     help="render Smith chart + |S| dB panels "
                          "to <name>.png (needs matplotlib)")
     ap.add_argument("--out", type=Path, default=Path("."))
-    args = ap.parse_args(argv)
+    return ap
 
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
     t_all = time.time()
-    f0, f1 = _parse_band(args.band)
     nets = [n for n in args.nets.split(",") if n]
     g, name = _load_geometry(args.input, args.name, nets,
                              args.margin_mm)
+    solve_geometry(g, name, args, t_all=t_all)
+    return 0
+
+
+def solve_geometry(g, name, args, t_all=None):
+    """BoardGeometry -> <name>.sNp + <name>.report.json in args.out;
+    returns the report dict. `args` is a build_parser() namespace
+    (the `input`/`name`/`nets`/`margin_mm` fields are not read here),
+    so library callers - pyff.run_request - get exactly the CLI's
+    behavior: build_parser().parse_args([...]) then this."""
+    if t_all is None:
+        t_all = time.time()
+    f0, f1 = _parse_band(args.band)
 
     sigma = tan_d = None
     if args.loss is not None and \
@@ -271,11 +286,17 @@ def main(argv=None):
     elif args.gpu == "off":
         os.environ.pop("FF_MOM_GPU", None)
     else:
-        try:
-            import cupy  # noqa: F401
+        from .gpu import gpu_usable
+        ok, why = gpu_usable()
+        if ok:
             os.environ["FF_MOM_GPU"] = "1"
-        except Exception:
+        else:
             os.environ.pop("FF_MOM_GPU", None)
+            if why != "cupy not installed":
+                # a present-but-broken GPU stack is worth a line: the
+                # run silently being 10x slower is a support question
+                print(f"  --gpu auto: GPU not usable ({why}); "
+                      "solving on CPU", flush=True)
     gpu = os.environ.get("FF_MOM_GPU") == "1"
 
     solved, s_solved, walls = [], [], []
@@ -494,7 +515,7 @@ def main(argv=None):
                       ("name", "n_ports", "n_dofs", "gpu",
                        "passivity_sv", "recip", "wall_s")}))
     print(f"wrote {ts} + {rp}")
-    return 0
+    return report
 
 
 if __name__ == "__main__":

@@ -31,6 +31,34 @@ def get_cupy():
     return cupy
 
 
+_USABLE = None
+
+
+def gpu_usable():
+    """(ok, reason): can cupy actually RUN a kernel on this device?
+
+    `import cupy` succeeding proves nothing - a cupy wheel built for
+    an older CUDA imports fine on a newer card and then dies on the
+    first kernel launch with CUDA_ERROR_NO_BINARY_FOR_GPU (seen on an
+    RTX 5070 Ti with cupy-cuda12x 13.6). So --gpu auto probes with the
+    operations the fill really uses: a compiled elementwise complex
+    kernel and a reduction. Cached per process."""
+    global _USABLE
+    if _USABLE is None:
+        try:
+            import cupy
+            a = cupy.arange(4, dtype=cupy.float64)
+            v = cupy.sqrt(cupy.asarray(a - 1.5, complex)).sum()
+            complex(v)                       # force the host sync
+            _USABLE = (True, "cupy device ok")
+        except ImportError:
+            _USABLE = (False, "cupy not installed")
+        except Exception as e:              # noqa: BLE001
+            first = (str(e).splitlines() or [""])[0]
+            _USABLE = (False, f"{type(e).__name__}: {first}"[:160])
+    return _USABLE
+
+
 def _fgmres(matvec, prec, b, xp, tol, m=60, restarts=4,
             verbose=False):
     """Flexible GMRES (Saad): right-preconditioned, CGS2
