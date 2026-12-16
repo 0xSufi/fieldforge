@@ -257,10 +257,6 @@ class DualBoardSolver:
                 exc[ax] = slice(cut[0], cut[1])
                 emask[tuple(exc)] = False
                 if conductor_sigma is not None:
-                    shim_h = SimpleNamespace(
-                        geometry=self.helper.geometry,
-                        lz=self.helper.lz, t=self.helper.t,
-                        lib=lib)
                     try:
                         rank_hooks[rank] = FfdtdBoardSolver._make_sibc(
                             self.helper, sub.ctx, mloc, eps,

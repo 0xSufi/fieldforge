@@ -23,7 +23,6 @@ import time
 
 import numpy as np
 
-from .ffdtd import _fp
 
 
 class LiveView:

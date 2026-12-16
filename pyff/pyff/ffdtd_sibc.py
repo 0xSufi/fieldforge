@@ -77,7 +77,7 @@ class Sibc2GPU:
         for fn in ("ff_sibc2_create", "ff_sibc2_apply",
                    "ff_sibc2_run_probe"):
             getattr(self.lib, fn).restype = ctypes.c_int
-        nx, ny, nz = sim.nx, sim.ny, sim.nz
+        nx, ny = sim.nx, sim.ny
         idx = np.argwhere(mask_xyz)
         assert len(idx) > 0 and idx[:, 2].min() >= 1
         ks = idx[:, 2].astype(np.int64)
@@ -138,7 +138,7 @@ class Sibc3GPU:
         self.sim = sim
         for fn in ("ff_sibc3_create", "ff_sibc3_apply"):
             getattr(self.lib, fn).restype = ctypes.c_int
-        nx, ny, nz = sim.nx, sim.ny, sim.nz
+        nx, ny = sim.nx, sim.ny
         m = strip_mask_xyz
         # edge columns: strip cells whose +-y neighbor is off-strip
         edge = np.zeros_like(m)

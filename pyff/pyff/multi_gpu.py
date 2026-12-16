@@ -25,7 +25,7 @@ import ctypes
 
 import numpy as np
 
-from .ffdtd import FF3D, _fp, load_lib
+from .ffdtd import FF3D, load_lib
 
 _rt = ctypes.CDLL("libcudart.so")
 

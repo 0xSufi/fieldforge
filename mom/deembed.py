@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .ports import s_from_y, t_from_s
+from .ports import t_from_s
 
 
 def _abcd_series(x):

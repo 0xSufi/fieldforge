@@ -24,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .ffdtd_driver import C0_MM, GridTables, cpml_tables, grid_tables_from_lines
+from .ffdtd_driver import C0_MM, GridTables, grid_tables_from_lines
 from .model import BoardGeometry, LayerRole
 
 ETA0 = 376.730313668

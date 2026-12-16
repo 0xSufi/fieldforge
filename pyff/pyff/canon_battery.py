@@ -214,8 +214,6 @@ def case_patch(fmax_hz=5e9, res_scale=1.0):
              _rect(-fw / 2, -pl / 2 - fl, fw / 2, -pl / 2)]
     gpu = [GpuPort(1, 0.0, -pl / 2 - fl, z_s, z_g, direction="+y",
                    width_mm=fw)]
-    # twin port: propagate along y
-    sp = [(1, 0.0, 0.0, 0.0, z_s, z_g, +1)]  # placeholder, built below
     case = _planar_case("patch", polys, gpu, [], fmax_hz, pw / 2 + 12,
                         pl / 2 + fl + 10, nsteps=60000, res_scale=res_scale,
                         gates={"res_freq_shift": (0.015, "fractional"),

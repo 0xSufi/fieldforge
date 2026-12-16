@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .shielded import xp_of, z_pars
+from .shielded import z_pars
 
 
 def _sinc(u):

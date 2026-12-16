@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .analytic import microstrip_eps_eff, microstrip_z0
+from .analytic import microstrip_z0
 from .cpml import apply_cpml
 from .ffdtd import FF3D
 from .ffdtd_driver import grid_tables_from_lines
@@ -126,7 +126,6 @@ def msl_alpha_ffdtd(ns=6000):
         out[lossy] = (fax, np.log(np.abs(F1 / F2)))
     fax = out[True][0]
     band = (fax > 2e9) & (fax < 2e10)
-    L_mm = (P2_X - P1_X) * SCALE
     alpha = (out[True][1][band] - out[False][1][band]) / (P2_X - P1_X)
     return fax[band], alpha / SCALE  # Np/mm
 

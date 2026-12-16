@@ -15,9 +15,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Iterable, Optional, Sequence
+from typing import Optional, Sequence
 
-from shapely.geometry import LineString, Point
+from shapely.geometry import LineString
 from shapely.geometry import Polygon as ShpPolygon
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
@@ -605,7 +605,7 @@ def refine_port_sites(ports: list, copper, stackup: Stackup,
         if p.direction is None or not p.width_nm:
             out.append(p)
             continue
-        # noqa: the second-chance loop below reuses foot/clear construction
+        # note: the second-chance loop below reuses foot/clear construction
         w = float(p.width_nm)
         plen = min(500_000.0, max(3.0 * w, 250_000.0))
         ux, uy = dirs[p.direction]

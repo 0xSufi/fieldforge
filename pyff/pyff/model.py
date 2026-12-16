@@ -18,7 +18,7 @@ z-spans follow reading order of the stackup table). Emitters flip as needed.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, asdict
 from enum import Enum
 from pathlib import Path
 from typing import Optional
