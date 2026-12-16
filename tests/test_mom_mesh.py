@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 import numpy as np
+import pytest
 
 from mom.mesh import build_rwg, icosphere, strip
+
+pytestmark = pytest.mark.mom
 
 
 def test_icosphere_geometry():

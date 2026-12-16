@@ -17,6 +17,8 @@ from pyff.ffdtd import FF3D, FfdtdUnavailable, load_lib
 from pyff.ffdtd_debye import DebyeGPU
 from pyff.ffdtd_driver import grid_tables_from_lines
 
+pytestmark = pytest.mark.cuda
+
 C0 = 299_792_458_000.0  # mm/s
 
 

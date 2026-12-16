@@ -93,6 +93,8 @@ LNA = TB / "hackrf" / "hardware" / "LNA915" / "LNA915.kicad_pcb"
 MARZ = TB / "hackrf" / "hardware" / "marzipan" / "marzipan.kicad_pcb"
 
 
+@needs_kicad
+@pytest.mark.kicad
 @pytest.mark.skipif(not LNA.exists(), reason="test-boards not fetched")
 def test_site_kind_tagging_and_overlap_guard():
     """P2 item 2: walked-clean sites tag trace_end, fallbacks tag raw;
@@ -113,6 +115,8 @@ def test_site_kind_tagging_and_overlap_guard():
                             max_ports_per_net=2)
 
 
+@needs_kicad
+@pytest.mark.kicad
 @pytest.mark.skipif(not MARZ.exists(), reason="test-boards not fetched")
 def test_raw_only_net_keeps_ports():
     """Raw-only nets with adequate separation keep their ports -

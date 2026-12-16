@@ -20,6 +20,8 @@ from pyff.ffdtd_driver import grid_tables_from_lines
 from pyff.ffdtd_sibc import SibcGPU
 from pyff.sibc import fit_sibc
 
+pytestmark = pytest.mark.cuda
+
 C0 = 299_792_458_000.0
 SCALE = 0.25
 SIGMA_CU = 5.8e7

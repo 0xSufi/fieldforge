@@ -9,6 +9,8 @@ from mom.efie import assemble, backscatter_rcs, plane_wave_rhs
 from mom.mesh import build_rwg, icosphere
 from mom.mie import pec_sphere_backscatter
 
+pytestmark = pytest.mark.mom
+
 
 def _rcs_db_err(ka, subdiv):
     v, t = icosphere(subdiv, radius=1.0)

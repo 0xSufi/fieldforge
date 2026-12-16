@@ -20,6 +20,8 @@ import pytest
 
 from pyff.ffdtd import FF3D, FfdtdUnavailable, load_lib
 from pyff.ffdtd_driver import grid_tables_from_lines
+
+pytestmark = pytest.mark.cuda
 from pyff.yee_ref import yee_reference64
 
 REF_TOL = 3e-6      # vs float64 truth, ~120 steps of float32 accumulation

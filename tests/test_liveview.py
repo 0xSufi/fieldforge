@@ -5,6 +5,8 @@ import pytest
 
 from pyff.ffdtd import FF3D, FfdtdUnavailable, load_lib
 
+pytestmark = pytest.mark.cuda
+
 
 @pytest.fixture(scope="module", autouse=True)
 def cuda():

@@ -17,6 +17,8 @@ from mom.ports import s_from_y, two_port_y       # noqa
 from mom.rooftop import RooftopZ                 # noqa
 from mom.shielded import Stack                   # noqa
 
+pytestmark = pytest.mark.mom
+
 NM = 1_000_000
 
 

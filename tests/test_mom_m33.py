@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 trapz = getattr(np, "trapezoid", None) or np.trapz  # numpy 2.x rename
 
@@ -12,6 +13,8 @@ sys.path.insert(0, str(ROOT))
 
 from mom.shielded import (C0, EPS0, MU0, Stack, ga_kphi,  # noqa
                           image_sum_uniform, z_pars, z_transfer)
+
+pytestmark = pytest.mark.mom
 
 
 ST4 = Stack(((4.3, 0.4e-3), (3.2, 0.3e-3), (2.2, 0.5e-3),

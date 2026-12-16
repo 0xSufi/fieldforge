@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 from scipy.optimize import brentq
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -11,6 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from mom.shielded import (C0, EPS0, MU0, Stack, ga_kphi,
                           image_sum_uniform, kz_of, spectral_dyad,
                           uniform_box_ga_kphi_point, y_total, z_pars)
+
+pytestmark = pytest.mark.mom
 
 
 def test_tl_free_space_limit():

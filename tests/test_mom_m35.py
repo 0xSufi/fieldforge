@@ -19,6 +19,8 @@ from mom.rooftop import MultiRooftopZ, RooftopZ  # noqa: E402
 from mom.shielded import Stack  # noqa: E402
 from mom.via import extend_with_vias  # noqa: E402
 
+pytestmark = pytest.mark.mom
+
 try:
     import cupy
     cupy.arange(2).sum()

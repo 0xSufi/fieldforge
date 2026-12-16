@@ -23,8 +23,9 @@ def _two_p2p_gpus():
     return bool(can.value)
 
 
-pytestmark = pytest.mark.skipif(not _two_p2p_gpus(),
-                                reason="needs 2 P2P GPUs (NVLink rig)")
+pytestmark = [pytest.mark.multigpu,
+              pytest.mark.skipif(not _two_p2p_gpus(),
+                                reason="needs 2 P2P GPUs (NVLink rig)")]
 
 
 def test_dual_matches_single_bitexact():

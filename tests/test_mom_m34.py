@@ -22,6 +22,8 @@ from mom.ports import gamma_from_l2l, s_from_y, two_port_y  # noqa
 from mom.rooftop import MultiRooftopZ                # noqa
 from mom.shielded import Stack                       # noqa
 
+pytestmark = pytest.mark.mom
+
 NM = 1_000_000
 C0 = 299792458.0
 

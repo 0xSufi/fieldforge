@@ -17,6 +17,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+pytestmark = pytest.mark.cuda
+
 CORE = Path(__file__).parent.parent / "core"
 BUILD = CORE / "build"
 

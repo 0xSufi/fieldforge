@@ -11,6 +11,8 @@ from mom.ports import two_port_y
 from mom.rooftop import RooftopZ
 from mom.shielded import Stack, z_pars
 
+pytestmark = pytest.mark.mom
+
 C0 = 299792458.0
 
 

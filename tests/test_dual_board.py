@@ -28,8 +28,9 @@ def _two_p2p_gpus():
     rt.cudaDeviceCanAccessPeer(ctypes.byref(can), 0, 1)
     return bool(can.value)
 
-pytestmark = pytest.mark.skipif(not _two_p2p_gpus(),
-                                reason="needs 2 P2P GPUs (NVLink rig)")
+pytestmark = [pytest.mark.multigpu,
+              pytest.mark.skipif(not _two_p2p_gpus(),
+                                reason="needs 2 P2P GPUs (NVLink rig)")]
 
 NSTEPS = 20000
 

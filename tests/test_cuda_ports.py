@@ -20,6 +20,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+pytestmark = pytest.mark.gpu
+
 CORE = Path(__file__).parent.parent / "core"
 BUILD = CORE / "build"
 NM = 1_000_000

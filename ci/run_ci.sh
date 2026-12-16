@@ -18,21 +18,20 @@ cd "$(dirname "$0")/.."
 
 TIER="${1:-unit}"
 
-run_unit()   { python3 -m pytest tests/test_model.py tests/test_mesh.py \
-                 tests/test_analytic.py tests/test_kicad_pcb_parser.py tests/test_debye.py tests/test_ffview.py tests/test_board_sim_mesh.py -q; }
-run_kicad()  { python3 -m pytest tests/test_kicad_ipc.py tests/test_extract.py \
-                 tests/test_extract_public_boards.py -q; }
-run_solver() { python3 -m pytest tests/test_openems_gates.py -q; }
-run_cuda()   { python3 -m pytest tests/test_cuda_1d.py tests/test_cuda_3d.py \
-                 tests/test_cuda_cpml.py tests/test_cuda_march.py tests/test_cuda_debye.py tests/test_cuda_sibc.py tests/test_resonator_q.py tests/test_liveview.py tests/test_halo.py tests/test_ffdtd_driver.py -q; \
+# Tiers select by MARKER (pytest.ini), never by file list: a test file
+# with no tier marker is 'unit' by definition, so nothing is orphaned.
+UNIT_EXPR="not (mom or kicad or solver or cuda or gpu or multigpu)"
+# FDTD kernel tier as run on the lab GPU boxes (adds the 2-GPU gates,
+# which skip cleanly on single-GPU nodes)
+CUDA_LAB_EXPR="cuda or multigpu"
+
+run_unit()   { python3 -m pytest -m "$UNIT_EXPR" -q; }
+run_kicad()  { python3 -m pytest -m kicad -q; }
+run_solver() { python3 -m pytest -m solver -q; }
+run_cuda()   { python3 -m pytest -m cuda -q; \
                python3 ci/perf_guard.py; }
-run_gpu_solver() { python3 -m pytest tests/test_cuda_ports.py -q; }
-run_mom()    { python3 -m pytest tests/test_mom_mie.py tests/test_mom_mesh.py \
-                 tests/test_mom_m31.py tests/test_mom_m32.py \
-                 tests/test_mom_bridge.py tests/test_mom_m33.py \
-                 tests/test_mom_m34.py tests/test_mom_m35.py \
-                 tests/test_mom_m37.py tests/test_mom_m38.py \
-                 tests/test_mom_m39.py -q; }
+run_gpu_solver() { python3 -m pytest -m gpu -q; }
+run_mom()    { python3 -m pytest -m mom -q; }
 
 case "$TIER" in
   unit)   run_unit ;;
@@ -55,7 +54,7 @@ case "$TIER" in
     ssh "$WS" "mkdir -p ~/fieldforge/core/build && sync"
     # ws3 heat-soaks under sustained load (clocks collapse ~10 min in);
     # perf-sensitive checks run AFTER a cooldown, per the lab protocol
-    ssh "$WS" "cd ~/fieldforge && FFDTD_BUILD_DIR=\$HOME/fieldforge/core/build LD_LIBRARY_PATH=\$HOME/opt/lib ~/opt/ff-venv/bin/python -m pytest tests/test_cuda_1d.py tests/test_cuda_3d.py tests/test_cuda_cpml.py tests/test_cuda_march.py tests/test_cuda_debye.py tests/test_cuda_sibc.py tests/test_resonator_q.py tests/test_liveview.py tests/test_halo.py tests/test_dual_gpu.py tests/test_dual_board.py tests/test_ffdtd_driver.py -q --deselect tests/test_cuda_march.py::test_march_throughput"
+    ssh "$WS" "cd ~/fieldforge && FFDTD_BUILD_DIR=\$HOME/fieldforge/core/build LD_LIBRARY_PATH=\$HOME/opt/lib ~/opt/ff-venv/bin/python -m pytest -m '$CUDA_LAB_EXPR' -q --deselect tests/test_cuda_march.py::test_march_throughput"
     ssh "$WS" "until [ \$(nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits) -le 55 ]; do sleep 30; done"
     ssh "$WS" "cd ~/fieldforge && FFDTD_BUILD_DIR=\$HOME/fieldforge/core/build LD_LIBRARY_PATH=\$HOME/opt/lib ~/opt/ff-venv/bin/python -m pytest tests/test_cuda_march.py::test_march_throughput -q && FFDTD_BUILD_DIR=\$HOME/fieldforge/core/build LD_LIBRARY_PATH=\$HOME/opt/lib ~/opt/ff-venv/bin/python ci/perf_guard.py"
     ;;
@@ -76,9 +75,9 @@ case "$TIER" in
     fi
     rsync -aq --exclude .git --exclude "*_work" --exclude core/build \
       "$(pwd)" "$HOST":~/
-    ssh "$HOST" "cd ~/fieldforge/core && cmake -B build -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build build -j >/dev/null && cd ~/fieldforge && ~/opt/ff-venv/bin/python -m pytest tests/test_cuda_1d.py tests/test_cuda_3d.py tests/test_cuda_cpml.py tests/test_cuda_march.py tests/test_cuda_debye.py tests/test_cuda_sibc.py tests/test_resonator_q.py tests/test_liveview.py tests/test_halo.py tests/test_dual_gpu.py tests/test_dual_board.py tests/test_ffdtd_driver.py -q && ~/opt/ff-venv/bin/python ci/perf_guard.py"
+    ssh "$HOST" "cd ~/fieldforge/core && cmake -B build -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build build -j >/dev/null && cd ~/fieldforge && ~/opt/ff-venv/bin/python -m pytest -m '$CUDA_LAB_EXPR' -q && ~/opt/ff-venv/bin/python ci/perf_guard.py"
     ;;
-  all)    run_unit; run_kicad; run_solver; run_cuda; run_gpu_solver ;;
+  all)    run_unit; run_mom; run_kicad; run_solver; run_cuda; run_gpu_solver ;;
   server)
     HOST=binyu@192.168.1.252
     if ! ssh -o BatchMode=yes -o ConnectTimeout=8 "$HOST" true 2>/dev/null; then

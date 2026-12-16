@@ -5,6 +5,8 @@ import pytest
 
 from mom.mie import pec_sphere_backscatter
 
+pytestmark = pytest.mark.mom
+
 
 def test_resonance_peak():
     # classic first resonance: sigma/pi a^2 ~ 3.66 near ka = 1.02

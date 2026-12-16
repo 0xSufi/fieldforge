@@ -5,11 +5,14 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from mom.absweep import absweep, fit_rational  # noqa: E402
+
+pytestmark = pytest.mark.mom
 
 
 def _synth_s(f):

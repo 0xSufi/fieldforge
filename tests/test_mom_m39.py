@@ -20,6 +20,8 @@ from mom.cli import main as cli_main  # noqa: E402
 from mom.touchstone import (read_touchstone,  # noqa: E402
                             write_touchstone)
 
+pytestmark = pytest.mark.mom
+
 
 def test_touchstone_roundtrip(tmp_path):
     rng = np.random.default_rng(3)
