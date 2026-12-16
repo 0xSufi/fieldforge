@@ -1,0 +1,258 @@
+# SPDX-License-Identifier: Apache-2.0
+"""pyff.run_request: one API, three backends (quality plan, phase 2).
+
+The end-to-end tests are the product claim in executable form - board
+geometry -> RunRequest -> Touchstone + report - once per backend, each in
+the tier whose hardware it needs (mom: CPU; ffdtd: CUDA; openems:
+openEMS). No KiCad anywhere: the panel hands run() the same BoardGeometry
+these tests build by hand."""
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from pyff.model import (BoardGeometry, CopperLayerGeometry, LayerRole,
+                        Polygon, PortSpec, Stackup, StackupLayer)
+from pyff.run_request import (BACKENDS, RunRequest, available_backends,
+                              mom_argv, run, s_quality)
+
+ROOT = Path(__file__).resolve().parent.parent
+NM = 1_000_000
+
+
+def _rect(x0, y0, x1, y1):
+    return Polygon(outline=tuple(
+        (int(x * NM), int(y * NM))
+        for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))))
+
+
+def microstrip_board(length=20.0, w=3.0, h=1.6, er=4.3):
+    """Lossless ~50 ohm microstrip with a port site at each end - the
+    smallest board both FDTD backends can port and solve."""
+    st = Stackup(layers=(
+        StackupLayer("F.Cu", LayerRole.COPPER, 35_000, kicad_layer=0),
+        StackupLayer("core", LayerRole.DIELECTRIC_CORE, int(h * NM),
+                     epsilon_r=er, loss_tangent=0.0),
+        StackupLayer("B.Cu", LayerRole.COPPER, 35_000, kicad_layer=34)))
+    return BoardGeometry(
+        source="synthetic://msl", stackup=st,
+        copper=(CopperLayerGeometry(
+                    "F.Cu", (_rect(0, -w / 2, length, w / 2),), net="SIG"),
+                CopperLayerGeometry(
+                    "B.Cu", (_rect(-6, -9, length + 6, 9),), net="GND")),
+        ports=(PortSpec("P1", 0, 0, "F.Cu", "SIG", direction="+x",
+                        width_nm=int(w * NM)),
+               PortSpec("P2", int(length * NM), 0, "F.Cu", "SIG",
+                        direction="-x", width_nm=int(w * NM))),
+        nets=("SIG", "GND"))
+
+
+def _at(result, f_hz):
+    return result.s[int(np.argmin(np.abs(result.freq_hz - f_hz)))]
+
+
+def _check_artifacts(result, n_ports):
+    """What every backend owes the caller, whatever it solved with."""
+    assert result.touchstone.exists()
+    assert result.touchstone.suffix == f".s{n_ports}p"
+    assert result.s.shape[1:] == (n_ports, n_ports)
+    assert len(result.freq_hz) == result.s.shape[0]
+    rep = json.loads(result.report_path.read_text())
+    assert rep["backend"] == result.backend
+    assert rep["request"]["nets"] and rep["touchstone"]
+    for key in ("passivity_sv", "recip", "passive", "reciprocal",
+                "band_mode"):
+        assert key in rep["quality"], key
+    assert rep["warnings"] == result.warnings
+    # the warning list must tell the truth about the quality flags
+    assert any(w.startswith("not passive:") for w in result.warnings) \
+        == (not result.quality["passive"])
+    assert any(w.startswith("not reciprocal:") for w in result.warnings) \
+        == (not result.quality["reciprocal"])
+    return rep
+
+
+# ---------------------------------------------------------------- unit
+
+def test_request_validation():
+    with pytest.raises(ValueError, match="backend"):
+        RunRequest(backend="hfss", nets=("A",), f_max_hz=1e9)
+    with pytest.raises(ValueError, match="net"):
+        RunRequest(backend="mom", nets=(), f_max_hz=1e9)
+    with pytest.raises(ValueError, match="f_min_hz"):
+        RunRequest(backend="mom", nets=("A",), f_min_hz=2e9, f_max_hz=1e9)
+    with pytest.raises(ValueError, match="diff_pair"):
+        RunRequest(backend="mom", nets=("A",), f_max_hz=1e9,
+                   diff_pair=("A",))
+    r = RunRequest(backend="mom", nets=["A", "B"], f_max_hz=1e9,
+                   diff_pair=["A", "B"])
+    assert r.nets == ("A", "B") and r.diff_pair == ("A", "B")
+
+
+def test_mom_argv_matches_the_cli_parser(tmp_path):
+    """A request maps onto real `python -m mom` flags - parsed by the
+    CLI's own parser, so a renamed flag breaks here, not in the field."""
+    from mom.cli import build_parser
+    req = RunRequest(backend="mom", nets=("P", "N"), f_min_hz=0.5e9,
+                     f_max_hz=4e9, name="pair", points=7, gpu="off",
+                     diff_pair=("P", "N"),
+                     options={"cells_per_w": 4, "thick": True,
+                              "loss": "off", "debye": False})
+    args = build_parser().parse_args(mom_argv(req, tmp_path))
+    assert args.band == "0.5:4" and args.points == 7
+    assert args.diff == "P,N" and args.gpu == "off"
+    assert args.cells_per_w == 4 and args.thick is True
+    assert args.loss == "off" and args.debye is False
+    assert args.out == tmp_path and args.name == "pair"
+    # no band start -> single point at f_max
+    one = RunRequest(backend="mom", nets=("P",), f_max_hz=2e9)
+    assert build_parser().parse_args(mom_argv(one, tmp_path)).band == "2:2"
+
+
+def test_available_backends_reports_all_three():
+    av = available_backends()
+    assert set(av) == set(BACKENDS)
+    assert av["mom"][0] is True
+    for ok, reason in av.values():
+        assert isinstance(ok, bool) and reason
+
+
+def test_s_quality_flags():
+    thru = np.array([[[0, 1], [1, 0]]], complex)
+    q = s_quality(thru)
+    assert q["passive"] and q["reciprocal"]
+    assert abs(q["passivity_sv"] - 1) < 1e-12 and q["recip"] == 0
+    gain = np.array([[[0, 1.2], [1.2, 0]]], complex)
+    assert not s_quality(gain)["passive"]
+    isolator = np.array([[[0, 0], [0.9, 0]]], complex)
+    assert not s_quality(isolator)["reciprocal"]
+
+
+def test_gpu_probe_reports_a_reason_and_is_cached(monkeypatch):
+    """`import cupy` working is not the same as the GPU working (cupy
+    built for an older CUDA dies at the first kernel launch). The probe
+    returns (ok, reason) either way and never raises."""
+    import mom.gpu as mg
+    ok, why = mg.gpu_usable()
+    assert isinstance(ok, bool) and why
+    assert mg.gpu_usable() is mg._USABLE          # cached
+    monkeypatch.setattr(mg, "_USABLE", (False, "probe says no"))
+    assert available_backends()["mom"] == (
+        True, "CPU solve (GPU not usable: probe says no)")
+
+
+# ---------------------------------------------------------------- mom
+
+@pytest.mark.mom
+def test_mom_gpu_auto_falls_back_to_cpu_when_probe_fails(
+        tmp_path, monkeypatch, capsys):
+    """--gpu auto on a box whose GPU stack is broken must solve on the
+    CPU and say why - it used to crash inside the first cupy kernel."""
+    sys.path.insert(0, str(ROOT / "validation"))
+    import gen_p38_thick_board as tb
+    import mom.gpu as mg
+    monkeypatch.setattr(mg, "_USABLE", (False, "CUDA_ERROR_TEST"))
+    res = run(RunRequest(backend="mom", nets=("SIG",), f_max_hz=2e9,
+                         name="cpu", out_dir=tmp_path, gpu="auto",
+                         options={"cells_per_w": 4, "grid": 11}),
+              tb.thru_geom(12.0), progress=lambda m: None)
+    assert res.report["gpu"] is False and res.quality["passive"]
+    assert "GPU not usable (CUDA_ERROR_TEST); solving on CPU" \
+        in capsys.readouterr().out
+
+
+@pytest.mark.mom
+def test_mom_backend_end_to_end(tmp_path):
+    sys.path.insert(0, str(ROOT / "validation"))
+    import gen_p38_thick_board as tb
+    msgs = []
+    res = run(RunRequest(backend="mom", nets=("SIG",), f_min_hz=1e9,
+                         f_max_hz=3e9, name="tiny", out_dir=tmp_path,
+                         points=4, gpu="off",
+                         options={"cells_per_w": 4, "grid": 11}),
+              tb.thru_geom(12.0), progress=msgs.append)
+    rep = _check_artifacts(res, 2)
+    assert res.quality["passive"] and res.quality["reciprocal"]
+    assert rep["n_dofs"] > 100
+    # the wideband-honesty fields reach the caller
+    assert res.quality["band_mode"] in ("fit", "points_fallback")
+    assert res.quality["validity"]["dx_ok"] is True
+    if res.quality["band_mode"] == "points_fallback":
+        assert any("not trusted" in w for w in res.warnings)
+        assert len(res.freq_hz) == 4
+    else:
+        assert len(res.freq_hz) == 11
+    assert abs(_at(res, 2e9)[1, 0]) > 0.9       # a matched thru line
+
+
+@pytest.mark.mom
+def test_mom_backend_mixed_mode_and_box_mode_warning(tmp_path):
+    pytest.importorskip("scipy")
+    sys.path.insert(0, str(ROOT / "validation"))
+    import gen_p39_diff as gd
+    res = run(RunRequest(backend="mom", nets=("SIGP", "SIGN"),
+                         f_max_hz=2e9, name="pair", out_dir=tmp_path,
+                         gpu="off", diff_pair=("SIGP", "SIGN"),
+                         options={"cells_per_w": 4}),
+              gd.coupled_geom(10.0), progress=lambda m: None)
+    _check_artifacts(res, 4)
+    assert res.quality["band_mode"] == "single"
+    mm = res.mixed_mode
+    assert mm["labels"] == ["d1", "d2", "c1", "c2"]
+    assert mm["touchstone"].name == "pair_mm.s4p"
+    assert mm["s"].shape == (1, 4, 4)
+    assert res.quality["mm_passivity_sv"] <= 1 + 1e-8
+    # a band wide enough to contain the box's own resonances says so
+    wide = run(RunRequest(backend="mom", nets=("SIGP", "SIGN"),
+                          f_min_hz=1e9, f_max_hz=12e9, name="wide",
+                          out_dir=tmp_path / "wide", gpu="off", points=2,
+                          options={"cells_per_w": 4, "sweep": "linear"}),
+               gd.coupled_geom(10.0), progress=lambda m: None)
+    modes = wide.quality["validity"]["box_modes_in_band_ghz"]
+    assert modes, "expected shielded-box modes below 12 GHz"
+    assert any("box resonances" in w for w in wide.warnings)
+
+
+# ---------------------------------------------------------------- ffdtd
+
+@pytest.mark.gpu
+def test_ffdtd_backend_end_to_end(tmp_path):
+    ok, reason = available_backends()["ffdtd"]
+    if not ok:
+        pytest.skip(reason)
+    res = run(RunRequest(backend="ffdtd", nets=("SIG",), f_max_hz=6e9,
+                         name="msl", out_dir=tmp_path, nsteps=40000),
+              microstrip_board(), progress=lambda m: None)
+    rep = _check_artifacts(res, 2)
+    assert res.touchstone.name == "msl-ffdtd.s2p"
+    assert rep["engine"] == "ffdtd" and rep["cells"] > 50_000
+    lo, hi = res.quality["valid_band_hz"]
+    assert 1.1e9 < lo < 1.3e9 and hi == 6e9
+    s = _at(res, 2e9)
+    assert abs(s[1, 0]) > 0.93 and abs(s[0, 0]) < 0.12   # ~50 ohm thru
+    assert abs(abs(s[1, 0]) - abs(s[0, 1])) < 0.02
+    # measured on the dev box: sv 1.048 in band. The bar is a sanity
+    # bound; the exact number is recorded in the report + warning.
+    assert res.quality["passivity_sv"] < 1.15
+
+
+# ---------------------------------------------------------------- openems
+
+@pytest.mark.solver
+def test_openems_backend_end_to_end(tmp_path):
+    ok, reason = available_backends()["openems"]
+    if not ok:
+        pytest.skip(reason)
+    res = run(RunRequest(backend="openems", nets=("SIG",), f_max_hz=6e9,
+                         name="msl", out_dir=tmp_path, quick=True),
+              microstrip_board(), progress=lambda m: None)
+    rep = _check_artifacts(res, 2)
+    assert res.touchstone.name == "msl.s2p"
+    assert rep["engine"] == "openems" and len(rep["runs"]) == 2
+    z0 = res.quality["port_z0_ohm"]
+    assert all(40.0 < z < 62.0 for z in z0.values()), z0
+    s = _at(res, 2e9)
+    assert abs(s[1, 0]) > 0.93 and abs(s[0, 0]) < 0.12
+    assert res.quality["passivity_sv"] < 1.35
