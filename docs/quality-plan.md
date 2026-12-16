@@ -86,3 +86,95 @@ exercises changed.
   session). The change is mechanical: the file list became
   `-m 'cuda or multigpu'`, which selects the same files minus the CPU-only
   `test_ffdtd_driver`.
+
+---
+
+## Phase 1 — packaging
+
+### What changed
+
+- **One install.** Root `pyproject.toml` (`fieldforge` 0.1.0) exposes `pyff`,
+  `mom` and `fieldforge_gui`. Core deps are numpy, scipy, shapely; extras
+  `rf`, `plot`, `gpu`, `kicad`, `gui`, `io`, `dev`. Console scripts
+  `fieldforge-mom`, `fieldforge-migrate-cache`, `fieldforge-gui`. Ruff's rule
+  set (`F`) now lives there too.
+- **`pyff/pyff/` flattened to `pyff/`.** Not cosmetic: with the nested layout
+  an editable install is *shadowed* whenever you run from the repo root (the
+  outer `pyff/` directory wins as a namespace package and `import pyff.model`
+  fails) - and the documented entry point is `python -m mom ...` from the repo
+  root. Verified in a scratch project before choosing. After the flatten the
+  checkout and the install resolve to the same package. `git mv` kept history.
+  The two `core/` lookups that counted parent directories were adjusted
+  (`pyff/ffdtd.py`, `pyff/ffdtd_solver.py`).
+- **No path injection in the packages.** Removed: the root `conftest.py`
+  (its only content was the `sys.path` hack), the hack in `mom/cli.py`, both
+  in `kicad-plugin/fieldforge_gui/app.py`, and the redundant one in
+  `kicad-plugin/plugin_entry.py` (Python already puts a script's directory on
+  the path; the entry point now prints an install hint if `pyff` is missing).
+  Tests no longer insert the repo root or `pyff/`.
+- **Pickle is off the product path.**
+  - Geometry cache -> `pyff/geomcache.py`: versioned JSON
+    (`fieldforge-geometry-cache`, `cache_version` 1, optional gzip), each
+    entry carrying BoardGeometry's own `schema_version`.
+  - Bridge (model) cache -> `mom/modelio.py`: `.npz` read with
+    `allow_pickle=False`, `model_version` 1; the model is rebuilt through the
+    same `MultiRooftopZ` constructor the bridge uses. The cache key is now a
+    hash of canonical JSON instead of pickle bytes.
+  - `python -m mom` refuses `.pkl` input with the conversion command.
+  - `python -m mom.migrate_cache old.pkl` converts geometry caches and bridged
+    models one way. It unpickles through an allowlist (FieldForge model
+    classes + numpy array reconstruction), so a foreign pickle is refused,
+    not executed.
+  - Validation drivers that read or write these caches were moved to the new
+    formats (`gen_p33/p34/p35/p36/p38/p39_*`, `gen_coupon_v1`, `p40_*`).
+- **One Touchstone module.** `mom/touchstone.py` is the only file writer;
+  `pyff.touchstone.write_touchstone` assembles the network and delegates.
+  The reader now also takes measured-file dialects (Hz/kHz/MHz/GHz, RI/MA/DB,
+  arbitrary wrapping, port count from the `.sNp` suffix) - Phase 4's
+  correlation tool needs that.
+- Two test files used class-scoped fixtures defined as instance methods,
+  which pytest 10 removes; hoisted to module level (same scope, same tests).
+
+### Verified
+
+| Check | Result |
+|---|---|
+| Fresh venv (`python -m venv`, `pip install -e ".[dev]"`), `pytest` entry script, `CUDA_VISIBLE_DEVICES=` - **unit tier** | **97 passed, 0 skipped** (numpy 2.2.6, scipy 1.15.3, pytest 9.2) |
+| same venv - **mom tier** | **82 passed, 3 skipped** (cupy), 4m19s |
+| `import pyff, mom, fieldforge_gui` from `/tmp` and from the repo root in that venv | both resolve to the checkout |
+| `grep sys.path mom pyff kicad-plugin ci` | no matches |
+| Dev box, `pytest tests -m "not kicad and not solver"` | **225 passed, 11 skipped** (14m30s; GPU kernel + board-solver gates included) |
+| Dev box, `pytest -m kicad` | 18 passed |
+| Cache fidelity on the real banked files (read-only): 10 bridge models, 6 geometry caches (29 geometries) | every one round-trips to an equal object; model files shrink ~1000x (27 MB pickle -> 26 kB npz) |
+| `mom.migrate_cache` on a pickle whose `__reduce__` calls `os.system` | refused (`refusing to load posix.system`) |
+| Golden gate vs the pre-refactor tree (see Phase 3) | bitwise match |
+
+The fresh venv deliberately used the `pytest` console script, not
+`python -m pytest`: the latter puts the working directory on the import path,
+which would hide a broken install. Three dev dependencies the unit tier
+needs were found this way and added to the `dev` extra (`h5py`, `pyvista`;
+`gmsh`/`gdstk` were already listed).
+
+### Deferred / things to know
+
+- **Existing `.pkl` files are not converted for you.** `out/`, `experiments/`
+  and `.m34_work/` are untouched by design. Run
+  `python -m mom.migrate_cache <file.pkl>` on the geometry caches you still
+  use (it writes `<stem>.ffgeo.json.gz` next to them). Old `.bridge_cache/*.pkl`
+  files are simply never hit again: the CLI re-bridges once and writes `.npz`.
+  That costs one re-rasterization per board (jetson_can: about an hour of CPU,
+  once).
+- **Lab boxes are not reinstalled.** The remote tiers run `python -m pytest`
+  from the rsync'd checkout, which resolves `pyff`/`mom` from the repo root
+  after the flatten - no install step was added and none was tested there.
+- **Mixed-license distribution.** One wheel now carries Apache-2.0 code
+  (`pyff`, `mom`) and the GPL-3.0-or-later panel (`fieldforge_gui`); the
+  metadata says `Apache-2.0 AND GPL-3.0-or-later`. The one-way import boundary
+  from `docs/licenses.md` is unchanged. If you ever publish wheels and want an
+  Apache-only artifact, split the panel into its own distribution - a
+  packaging decision, not a code change.
+- Validation scripts still insert the repo root / `validation/` on `sys.path`
+  so they run standalone on boxes without an install; they are scripts, not
+  packages. Tests keep the `validation/` insert for the same reason.
+- `validation/reports/*.json` mention old `pyff/pyff/...` paths in banked
+  tracebacks. Banked data was left as recorded.
