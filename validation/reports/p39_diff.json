@@ -155,14 +155,119 @@
   "rc": 0,
   "band_mode": "points_fallback",
   "n_stations": 4,
-  "mm_passivity_sv": 1.0000000000129805,
-  "mm_recip": 1.221447771814843e-11,
-  "zdiff_ohm": 102.82,
+  "mm_passivity_sv": 0.9999691659042917,
+  "mm_recip": 8.170227222883067e-10,
+  "grid": {
+   "nx": 269,
+   "ny": 363,
+   "dx_mm": 0.02751,
+   "dy_mm": 0.11017,
+   "mode": "sandwich",
+   "levels": [
+    "In2.Cu"
+   ]
+  },
+  "n_dofs": 6709,
+  "cells_across_w": 4.0,
+  "cross_section": {
+   "w_mm": 0.11,
+   "pitch_mm": 0.9,
+   "b_mm": 0.441428,
+   "er": 4.5
+  },
+  "zdiff_ohm": 135.89,
+  "zdiff_cohn_ohm": 131.98,
+  "zdiff_err_pct": 2.96,
+  "n_z_points": 3,
+  "points_below_box_mode": [
+   {
+    "f_ghz": 0.2,
+    "a": 0.963,
+    "z_ohm": 137.68,
+    "used": false
+   },
+   {
+    "f_ghz": 0.4522,
+    "a": 0.818,
+    "z_ohm": 136.83,
+    "used": false
+   },
+   {
+    "f_ghz": 0.7043,
+    "a": 0.58,
+    "z_ohm": 136.45,
+    "used": false
+   },
+   {
+    "f_ghz": 0.9565,
+    "a": 0.276,
+    "z_ohm": 136.17,
+    "used": true
+   },
+   {
+    "f_ghz": 1.2087,
+    "a": 0.067,
+    "z_ohm": 135.89,
+    "used": true
+   },
+   {
+    "f_ghz": 1.4609,
+    "a": 0.39,
+    "z_ohm": 135.56,
+    "used": true
+   },
+   {
+    "f_ghz": 1.713,
+    "a": 0.674,
+    "z_ohm": 135.08,
+    "used": false
+   }
+  ],
   "zdiff_rule_ohm": 85.0,
-  "zdiff_dev_pct": 20.96,
-  "n_z_points": 4,
-  "note": "recorded, not gated: 0.11 mm trace at 2 cells/w (edge basis = convicted blocker); single-ended-leg context has no return-coupling error but coarse-width Z0 bias",
-  "wall_s": 1878.5
+  "zdiff_vs_rule_pct": 59.87,
+  "rule_note": "not gated: the cross-section in the board file (0.11 mm traces on a 0.90 mm pitch, 0.221 mm of er 4.5 to each plane) is a 132 ohm pair analytically, so no solver should return 85 here. The stackup is seven equal dielectrics - it looks like a placeholder, not the fab stack",
+  "gate": true,
+  "date": "2026-12-16",
+  "wall_s": 1693.8,
+  "before": {
+   "grid": {
+    "nx": 148,
+    "ny": 800,
+    "dx_mm": 0.05,
+    "mode": "sandwich",
+    "levels": [
+     "In2.Cu"
+    ]
+   },
+   "n_dofs": 7016,
+   "zdiff_ohm": 143.31,
+   "zdiff_err_pct": 8.58,
+   "points_below_box_mode": [
+    {
+     "f_ghz": 0.2,
+     "a": 0.964,
+     "z_ohm": 143.72,
+     "used": false
+    },
+    {
+     "f_ghz": 0.7273,
+     "a": 0.559,
+     "z_ohm": 143.61,
+     "used": false
+    },
+    {
+     "f_ghz": 1.2545,
+     "a": 0.114,
+     "z_ohm": 143.31,
+     "used": true
+    }
+   ],
+   "as_first_banked": {
+    "zdiff_ohm": 102.82,
+    "vs_rule_pct": 20.96,
+    "why_wrong": "median of sqrt(B/C) over 0.8-3 GHz read from the mixed-mode file: taps terminated in 100 ohm across the line, and two of the four points sat at the first box mode and the half-wave pole (105.7, 21.4, 99.9 ohm next to one good 142.5)"
+   }
+  }
  },
  "summary": {
   "date": "2026-08-04",
@@ -171,7 +276,7 @@
    "diff_pair": true,
    "edge_product": "CONVICTED_BLOCKER",
    "wideband": true,
-   "pair_proof": "recorded (no hard gate): zdiff 102.82 vs 85",
+   "pair_proof": "True: zdiff 135.89 vs Cohn 131.98 (+2.96%), re-banked 2026-12-16 - was 'recorded (no hard gate): zdiff 102.82 vs 85'",
    "coupon_v1": true
   },
   "mom_tier_local": "68 passed + 3 skipped, 4m39s (niced)",
