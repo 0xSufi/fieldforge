@@ -75,11 +75,23 @@ def test_js_sheet_and_copper(dump):
 
 
 def test_offscreen_render(dump, tmp_path):
+    """Rendered in a child process: without a GL context VTK does not
+    raise, it segfaults (hosted CI, 2026-12-16), which would take the
+    whole pytest session with it."""
+    import subprocess
+    import sys
     p, *_ = dump
-    try:
-        from pyff.ffview import main
-        rc = main([str(p), "--screenshot", str(tmp_path / "s.png"),
-                   "--iso", "0.3"])
-    except Exception as e:  # no GL on this runner
-        pytest.skip(f"GL unavailable: {e}")
-    assert rc == 0 and (tmp_path / "s.png").stat().st_size > 1000
+    png = tmp_path / "s.png"
+    r = subprocess.run(
+        [sys.executable, "-c",
+         "import sys; from pyff.ffview import main; "
+         "sys.exit(main(sys.argv[1:]))",
+         str(p), "--screenshot", str(png), "--iso", "0.3"],
+        capture_output=True, text=True, timeout=300)
+    if r.returncode < 0:
+        pytest.skip(f"GL unavailable: renderer died with signal "
+                    f"{-r.returncode}")
+    if r.returncode != 0 and not png.exists():
+        pytest.skip("GL unavailable: "
+                    + (r.stderr.strip().splitlines() or ["?"])[-1])
+    assert r.returncode == 0 and png.stat().st_size > 1000

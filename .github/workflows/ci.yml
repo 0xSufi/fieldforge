@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # Hosted CI: the CPU tiers only (unit + mom). GPU / KiCad / openEMS
 # tiers need lab hardware and stay on ./ci/run_ci.sh (cuda, gpu-solver,
-# kicad, solver, *-ws3, *-server). Tests that need a CUDA device, cupy,
-# gmsh GL or fetched test boards skip cleanly here.
+# kicad, solver, *-ws3, *-server). Tests that need a CUDA device, cupy
+# or fetched test boards skip cleanly here. gmsh and the off-screen VTK
+# render need GL libraries and a display, which a bare runner lacks:
+# without them gmsh fails to load and VTK segfaults (first hosted run,
+# 2026-12-16), so they are installed and the tiers run under Xvfb.
 name: ci
 
 on:
@@ -43,7 +46,13 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
+      - name: System libraries (gmsh, off-screen VTK)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb libgl1 libglu1-mesa libegl1 libosmesa6 \
+            libxrender1 libxcursor1 libxft2 libxinerama1 libxfixes3
       - name: Unit tier
-        run: ./ci/run_ci.sh unit
+        run: xvfb-run -a ./ci/run_ci.sh unit
       - name: MoM tier
-        run: ./ci/run_ci.sh mom
+        run: xvfb-run -a ./ci/run_ci.sh mom
