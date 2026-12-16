@@ -1,7 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """Golden outputs for the refactor-sensitive product path (quality plan,
 phase 3): the board bridge (mom.board.board_to_mom_ml), the product CLI
-(python -m mom) and the FDTD material rasterizer.
+(python -m mom), the FDTD material rasterizer and the board mesh-spec
+builder (pyff.board_sim.build_board_simspec). Error paths are banked too:
+the message each rejected input produces.
+
+The case list was extended until the goldens execute the targets almost
+line for line (measured with coverage: bridge 312 of 320 lines, rasterizer
+203/204, mesh spec all, CLI solve all but GPU/plot/corrupt-cache lines).
 
   python validation/gen_golden_mom.py --bank    # (re)write the goldens
   python validation/gen_golden_mom.py --check   # compare, exit 1 on drift
@@ -142,6 +148,201 @@ def fdtd_geom():
         nets=("SIG", "GND"))
 
 
+def mirrored_geom(a_mm=16.0, b_mm=8.4):
+    """Plane on top, strip on the bottom: the z-mirrored outer-routing
+    case (tests/test_mom_m34 flip fixture)."""
+    from pyff.model import (BoardGeometry, CopperLayerGeometry,
+                            LayerRole, Stackup, StackupLayer)
+    st = Stackup(layers=(
+        StackupLayer("In1.Cu", LayerRole.COPPER, 0, kicad_layer=1),
+        StackupLayer("core1", LayerRole.DIELECTRIC_CORE, 1_000_000,
+                     epsilon_r=2.2),
+        StackupLayer("B.Cu", LayerRole.COPPER, 0, kicad_layer=34)))
+    return BoardGeometry(
+        source="synthetic://m34-flip", stackup=st,
+        outline=_rect(0, 0, a_mm, b_mm),
+        copper=(CopperLayerGeometry("In1.Cu", (_rect(0, 0, a_mm, b_mm),),
+                                    net="GND"),
+                CopperLayerGeometry("B.Cu", (_rect(0, 3.6, a_mm, 4.8),),
+                                    net="SIG")),
+        nets=("SIG", "GND"))
+
+
+def pour_metal_geom(ports=True):
+    """Coplanar pours + plane, bridged with plane_cover > 1 so NO layer
+    qualifies as a reference: every layer becomes modeled metal
+    (pour-as-metal mode). With `ports`, pad sites become series-V span
+    ports; without, the bridge places auto end feeds. One stitching via
+    (span DOF) and one via to a copperless layer (skipped)."""
+    from dataclasses import replace
+
+    from pyff.model import PortSpec, Via
+    nm = 1_000_000
+    g = microstrip_geom(pour_gap=(2.4, 6.0))
+    vias = (Via(x_nm=8 * nm, y_nm=int(1.2 * nm), drill_nm=300_000,
+                diameter_nm=600_000, from_layer="In1.Cu",
+                to_layer="B.Cu", net="GND"),
+            Via(x_nm=4 * nm, y_nm=int(7.2 * nm), drill_nm=300_000,
+                diameter_nm=600_000, from_layer="F.Cu",
+                to_layer="In1.Cu", net="GND"))
+    pp = (PortSpec("P1", int(0.6 * nm), int(4.2 * nm), "In1.Cu", "SIG"),
+          PortSpec("P2", int(15.4 * nm), int(4.2 * nm), "In1.Cu", "SIG"),
+          PortSpec("PX", int(8 * nm), int(4.2 * nm), "F.Cu", "SIG")
+          ) if ports else ()
+    return replace(g, vias=vias, ports=pp)
+
+
+def vias_geom():
+    """Two routed levels in a reference sandwich with every via kind the
+    bridge distinguishes (35 um copper so plane crossings have length):
+
+      span        In1->In2 signal via between modeled levels
+      stub        In2->B.Cu leaves the stack, nothing on B.Cu: residual
+                  barrel past the floor plane (iport + stub descriptor)
+      feed        In2->B.Cu landing on same-net B.Cu copper (iport, no
+                  stub: that branch is the feed)
+      through     F.Cu->B.Cu, neither end modeled: ties the levels it
+                  passes, truncation iport, stub
+      stitch      GND F.Cu->In3 through a pour island on In1
+      below       GND In3->B.Cu, passes no modeled level (skipped)
+
+    plus signal copper on a reference layer (truncated), pour islands on
+    a modeled level (one floating, one stitched, one at the wall), and
+    pad sites that are kept / off-net / outside the window / on a cell
+    with no signal metal at the port level."""
+    from pyff.model import (BoardGeometry, CopperLayerGeometry,
+                            LayerRole, PortSpec, Stackup, StackupLayer,
+                            Via)
+    nm = 1_000_000
+    cu = 35_000
+
+    def die(name, t_mm):
+        return StackupLayer(name, LayerRole.DIELECTRIC_CORE,
+                            int(t_mm * nm), epsilon_r=4.0,
+                            loss_tangent=0.02)
+    st = Stackup(layers=(
+        StackupLayer("F.Cu", LayerRole.COPPER, cu, kicad_layer=3),
+        die("core1", 0.2),
+        StackupLayer("In1.Cu", LayerRole.COPPER, cu, kicad_layer=1),
+        die("core2", 0.2),
+        StackupLayer("In2.Cu", LayerRole.COPPER, cu, kicad_layer=2),
+        die("core3", 0.2),
+        StackupLayer("In3.Cu", LayerRole.COPPER, cu, kicad_layer=4),
+        die("core4", 0.4),
+        StackupLayer("B.Cu", LayerRole.COPPER, cu, kicad_layer=34)))
+    full = _rect(0, 0, 12, 8)
+
+    def via(x, y, a, b, net="SIG"):
+        return Via(x_nm=int(x * nm), y_nm=int(y * nm), drill_nm=300_000,
+                   diameter_nm=600_000, from_layer=a, to_layer=b, net=net)
+
+    def port(name, x, y, layer, net="SIG"):
+        return PortSpec(name, int(x * nm), int(y * nm), layer, net)
+    return BoardGeometry(
+        source="synthetic://golden-vias", stackup=st, outline=full,
+        copper=(
+            CopperLayerGeometry("F.Cu", (full,), net="GND"),
+            CopperLayerGeometry("In1.Cu", (_rect(1, 3.6, 6, 4.4),),
+                                net="SIG"),
+            CopperLayerGeometry("In1.Cu", (_rect(8, 6, 10, 7.5),
+                                           _rect(1, 6, 3, 7.5),
+                                           _rect(0, 0.2, 3, 1.2)),
+                                net="GND"),
+            CopperLayerGeometry("In2.Cu", (_rect(5, 3.6, 11, 4.4),),
+                                net="SIG"),
+            CopperLayerGeometry("In3.Cu", (full,), net="GND"),
+            CopperLayerGeometry("In3.Cu", (_rect(8.7, 3.7, 9.3, 4.3),),
+                                net="SIG"),
+            CopperLayerGeometry("B.Cu", (_rect(10.2, 3.6, 11, 4.4),),
+                                net="SIG")),
+        vias=(via(5.3, 4.0, "In1.Cu", "In2.Cu"),
+              via(9.0, 4.0, "In2.Cu", "B.Cu"),
+              via(10.6, 4.0, "In2.Cu", "B.Cu"),
+              via(5.8, 4.0, "F.Cu", "B.Cu"),
+              via(2.0, 6.7, "F.Cu", "In3.Cu", net="GND"),
+              via(6.0, 1.0, "In3.Cu", "B.Cu", net="GND")),
+        ports=(port("P1", 1.2, 4.0, "In1.Cu"),
+               port("P2", 7.0, 4.0, "In2.Cu"),
+               port("PG", 2.0, 0.7, "In1.Cu", net="GND"),
+               port("PO", 20.0, 4.0, "In2.Cu")),
+        nets=("SIG", "GND"))
+
+
+def bridged_fdtd_geom():
+    """Two nets joined by a C bridge (plus an R, which the rasterizer
+    skips), a pour hugging both, a polygon outside the grid and a via
+    thinner than a cell - the rasterizer branches fdtd_geom misses."""
+    from dataclasses import replace
+
+    from pyff.model import Bridge, CopperLayerGeometry, Polygon, Via
+    g = fdtd_geom()
+    a = Polygon(outline=((0, 0), (4_000_000, 0), (4_000_000, 300_000),
+                         (0, 300_000)))
+    b = Polygon(outline=((5_000_000, 0), (10_000_000, 0),
+                         (10_000_000, 300_000), (5_000_000, 300_000)))
+    pour = Polygon(outline=((-1_000_000, 500_000), (11_000_000, 500_000),
+                            (11_000_000, 1_300_000),
+                            (-1_000_000, 1_300_000)))
+    far = Polygon(outline=((100_000_000, 0), (101_000_000, 0),
+                           (101_000_000, 300_000), (100_000_000, 300_000)))
+    copper = (CopperLayerGeometry("F.Cu", (a,), net="A"),
+              CopperLayerGeometry("F.Cu", (b,), net="B"),
+              CopperLayerGeometry("F.Cu", (pour,), net="GND"),
+              CopperLayerGeometry("F.Cu", (far,), net="FAR"),
+              g.copper[1])
+    bridges = (Bridge("C1", "100pF", "C", 4_000_000, 150_000,
+                      5_000_000, 150_000, "F.Cu", "A", "B"),
+               Bridge("R1", "50", "R", 2_000_000, 150_000,
+                      2_000_000, 900_000, "F.Cu", "A", "GND"))
+    vias = g.vias + (Via(x_nm=9_130_000, y_nm=870_000, drill_nm=50_000,
+                         diameter_nm=80_000, from_layer="F.Cu",
+                         to_layer="In1.Cu", net="GND"),)
+    return replace(g, copper=copper, bridges=bridges, vias=vias,
+                   nets=("A", "B", "GND", "FAR"))
+
+
+def simspec_board(vertical=False):
+    """Microstrip with end ports, a diagonal jog, a pour near the signal
+    and one far from it - drives every grid rule of
+    build_board_simspec. `vertical` swaps x and y (y-directed ports)."""
+    from pyff.model import (BoardGeometry, CopperLayerGeometry,
+                            LayerRole, Polygon, PortSpec, Stackup,
+                            StackupLayer)
+    nm = 1_000_000
+
+    def poly(*pts):
+        if vertical:
+            pts = [(y, x) for x, y in pts]
+        return Polygon(outline=tuple((int(x * nm), int(y * nm))
+                                     for x, y in pts))
+
+    def port(name, x, y, d):
+        if vertical:
+            x, y, d = y, x, d.replace("x", "y")
+        return PortSpec(name, int(x * nm), int(y * nm), "F.Cu", "SIG",
+                        direction=d, width_nm=int(w * nm))
+    st = Stackup(layers=(
+        StackupLayer("F.Cu", LayerRole.COPPER, 35_000, kicad_layer=0),
+        StackupLayer("core", LayerRole.DIELECTRIC_CORE, 1_600_000,
+                     epsilon_r=4.3, loss_tangent=0.02),
+        StackupLayer("B.Cu", LayerRole.COPPER, 35_000, kicad_layer=34)))
+    w = 3.0
+    sig = (poly((0, -1.5), (8, -1.5), (8, 1.5), (0, 1.5)),
+           poly((8, -1.5), (14, 4.5), (14, 7.5), (8, 1.5)),
+           poly((14, 4.5), (22, 4.5), (22, 7.5), (14, 7.5)))
+    pours = (poly((0, 4), (6, 4), (9, 7), (9, 12), (0, 12)),
+             poly((0, -20), (22, -20), (22, -15), (0, -15)))
+    return BoardGeometry(
+        source="synthetic://golden-simspec", stackup=st,
+        copper=(CopperLayerGeometry("F.Cu", sig, net="SIG"),
+                CopperLayerGeometry("F.Cu", pours, net="GND"),
+                CopperLayerGeometry("B.Cu", (poly((-6, -24), (28, -24),
+                                                  (28, 16), (-6, 16)),),
+                                    net="GND")),
+        ports=(port("P1", 0, 0, "+x"), port("P2", 22, 6, "-x")),
+        nets=("SIG", "GND"))
+
+
 # ---------------------------------------------------------------- cases
 
 def bridge_cases():
@@ -169,6 +370,46 @@ def bridge_cases():
         "pair_lossy_thick": (gd.coupled_geom(10.0),
                              dict(cells_per_w=4, sigma=5.8e7, tan_d=0.02,
                                   thickness_um="stackup"), 2e9),
+        # ---- added before the bridge split: branches the cases above
+        # never reach (measured with coverage) ----
+        "flip": (mirrored_geom(), dict(dx_mm=0.3), 2e9),
+        "pour_metal_ports": (pour_metal_geom(True),
+                             dict(dx_mm=0.3, plane_cover=1.01), 2e9),
+        "pour_metal_auto": (pour_metal_geom(False),
+                            dict(dx_mm=0.3, plane_cover=1.01), None),
+        "vias": (vias_geom(), dict(cells_per_w=4), 2e9),
+        "vias_lossy": (vias_geom(), dict(cells_per_w=4, sigma=5.8e7,
+                                         tan_d=0.02,
+                                         antipad_clear_mm=0.4), None),
+        "vias_drop": (vias_geom(), dict(cells_per_w=4, pour_mode="drop"),
+                      None),
+        "coarsened": (thru, dict(cells_per_w=8, dense_cap=400), None),
+    }
+
+
+def bridge_error_cases():
+    """name -> (geometry, kwargs): each must raise BridgeError; the
+    message is the golden."""
+    from dataclasses import replace
+
+    import gen_p38_thick_board as tb
+    thru = tb.thru_geom(12.0)
+    strip_only = microstrip_geom()
+    strip_only = replace(strip_only, copper=strip_only.copper[:1])
+    planes = microstrip_geom()
+    planes = replace(planes, copper=(
+        replace(planes.copper[0], net="GND",
+                polygons=(_rect(0, 0, 16.0, 8.4),)),
+        planes.copper[1],
+        replace(planes.copper[0], polygons=(_rect(4, 3.6, 5, 4.8),))))
+    return {
+        "no_routed": (planes, dict(dx_mm=0.3)),
+        "too_dense": (thru, dict(cells_per_w=4, dense_cap=100)),
+        "thick_multilevel": (vias_geom(), dict(cells_per_w=4,
+                                               thickness_um=35.0)),
+        "thick_too_thick": (thru, dict(cells_per_w=4,
+                                       thickness_um=5000.0)),
+        "pour_metal_no_facing": (strip_only, dict(dx_mm=0.3)),
     }
 
 
@@ -189,6 +430,41 @@ def cli_cases():
                                       "SIGP,SIGN"]),
         "cli_area": ("padstack", "trap", ["--band", "2:2",
                                           "--level-pick", "area"]),
+        # ---- added before the solve_geometry split ----
+        "cli_fit": ("thru", "tiny", ["--band", "1:3", "--points", "12",
+                                     "--grid", "11"]),
+        "cli_wide": ("thru", "tiny", ["--band", "10:40", "--sweep",
+                                      "linear", "--points", "2"]),
+        "cli_stub": ("vias", "vias", ["--band", "2:2", "--via-stub",
+                                      "on"]),
+        "cli_stub_debye": ("vias", "vias", ["--band", "20:20",
+                                            "--via-stub", "on",
+                                            "--debye"]),
+        "cli_stub_off": ("vias", "vias", ["--band", "20:20"]),
+        "cli_spectral": ("thru", "tiny", ["--band", "2:2", "--solver",
+                                          "spectral"]),
+        "cli_cached": ("thru", "tiny", ["--band", "2:2"]),
+    }
+
+
+# cases run twice into the same --out: the second run must hit the bridge
+# cache and write the same answer
+CLI_REPEAT = ("cli_cached",)
+
+
+def cli_error_cases():
+    """name -> (geometry key, entry name, argv): each must exit with a
+    message; the message is the golden."""
+    return {
+        "rough_needs_loss": ("thru", "tiny", ["--loss", "off",
+                                              "--roughness",
+                                              "hammerstad:1.0"]),
+        "debye_needs_tand": ("thru", "tiny", ["--loss", "5.8e7",
+                                              "--debye"]),
+        "edge_blocked": ("thru", "tiny", ["--edge"]),
+        "diff_arity": ("pair", "pair", ["--diff", "SIGP"]),
+        "bridge_error_propagates": ("thru", "tiny", ["--dense-cap",
+                                                     "100"]),
     }
 
 
@@ -229,6 +505,14 @@ def run_bridge(out):
             s, y = solve_iports(m, f)
             out[f"bridge/{key}/s"] = np.asarray(s, complex)
             out[f"bridge/{key}/y"] = np.asarray(y, complex)
+    from mom.board import BridgeError
+    for key, (g, kw) in bridge_error_cases().items():
+        try:
+            board_to_mom_ml(g, **kw)
+            msg = "NO ERROR"
+        except BridgeError as e:
+            msg = str(e)
+        out[f"bridge_err/{key}/json"] = np.array(json.dumps(msg))
 
 
 def run_cli(out):
@@ -237,16 +521,36 @@ def run_cli(out):
     from mom.cli import main as cli_main
     from mom.touchstone import read_touchstone
     geoms = {"thru": tb.thru_geom(12.0), "pair": gd.coupled_geom(10.0),
-             "padstack": padstack_geom()}
+             "padstack": padstack_geom(), "vias": vias_geom()}
+    for key, (gk, name, extra) in cli_error_cases().items():
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            cache = _write_cache(td / "in", name, geoms[gk])
+            argv = [str(cache), "--name", name, "--gpu", "off",
+                    "--cells-per-w", "4", "--band", "2:2",
+                    "--out", str(td / "o")] + extra
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    cli_main(argv)
+                msg = "NO ERROR"
+            except SystemExit as e:
+                msg = f"SystemExit: {e.code}"
+            except Exception as e:              # noqa: BLE001
+                msg = f"{type(e).__name__}: {e}"
+        out[f"cli_err/{key}/json"] = np.array(json.dumps(msg))
     for key, (gk, name, extra) in cli_cases().items():
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
             cache = _write_cache(td / "in", name, geoms[gk])
             argv = [str(cache), "--name", name, "--gpu", "off",
                     "--cells-per-w", "4", "--out", str(td / "o")] + extra
-            with contextlib.redirect_stdout(io.StringIO()):
-                rc = cli_main(argv)
-            assert rc == 0, key
+            for _rep in range(2 if key in CLI_REPEAT else 1):
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    rc = cli_main(argv)
+                assert rc == 0, key
+            if key in CLI_REPEAT:
+                assert "bridge cache hit" in buf.getvalue(), key
             rep = json.loads((td / "o" / f"{name}.report.json").read_text())
             for k in VOLATILE:
                 rep.pop(k, None)
@@ -275,6 +579,10 @@ def run_raster(out):
     cases = {
         "via_line": (g, lx, ly, lz, None),
         "via_line_lossy": (g, lx, ly, lz, 3e9),
+        "bridged": (bridged_fdtd_geom(), lx, ly, lz, 3e9),
+        "bridged_coarse": (bridged_fdtd_geom(),
+                           list(np.linspace(-1.0, 11.0, 17)),
+                           list(np.linspace(-1.0, 1.3, 7)), lz, None),
         "coupon": (spec.geometry, list(spec.grid_x), list(spec.grid_y),
                    list(spec.grid_z), None),
     }
@@ -287,7 +595,39 @@ def run_raster(out):
         out[f"raster/{key}/kap"] = np.asarray(kap, float)
 
 
-def compute(parts=("bridge", "cli", "raster")):
+def run_simspec(out):
+    """build_board_simspec: the whole SimSpec (grid lines, ports,
+    excitation) as its own JSON."""
+    from pyff.board_sim import build_board_simspec, ports_from_geometry
+    board = simspec_board()
+    cases = {
+        "board_all": (board, dict(fmax_hz=6e9)),
+        "board_refined": (board, dict(fmax_hz=6e9, refine_nets=["SIG"])),
+        "board_term": (board, dict(fmax_hz=10e9, refine_nets=["SIG"],
+                                   terminate_only={2},
+                                   metal_cells_per_w=4.0)),
+        "board_capped": (board, dict(fmax_hz=6e9, max_polygon_edges=6)),
+        "board_vertical": (simspec_board(vertical=True),
+                           dict(fmax_hz=6e9, refine_nets=["SIG"])),
+    }
+    for key, (geo, kw) in cases.items():
+        ports = ports_from_geometry(geo)
+        for exc in (ports[0].number, ports[-1].number):
+            spec = build_board_simspec(geo, ports, excite_port=exc,
+                                       name=key, **kw)
+            doc = json.loads(spec.to_json())
+            doc.pop("geometry")
+            out[f"simspec/{key}_exc{exc}/json"] = np.array(
+                json.dumps(doc, sort_keys=True))
+            for ax in "xyz":
+                out[f"simspec/{key}_exc{exc}/grid_{ax}"] = np.asarray(
+                    getattr(spec, f"grid_{ax}"), float)
+
+
+PARTS = ("bridge", "cli", "raster", "simspec")
+
+
+def compute(parts=PARTS):
     out = {}
     if "bridge" in parts:
         run_bridge(out)
@@ -295,6 +635,8 @@ def compute(parts=("bridge", "cli", "raster")):
         run_cli(out)
     if "raster" in parts:
         run_raster(out)
+    if "simspec" in parts:
+        run_simspec(out)
     return out
 
 
