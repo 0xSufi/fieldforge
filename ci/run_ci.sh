@@ -13,8 +13,10 @@
 #   ./ci/run_ci.sh server   - dispatch 'all' + 128-thread baseline on binyu@server
 #
 # Exit code != 0 on any failure. Solver tiers need ~/opt/openEMS.
-# Imports resolve from the checkout ('python3 -m pytest' puts the repo
-# root on the path) or from 'pip install -e .' - no path hacks either way.
+# pyff and mom resolve from the checkout ('python3 -m pytest' puts the
+# repo root on the path); the unit and kicad tiers also test the panel
+# (fieldforge_gui, under kicad-plugin/), which needs 'pip install -e .'
+# - they stop with that instruction if it is missing. No path hacks.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -27,8 +29,17 @@ UNIT_EXPR="not (mom or kicad or solver or cuda or gpu or multigpu)"
 # which skip cleanly on single-GPU nodes)
 CUDA_LAB_EXPR="cuda or multigpu"
 
-run_unit()   { python3 -m pytest -m "$UNIT_EXPR" -q; }
-run_kicad()  { python3 -m pytest -m kicad -q; }
+# pyff and mom resolve from the checkout, but fieldforge_gui lives under
+# kicad-plugin/ and is only importable once the project is installed.
+need_install() {
+  python3 -c "import fieldforge_gui" 2>/dev/null || {
+    echo "FATAL: fieldforge is not installed in $(command -v python3)." >&2
+    echo "       Run: pip install -e '.[dev]'   (from the repo root)" >&2
+    exit 2; }
+}
+
+run_unit()   { need_install; python3 -m pytest -m "$UNIT_EXPR" -q; }
+run_kicad()  { need_install; python3 -m pytest -m kicad -q; }
 run_solver() { python3 -m pytest -m solver -q; }
 run_cuda()   { python3 -m pytest -m cuda -q; \
                python3 ci/perf_guard.py; }
