@@ -204,32 +204,12 @@ def clip_geometry(geometry: BoardGeometry, nets: list[str],
                    ports=ports)
 
 
-def build_board_simspec(
-    geometry: BoardGeometry,
-    ports: list[BoardPort],
-    excite_port: int,
-    fmax_hz: float = 20e9,
-    name: str = "board",
-    margin_xy_mm: float = 3.0,
-    air_factor: float = 4.0,
-    metal_cells_per_w: float = 6.0,
-    lambda_cells: float = 20.0,
-    max_polygon_edges: int = 2000,
-    refine_nets: list[str] | None = None,
-    terminate_only: set[int] | None = None,
-) -> SimSpec:
-    """One single-excitation SimSpec. Call once per port for full S-params."""
-    eps_max = max((l.epsilon_r or 1.0) for l in geometry.stackup.layers
-                  if l.role in (LayerRole.DIELECTRIC_CORE, LayerRole.DIELECTRIC_PREPREG))
-    lam_min = C0_MM / (fmax_hz * eps_max ** 0.5)
-    min_w = min(p.width_mm for p in ports)
-    spec = GridSpec(metal_res=min_w / metal_cells_per_w,
-                    max_res=lam_min / lambda_cells)
-    gb = GridBuilder(spec)
-
-    # copper polygons drive the xy grid; 1/3-2/3 edge refinement applies to
-    # the signal conductors (refine_nets), while pours/planes only pin their
-    # bounding lines - refining every jagged pour edge explodes the grid
+def _refine_xy(gb: GridBuilder, geometry: BoardGeometry, metal_res: float,
+               min_w: float, refine_nets, max_polygon_edges: int):
+    """Copper polygons drive the xy grid; returns every outline x and y
+    (for the domain bbox). 1/3-2/3 edge refinement applies to the signal
+    conductors (refine_nets), while pours/planes only pin their bounding
+    lines - refining every jagged pour edge explodes the grid."""
     n_edges = 0
     xs_all: list[float] = []
     ys_all: list[float] = []
@@ -245,15 +225,15 @@ def build_board_simspec(
     # covers both.
     diag_pitch = min_w / 2.0
 
-    def corridor(pts):
-        for (xa, ya), (xb, yb) in zip(pts, pts[1:] + pts[:1]):
-            dx, dy = abs(xb - xa), abs(ya - yb)
-            if dx > 4 * spec.metal_res and dy > 4 * spec.metal_res:
-                n = max(2, int(max(dx, dy) / diag_pitch))
-                for t in range(1, n):
-                    f = t / n
-                    gb.add_soft(0, xa + f * (xb - xa))
-                    gb.add_soft(1, ya + f * (yb - ya))
+    def diagonal(xa, ya, xb, yb):
+        """Soft lines along a diagonal edge (no-op for axis-aligned)."""
+        dx, dy = abs(xb - xa), abs(ya - yb)
+        if dx > 4 * metal_res and dy > 4 * metal_res:
+            n = max(2, int(max(dx, dy) / diag_pitch))
+            for t in range(1, n):
+                f = t / n
+                gb.add_soft(0, xa + f * (xb - xa))
+                gb.add_soft(1, ya + f * (yb - ya))
 
     sig_boxes = []      # inflated signal-polygon bboxes (proximity gate)
     for c in geometry.copper:
@@ -277,10 +257,12 @@ def build_board_simspec(
             pts = [(v[0] / NM, v[1] / NM) for v in poly.outline]
             xs_all.extend(p[0] for p in pts)
             ys_all.extend(p[1] for p in pts)
+            edges = list(zip(pts, pts[1:] + pts[:1]))
             if refine and n_edges < max_polygon_edges:
                 gb.add_polygon(pts)
                 n_edges += len(pts)
-                corridor(pts)
+                for (xa, ya), (xb, yb) in edges:
+                    diagonal(xa, ya, xb, yb)
             elif not refine:
                 # pours only pin bounding lines, so their STAIRCASE can
                 # extend a whole coarse cell into the trace clearance and
@@ -288,28 +270,20 @@ def build_board_simspec(
                 # edge that passes near a signal polygon: axis-aligned
                 # edges pin their coordinate; diagonal edges get the
                 # corridor treatment.
-                for (xa, ya), (xb, yb) in zip(pts, pts[1:] + pts[:1]):
+                for (xa, ya), (xb, yb) in edges:
                     if not near_signal(xa, ya, xb, yb):
                         continue
                     dx, dy = abs(xb - xa), abs(ya - yb)
-                    if dx <= 4 * spec.metal_res:
+                    if dx <= 4 * metal_res:
                         gb.add_soft(0, 0.5 * (xa + xb))
-                    if dy <= 4 * spec.metal_res:
+                    if dy <= 4 * metal_res:
                         gb.add_soft(1, 0.5 * (ya + yb))
-                    if dx > 4 * spec.metal_res and dy > 4 * spec.metal_res:
-                        n = max(2, int(max(dx, dy) / diag_pitch))
-                        for t in range(1, n):
-                            f = t / n
-                            gb.add_soft(0, xa + f * (xb - xa))
-                            gb.add_soft(1, ya + f * (yb - ya))
+                    diagonal(xa, ya, xb, yb)
+    return xs_all, ys_all
 
-    # domain bbox + margins
-    x0, x1 = min(xs_all) - margin_xy_mm, max(xs_all) + margin_xy_mm
-    y0, y1 = min(ys_all) - margin_xy_mm, max(ys_all) + margin_xy_mm
-    gb.add_fixed(0, x0, x1)
-    gb.add_fixed(1, y0, y1)
 
-    # port edges must be grid-snapped
+def _fix_port_lines(gb: GridBuilder, ports: list[BoardPort]) -> None:
+    """Port edges must be grid-snapped."""
     for p in ports:
         gb.add_fixed(0, p.x_mm)
         gb.add_fixed(1, p.y_mm - p.width_mm / 2, p.y_mm + p.width_mm / 2)
@@ -318,7 +292,11 @@ def build_board_simspec(
         else:
             gb.add_fixed(1, p.y_mm + (p.length_mm if p.direction == "+y" else -p.length_mm))
 
-    # z: every stackup interface fixed; air margins above and below
+
+def _z_lines(gb: GridBuilder, geometry: BoardGeometry, spec: GridSpec,
+             air_factor: float) -> list[float]:
+    """z: every stackup interface fixed; fine inside the stack,
+    geometrically graded out into the air margins above and below."""
     thick = geometry.stackup.board_thickness_nm() / NM
     z_planes: list[float] = []
     for layer in geometry.stackup.layers:
@@ -330,15 +308,14 @@ def build_board_simspec(
     z_max = max(z_planes) + air_factor * thick
     for z in z_planes + [z_min, z_max]:
         gb.add_fixed(2, z)
-
-    gx = list(gb.bake_axis(0))
-    gy = list(gb.bake_axis(1))
-    # z: fine inside the stack, geometrically graded out into the air
     z_res = min(thick / 8.0, spec.max_res)
     stack_lines = smooth_mesh_lines(z_planes, max_res=z_res, ratio=spec.ratio)
-    gz = list(smooth_mesh_lines(list(stack_lines) + [z_min, z_max],
-                                max_res=spec.max_res, ratio=spec.ratio))
+    return list(smooth_mesh_lines(list(stack_lines) + [z_min, z_max],
+                                  max_res=spec.max_res, ratio=spec.ratio))
 
+
+def _sim_ports(geometry: BoardGeometry, ports: list[BoardPort],
+               excite_port: int, terminate_only) -> list:
     sim_ports = []
     for p in ports:
         if terminate_only and p.number in terminate_only:
@@ -358,12 +335,49 @@ def build_board_simspec(
         else:
             sim_ports.append(_msl_port(p, geometry,
                                        excite=(p.number == excite_port)))
+    return sim_ports
+
+
+def build_board_simspec(
+    geometry: BoardGeometry,
+    ports: list[BoardPort],
+    excite_port: int,
+    fmax_hz: float = 20e9,
+    name: str = "board",
+    margin_xy_mm: float = 3.0,
+    air_factor: float = 4.0,
+    metal_cells_per_w: float = 6.0,
+    lambda_cells: float = 20.0,
+    max_polygon_edges: int = 2000,
+    refine_nets: list[str] | None = None,
+    terminate_only: set[int] | None = None,
+) -> SimSpec:
+    """One single-excitation SimSpec. Call once per port for full S-params."""
+    eps_max = max((l.epsilon_r or 1.0) for l in geometry.stackup.layers
+                  if l.role in (LayerRole.DIELECTRIC_CORE, LayerRole.DIELECTRIC_PREPREG))
+    lam_min = C0_MM / (fmax_hz * eps_max ** 0.5)
+    min_w = min(p.width_mm for p in ports)
+    spec = GridSpec(metal_res=min_w / metal_cells_per_w,
+                    max_res=lam_min / lambda_cells)
+    gb = GridBuilder(spec)
+
+    xs_all, ys_all = _refine_xy(gb, geometry, spec.metal_res, min_w,
+                                refine_nets, max_polygon_edges)
+    # domain bbox + margins
+    x0, x1 = min(xs_all) - margin_xy_mm, max(xs_all) + margin_xy_mm
+    y0, y1 = min(ys_all) - margin_xy_mm, max(ys_all) + margin_xy_mm
+    gb.add_fixed(0, x0, x1)
+    gb.add_fixed(1, y0, y1)
+    _fix_port_lines(gb, ports)
+    gz = _z_lines(gb, geometry, spec, air_factor)
+    gx = list(gb.bake_axis(0))
+    gy = list(gb.bake_axis(1))
 
     return SimSpec(
         name=f"{name}_exc{excite_port}",
         geometry=geometry,
         grid_x=gx, grid_y=gy, grid_z=gz,
-        ports=sim_ports,
+        ports=_sim_ports(geometry, ports, excite_port, terminate_only),
         fmax_hz=fmax_hz,
         f0_hz=0.55 * fmax_hz,   # DC-free (see canonical.py)
         boundaries=("PML_8",) * 6,
