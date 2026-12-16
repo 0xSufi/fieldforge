@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 
 REPO = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO / "pyff"))
+sys.path.insert(0, str(REPO))
 
 OUT = REPO / "validation" / "reports"
 REPORT = OUT / "p12_fullphys.json"

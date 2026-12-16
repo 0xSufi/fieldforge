@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pyff"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 R = Path(__file__).resolve().parent / "reports"
 FRAMES = R / "p15_view_demo"
@@ -87,8 +87,7 @@ def main():
     pin.close()
     damp.close()
 
-    env = {"PYTHONPATH": str(Path(__file__).resolve().parent.parent
-                             / "pyff")}
+    env = {"PYTHONPATH": str(Path(__file__).resolve().parent.parent)}
     import os
     env = {**os.environ, **env}
     t0v = time.time()

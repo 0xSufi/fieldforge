@@ -50,7 +50,6 @@ git add validation/baselines.json && git commit -m "server 128t baseline"
 
 ```bash
 python3 - <<'EOF'
-import sys; sys.path.insert(0, "pyff")
 from pyff.canonical import LineSpec, microstrip_spec
 from pyff.board_sim import BoardPort
 from pyff.emit_palace import emit

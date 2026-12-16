@@ -13,6 +13,8 @@
 #   ./ci/run_ci.sh server   - dispatch 'all' + 128-thread baseline on binyu@server
 #
 # Exit code != 0 on any failure. Solver tiers need ~/opt/openEMS.
+# Imports resolve from the checkout ('python3 -m pytest' puts the repo
+# root on the path) or from 'pip install -e .' - no path hacks either way.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

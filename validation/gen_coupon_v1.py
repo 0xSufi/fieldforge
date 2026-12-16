@@ -33,7 +33,6 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "pyff"))
 
 OUT = ROOT / "out" / "coupon_v1"
 R = ROOT / "validation" / "reports"
@@ -187,7 +186,7 @@ def build_board(path):
 def predict(name, tmp):
     """Solver geometry mirroring the coupon dims; band 0.2:6
     through the product CLI (fallback-aware)."""
-    import pickle
+    from pyff.geomcache import save_geometry_cache
 
     from pyff.model import (BoardGeometry, CopperLayerGeometry,
                             LayerRole, PortSpec, Stackup,
@@ -224,8 +223,8 @@ def predict(name, tmp):
                 CopperLayerGeometry(
                     "B.Cu", (rect(0, 0, win, wh),), net="GND")),
         nets=("SIG", "GND"), ports=ports)
-    pkl = tmp / f"{name}.pkl"
-    pkl.write_bytes(pickle.dumps({name: g}))
+    pkl = tmp / f"{name}.ffgeo.json"
+    save_geometry_cache(pkl, {name: g})
     from mom.cli import main as cli_main
     rc = cli_main([str(pkl), "--name", name, "--band", "0.2:6",
                    "--points", "10", "--gpu", "off",

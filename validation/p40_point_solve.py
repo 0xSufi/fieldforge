@@ -4,7 +4,7 @@ GPU and exit (crash-cycling driver pattern - binyu@server reboots
 under sustained GPU load, so every invocation is a short burst
 that leaves a durable .npz behind).
 
-  python3 p40_point_solve.py --cache <bridge-cache.pkl> \
+  python3 p40_point_solve.py --cache <bridge-cache.npz> \
       --f-hz 3.2e9 --solver spectral --out points/prod_0007.npz
 
 Loads the CACHED MomBoardModel (rasterization already paid),
@@ -15,7 +15,6 @@ writes {s, freq, wall_s, iters, relres} and exits 0.
 """
 import argparse
 import json
-import pickle
 import sys
 import time
 from pathlib import Path
@@ -24,7 +23,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "pyff"))
+from mom.modelio import load_model  # noqa: E402
 
 
 def main():
@@ -52,7 +51,7 @@ def main():
         # finished this point - never solve twice
         print(f"POINT_OK {args.f_hz / 1e9:.4f} GHz cached")
         return 0
-    model = pickle.loads(Path(args.cache).read_bytes())
+    model = load_model(args.cache)
     ml = model.rz
     if hasattr(ml, "set_rough"):
         ml.set_rough(huray(0.5))

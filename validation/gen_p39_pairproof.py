@@ -3,7 +3,7 @@
 pair -> "pair_proof" in reports/p39_diff.json + charts.
 
 P and N legs of one NVHS pair extracted together (In2 corridor,
-out/bridge3090_si/nvl_pair_geoms.pkl), solved through the CLI
+out/bridge3090_si/nvl_pair_geoms.ffgeo.json.gz), solved through the CLI
 with --diff: 8 single-ended ports pair into 4 stations (2 via
 truncations + 2 pad taps per leg); the corridor's differential
 2-port is stations 1-2 (the via pair at each end). Zdiff is the
@@ -22,14 +22,13 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "pyff"))
 
 from mom.cli import main as cli_main  # noqa: E402
 from mom.mixedmode import s_renorm  # noqa: E402
 from mom.touchstone import read_touchstone  # noqa: E402
 
 R = ROOT / "validation" / "reports"
-PKL = ROOT / "out" / "bridge3090_si" / "nvl_pair_geoms.pkl"
+PKL = ROOT / "out" / "bridge3090_si" / "nvl_pair_geoms.ffgeo.json.gz"
 OUT = ROOT / "out" / "bridge3090_si" / "pair"
 P, N = "NV12_L0L0_P_A", "NV12_L0L0_N_A"
 

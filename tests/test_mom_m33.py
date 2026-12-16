@@ -9,7 +9,6 @@ import pytest
 trapz = getattr(np, "trapezoid", None) or np.trapz  # numpy 2.x rename
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
 
 from mom.shielded import (C0, EPS0, MU0, Stack, ga_kphi,  # noqa
                           image_sum_uniform, z_pars, z_transfer)
@@ -350,7 +349,7 @@ def _interior_two_port(ml, f, vias):
 def test_gate_via_recip_passivity_and_interior_gamma():
     """Gates (c)+(d): reciprocity/passivity with vias present; then
     interior via-fed L/2L gamma vs the wall-fed M3.2 gamma, 0.5%."""
-    from mom.ports import gamma_from_l2l, two_port_y
+    from mom.ports import gamma_from_l2l
     er, c = 2.2, 2e-3
     st3 = Stack(((er, c / 4), (er, c / 2), (er, c / 4)), 1)
     nx, ny = 64, 80

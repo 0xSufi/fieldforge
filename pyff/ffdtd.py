@@ -18,7 +18,7 @@ import numpy as np
 
 import os
 
-CORE = Path(__file__).resolve().parent.parent.parent / "core"
+CORE = Path(__file__).resolve().parent.parent / "core"
 BUILD = Path(os.environ.get("FFDTD_BUILD_DIR", CORE / "build"))
 
 _F = ctypes.POINTER(ctypes.c_float)

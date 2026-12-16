@@ -17,7 +17,7 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import Polygon as MplPoly
 
 REPO = Path(__file__).parent.parent
-sys.path.insert(0, str(REPO / "pyff"))
+sys.path.insert(0, str(REPO))
 
 TB = REPO.parent / "test-boards"
 REPORTS = REPO / "validation" / "reports"

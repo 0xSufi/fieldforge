@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pyff"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 R = Path(__file__).resolve().parent / "reports"
 
 TURNS, W_UM, S_UM, OD_UM = 4.5, 6.0, 4.0, 200.0

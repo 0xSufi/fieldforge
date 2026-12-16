@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: Apache-2.0
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fieldforge"
+version = "0.1.0"
+description = "GPU-first EM simulation + automated meshing for KiCad (1-50 GHz PCB SI)"
+readme = "README.md"
+requires-python = ">=3.10"
+# pyff and mom are Apache-2.0; the KiCad panel (fieldforge_gui) is
+# GPL-3.0-or-later. The import boundary is one-way (the panel imports
+# pyff, never the reverse) - see docs/licenses.md.
+license = "Apache-2.0 AND GPL-3.0-or-later"
+license-files = ["LICENSE", "kicad-plugin/LICENSE"]
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "shapely>=2.0",
+]
+
+[project.optional-dependencies]
+# S-parameter assembly/renormalization for the FDTD + openEMS paths
+rf = ["scikit-rf>=0.29"]
+plot = ["matplotlib>=3.7"]
+# dense/spectral MoM on a CUDA device (pick the wheel for your CUDA)
+gpu = ["cupy-cuda12x>=13"]
+# KiCad IPC extraction (needs a running or headless KiCad 9)
+kicad = ["kicad-python>=0.3"]
+# the PyQt6 panel + 3D view
+gui = [
+    "PyQt6>=6.5",
+    "matplotlib>=3.7",
+    "pyvista>=0.43",
+    "pyvistaqt>=0.11",
+    "scikit-rf>=0.29",
+]
+# GDS import, Palace/Gmsh emitter, FDTD field dumps
+io = ["gdstk>=0.9", "gmsh>=4.11", "h5py>=3.8"]
+# everything the CPU test tiers (unit + mom) exercise
+dev = [
+    "pytest>=7",
+    "ruff>=0.4",
+    "matplotlib>=3.7",
+    "scikit-rf>=0.29",
+    "gdstk>=0.9",
+    "gmsh>=4.11",
+    "h5py>=3.8",
+    "pyvista>=0.43",
+]
+
+[project.scripts]
+fieldforge-mom = "mom.cli:main"
+fieldforge-migrate-cache = "mom.migrate_cache:main"
+
+[project.gui-scripts]
+fieldforge-gui = "fieldforge_gui.app:main"
+
+[tool.setuptools]
+packages = ["pyff", "pyff.solvers", "mom", "fieldforge_gui"]
+
+[tool.setuptools.package-dir]
+fieldforge_gui = "kicad-plugin/fieldforge_gui"
+
+[tool.ruff]
+target-version = "py310"
+
+[tool.ruff.lint]
+# pyflakes-class defects only (undefined names, unused imports/locals).
+# E741/E402 are house style here: single-letter physics names, and
+# late imports that keep heavy/optional deps off the import path.
+select = ["F"]

@@ -2,7 +2,6 @@
 """Tier-1 GDS reader: round-trip units, layers, vias (no KiCad, no
 GPU - unit tier). The spiral fixture here is the same generator the
 p24 gate solves."""
-import json
 
 import numpy as np
 import pytest

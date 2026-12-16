@@ -23,7 +23,7 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pyff"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 TOL_DB = 0.05
 MASK_LIN = 0.01

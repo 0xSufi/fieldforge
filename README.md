@@ -54,15 +54,16 @@ Touchstone and JSON reports, so every figure remains machine-checkable.
 
 Quick start (dev box):
 ```
-./ci/run_ci.sh all                # unit + KiCad + solver + CUDA tiers
-python -m fieldforge_gui.app --board <your.kicad_pcb>   # from kicad-plugin/
+pip install -e ".[dev]"           # pyff + mom + fieldforge_gui; extras: gpu gui kicad io rf plot
+./ci/run_ci.sh unit               # fast CPU tier; 'all' adds mom + KiCad + solver + CUDA
+python -m fieldforge_gui.app --board <your.kicad_pcb>   # needs the [gui,kicad] extras
 ```
 
 Shielded-MoM product loop — one command to S-parameters:
 ```
 python -m mom board.kicad_pcb --nets NET_P,NET_N --band 0.5:4
-python -m mom geoms.pkl --name jetson_can --band 0.5:4 --loss --thick
-python -m mom pair.pkl --name pair --diff NET_P,NET_N   # mixed-mode SDD/SCC
+python -m mom geoms.ffgeo.json.gz --name jetson_can --band 0.5:4 --loss --thick
+python -m mom pair.ffgeo.json.gz --name pair --diff NET_P,NET_N   # mixed-mode
 python -m mom.plot out/pair_mm.s4p --mm --sphere        # Smith charts
 ```
 Writes `<name>.sNp` + `<name>.report.json` (and `<name>_mm.sNp`
@@ -82,7 +83,9 @@ Details: [`docs/product_loop.md`](docs/product_loop.md).
 ```
 core/            C++20 + CUDA: ffdtd kernels (P1+), C ABI          [Apache-2.0]
 pyff/            geometry model, extractors, emitters, drivers     [Apache-2.0]
-kicad-plugin/    IPC-API client + PyQt6 panel                      [GPL-3.0-or-later]
+mom/             shielded-MoM solver + product CLI (python -m mom)  [Apache-2.0]
+kicad-plugin/    IPC-API client + PyQt6 panel (fieldforge_gui)      [GPL-3.0-or-later]
+pyproject.toml   one install for pyff, mom and fieldforge_gui
 validation/      benchmark defs, golden data, report generator
 docs/            licenses audit, design notes
 tests/           pytest suite (V0 analytic gates run in CI)

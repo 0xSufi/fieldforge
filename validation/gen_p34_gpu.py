@@ -6,10 +6,9 @@ single-source fill + mixed-precision LU) with per-net CPU-vs-GPU
 wall + dS, the matrix-free spectral path for nets whose pour-metal
 models exceed the dense budget, and Touchstone export per solved
 net. Runs on the rig: needs cupy and FF_GEOMS_PKL (extracted on the
-dev box, .m34_work/gauntlet_geoms.pkl)."""
+dev box, .m34_work/gauntlet_geoms.ffgeo.json.gz)."""
 import json
 import os
-import pickle
 import sys
 import time
 import traceback
@@ -19,8 +18,9 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "pyff"))
 sys.path.insert(0, str(ROOT / "validation"))
+from pyff.geomcache import (env_cache_path,  # noqa: E402
+                            load_geometry_cache)
 R = ROOT / "validation" / "reports"
 
 from gen_p33_gauntlet import NETS  # noqa: E402
@@ -146,8 +146,7 @@ def fill_gate():
     import cupy as cp
     from mom.board import board_to_mom_ml
     from mom.via import extend_with_vias
-    cache = pickle.loads(
-        Path(os.environ["FF_GEOMS_PKL"]).read_bytes())
+    cache = load_geometry_cache(env_cache_path())
     m = board_to_mom_ml(cache["hackrf_lna_c1"], cells_per_w=8,
                         dense_cap=None)
     ml = m.rz
@@ -184,8 +183,7 @@ def fill_gate():
 
 
 def main():
-    cache = pickle.loads(
-        Path(os.environ["FF_GEOMS_PKL"]).read_bytes())
+    cache = load_geometry_cache(env_cache_path())
     from mom.board import BridgeError, board_to_mom_ml
     OUT.mkdir(parents=True, exist_ok=True)
     # map coverage is p33's banked result - re-rasterizing the

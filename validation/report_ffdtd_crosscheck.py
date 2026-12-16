@@ -25,7 +25,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 REPO = Path(__file__).parent.parent
-sys.path.insert(0, str(REPO / "pyff"))
+sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "tests"))
 REPORTS = REPO / "validation" / "reports"
 
@@ -86,7 +86,7 @@ def run_openems(lx, ly, lz, workdir: Path, nsteps=60000):
     env = dict(os.environ)
     lib = str(Path.home() / "opt" / "openEMS" / "lib")
     env["LD_LIBRARY_PATH"] = lib + ":" + env.get("LD_LIBRARY_PATH", "")
-    env["PYTHONPATH"] = str(REPO / "pyff") + ":" + env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = str(REPO) + ":" + env.get("PYTHONPATH", "")
     subprocess.run([sys.executable, "-m", "pyff.solvers.openems_probe_runner",
                     str(jp), str(workdir)], env=env, check=True,
                    capture_output=True, text=True, timeout=3600)

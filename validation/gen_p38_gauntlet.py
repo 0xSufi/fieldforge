@@ -26,6 +26,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+from pyff.geomcache import env_cache_path  # noqa: E402
 R = ROOT / "validation" / "reports"
 
 from mom.touchstone import read_touchstone  # noqa: E402
@@ -80,9 +81,8 @@ def load_any(dirp, name):
 
 def main():
     warm = "--warm" in sys.argv[1:]
-    pkl = Path(os.environ.get(
-        "FF_GEOMS_PKL",
-        str(ROOT / ".m34_work/gauntlet_geoms.pkl")))
+    pkl = env_cache_path(
+        ROOT / ".m34_work/gauntlet_geoms.ffgeo.json.gz")
     OUT.mkdir(parents=True, exist_ok=True)
     t_all = time.time()
     pour = _banked_pour()

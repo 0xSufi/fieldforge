@@ -5,7 +5,7 @@ S-parameters:
 
 ```
 python -m mom board.kicad_pcb --nets CSI0_CLK_P,CSI0_CLK_N --band 0.5:4
-python -m mom geoms.pkl --name jetson_can --band 0.5:4 --out results/
+python -m mom geoms.ffgeo.json.gz --name jetson_can --band 0.5:4 --out results/
 ```
 
 Outputs: `<name>.sNp` (Touchstone v1, RI, 50 Ω) and
@@ -15,9 +15,12 @@ diagnostics, passivity/reciprocity, wall time).
 ## Pipeline
 
 1. **Extract** — `.kicad_pcb` via the KiCad IPC session (needs the
-   headless KiCad on the dev box), or load a pickled
-   `BoardGeometry` cache (`--name` selects the entry). The cache
-   decouples solves from KiCad: extract once, sweep on the GPU rig.
+   headless KiCad on the dev box), or load a geometry cache
+   (`.ffgeo.json[.gz]`, written by `pyff.geomcache.save_geometry_cache`;
+   `--name` selects the entry). The cache decouples solves from
+   KiCad: extract once, sweep on the GPU rig. It is versioned JSON,
+   not a pickle - `python -m mom` refuses `.pkl` input; convert old
+   caches once with `python -m mom.migrate_cache old.pkl`.
 2. **Bridge** — `board_to_mom_ml`: reference-plane detection, pour
    handling, via span DOFs, interior via-gap ports. Same defaults
    as the banked gauntlet (`pour_mode=mask`, `dense_cap=9000`).

@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 
 REPO = Path(__file__).parent.parent
-sys.path.insert(0, str(REPO / "pyff"))
+sys.path.insert(0, str(REPO))
 OUT = REPO / "validation" / "reports" / "p11_bench.json"
 PNG = REPO / "validation" / "reports" / "p11_bench.png"
 

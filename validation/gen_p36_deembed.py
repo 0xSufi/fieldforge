@@ -17,7 +17,6 @@ as a symmetric (series jX, shunt jB) network; gates:
     stack).
 """
 import json
-import os
 import sys
 import time
 from pathlib import Path
@@ -26,7 +25,6 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "pyff"))
 sys.path.insert(0, str(ROOT / "validation"))
 R = ROOT / "validation" / "reports"
 
@@ -108,9 +106,9 @@ def main():
              for wd in out["widths"])
     # hackrf S21 shift, recorded (fit from the 13-cell standard)
     try:
-        import pickle
-        cache = pickle.loads(
-            Path(os.environ["FF_GEOMS_PKL"]).read_bytes())
+        from pyff.geomcache import (env_cache_path,
+                                    load_geometry_cache)
+        cache = load_geometry_cache(env_cache_path())
         from mom.board import board_to_mom_ml
         mh = board_to_mom_ml(cache["hackrf_lna_c1"])
         sh, _ = solve_iports(mh, 2.0e9)

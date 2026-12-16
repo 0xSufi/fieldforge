@@ -34,7 +34,7 @@ _LIB = None
 def _lib():
     global _LIB
     if _LIB is None:
-        so = Path(__file__).parent.parent.parent / "core" / "build" / "libffdtd.so"
+        so = Path(__file__).parent.parent / "core" / "build" / "libffdtd.so"
         L = ctypes.CDLL(str(so))
         for fn in ("ff_yee3d_create", "ff_yee3d_set_dt", "ff_yee3d_set_graded",
                    "ff_yee3d_set_materials", "ff_yee3d_set_cpml",

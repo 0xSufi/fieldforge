@@ -1,13 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """Geometry model unit tests: validation, z-spans, serialization round-trip,
 and golden-file stability (schema v1 must stay readable forever)."""
-import json
 from pathlib import Path
 
 import pytest
 
 from pyff.model import (
-    SCHEMA_VERSION,
     BoardGeometry,
     CopperLayerGeometry,
     LayerRole,

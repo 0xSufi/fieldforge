@@ -3,7 +3,7 @@
 board (or a banked BoardGeometry cache) to a Touchstone file.
 
   python -m mom board.kicad_pcb --nets NET1,NET2 --band 0.5:4
-  python -m mom geoms.pkl --name jetson_can --band 0.5:4
+  python -m mom geoms.ffgeo.json.gz --name jetson_can --band 0.5:4
 
 Pipeline: extract (or cache load) -> board_to_mom_ml -> interior
 via-gap ports -> adaptive band synthesis (absweep vector-fit
@@ -11,15 +11,14 @@ model, M3.8) -> <name>.sNp + <name>.report.json. Single-frequency
 mode (--band 2:2 or --points 1) solves one point and writes a
 one-line Touchstone - the gauntlet-v5 regression path.
 
-Extraction needs the KiCad IPC session (dev box); the pkl cache
-decouples solves from KiCad, so band sweeps can run on the GPU
-rig against banked geometry."""
+Extraction needs the KiCad IPC session (dev box); the geometry
+cache (pyff.geomcache, versioned JSON) decouples solves from KiCad,
+so band sweeps can run on the GPU rig against banked geometry."""
 from __future__ import annotations
 
 import argparse
 import json
 import os
-import pickle
 import sys
 import time
 from pathlib import Path
@@ -37,14 +36,19 @@ def _parse_band(s):
 
 
 def _load_geometry(inp, name, nets, margin_mm):
-    # BoardGeometry classes live in pyff (also needed to unpickle)
-    root = Path(__file__).resolve().parent.parent
-    if str(root / "pyff") not in sys.path:
-        sys.path.insert(0, str(root / "pyff"))
-    if inp.suffix == ".pkl":
-        cache = pickle.loads(inp.read_bytes())
-        if not isinstance(cache, dict):
-            return cache, name or inp.stem
+    from pyff.geomcache import (GeometryCacheError, is_cache_path,
+                                load_geometry_cache)
+    if inp.suffix.lower() in (".pkl", ".pickle"):
+        raise SystemExit(
+            f"{inp}: pickle caches are no longer read (a pickle "
+            "runs code on load). Convert once:\n"
+            f"  python -m mom.migrate_cache {inp}\n"
+            "then pass the .ffgeo.json.gz it writes.")
+    if is_cache_path(inp):
+        try:
+            cache = load_geometry_cache(inp)
+        except GeometryCacheError as e:
+            raise SystemExit(str(e))
         if name is None:
             if len(cache) == 1:
                 name = next(iter(cache))
@@ -68,8 +72,8 @@ def _load_geometry(inp, name, nets, margin_mm):
                                     board_path=str(inp))
         g = clip_geometry(g, list(nets), margin_mm=margin_mm)
         return g, name or inp.stem
-    raise SystemExit(f"unsupported input {inp.suffix!r} "
-                     "(.kicad_pcb or .pkl)")
+    raise SystemExit(f"unsupported input {inp.name!r} (.kicad_pcb "
+                     "or a .ffgeo.json[.gz] geometry cache)")
 
 
 def _quality(s_list):
@@ -86,7 +90,8 @@ def main(argv=None):
         description="FieldForge shielded-MoM: KiCad board -> "
                     "Touchstone")
     ap.add_argument("input", type=Path,
-                    help=".kicad_pcb or BoardGeometry cache .pkl")
+                    help=".kicad_pcb or a geometry cache "
+                         "(.ffgeo.json[.gz], see pyff.geomcache)")
     ap.add_argument("--name", help="cache entry / output stem")
     ap.add_argument("--nets", default="",
                     help="comma-separated net names (extraction)")
@@ -193,8 +198,8 @@ def main(argv=None):
     if args.thick:
         kw["thickness_um"] = "stackup"
     if args.level_pick != "deepest":
-        # only key the cache on it when non-default, so existing
-        # banked bridge caches stay valid
+        # only keyed when non-default (keeps the kw dict - and so
+        # the cache key - identical for the common case)
         kw["level_pick"] = args.level_pick
     # bridge cache: polygon rasterization dominates big boards
     # (jetson_can ~1 h CPU vs a 212 s solve) - the model is
@@ -203,18 +208,21 @@ def main(argv=None):
     model = None
     ck = None
     if not args.no_cache:
-        import hashlib
-        h = hashlib.sha256(pickle.dumps((g, sorted(kw.items()))))
+        from .modelio import (ModelCacheError, cache_key,
+                              load_model, save_model)
         cdir = args.out / ".bridge_cache"
-        ck = cdir / f"{name}-{h.hexdigest()[:16]}.pkl"
+        ck = cdir / f"{name}-{cache_key(g, kw)}.npz"
         if ck.exists():
-            model = pickle.loads(ck.read_bytes())
-            print(f"  bridge cache hit: {ck.name}", flush=True)
+            try:
+                model = load_model(ck)
+                print(f"  bridge cache hit: {ck.name}", flush=True)
+            except ModelCacheError as e:
+                print(f"  bridge cache ignored ({e})", flush=True)
     if model is None:
         model = board_to_mom_ml(g, **kw)
         if ck is not None:
             ck.parent.mkdir(parents=True, exist_ok=True)
-            ck.write_bytes(pickle.dumps(model))
+            save_model(ck, model)
     # ---- p40 K1 materials: roughness K(f) on Zs + per-frequency
     # Djordjevic stack. Applied POST-cache (they change no geometry;
     # sigma/tan_d are already cache-keyed). ----

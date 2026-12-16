@@ -101,7 +101,6 @@ def test_dual_cpml_z_reflection():
     reflection <= -60 dB vs oversized single-GPU reference."""
     import numpy as np
 
-    from pyff.cpml import apply_cpml
     from pyff.ffdtd_driver import grid_tables_from_lines
     from pyff.multi_gpu import DualSimCpml
     nz, ns = 600, 1600
@@ -153,7 +152,6 @@ def test_dual_axis_bitexact_full_physics(axis):
     """Axis-agnostic split: graded + materials + CPML, dual fields must
     equal single-GPU exactly (the config that caught the set_graded
     dt-bake bug - uniform-only gates hid it)."""
-    import sys
     from pyff.ffdtd_driver import grid_tables_from_lines
     from pyff.cpml import apply_cpml
     from pyff.multi_gpu import DualSimCpml, _dev

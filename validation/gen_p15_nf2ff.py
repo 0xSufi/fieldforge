@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pyff"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 R = Path(__file__).resolve().parent / "reports"
 
 from pyff.canon_battery import case_patch

@@ -11,7 +11,6 @@ blocked-on-scale with its numbers. Targets: >= 12 mapped,
 """
 import json
 import os
-import pickle
 import sys
 import time
 import traceback
@@ -21,7 +20,9 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "pyff"))
+from pyff.geomcache import (env_cache_path,  # noqa: E402
+                            load_geometry_cache,
+                            save_geometry_cache)
 R = ROOT / "validation" / "reports"
 
 SOLVE_CAP = 26000          # ~2 min/pt dense (OpenBLAS, 32 threads)
@@ -101,16 +102,16 @@ def _geometry(name, board, nets, cache):
                                 board_path=str(board))
     g = clip_geometry(g, nets, margin_mm=3.0)
     cache[name] = g
-    path = os.environ.get("FF_GEOMS_PKL")
+    path = env_cache_path()
     if path:
-        Path(path).write_bytes(pickle.dumps(cache))
+        save_geometry_cache(path, cache)
     return g
 
 
 def map_table():
     from mom.board import BridgeError, board_to_mom_ml
-    cache_path = os.environ.get("FF_GEOMS_PKL")
-    cache = (pickle.loads(Path(cache_path).read_bytes())
+    cache_path = env_cache_path()
+    cache = (load_geometry_cache(cache_path)
              if cache_path and Path(cache_path).exists() else {})
     extract_only = os.environ.get("FF_EXTRACT_ONLY") == "1"
     rows = []

@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pyff"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 R = Path(__file__).resolve().parent / "reports"
 WORK = R / "gauntlet_work"
 RIG = "binyu@192.168.1.252"

@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Resonator-Q machinery smoke (full gate lives in gen_p12_q.py -
 two 120k-step GPU runs per length are report-time, not CI-time)."""
-import numpy as np
 import pytest
 
 from pyff.ffdtd import FfdtdUnavailable, load_lib

@@ -3,7 +3,6 @@
 AND stripline (ROADMAP P0 acceptance criteria). Marked `solver`: needs the
 openEMS build at ~/opt/openEMS (each case runs in seconds)."""
 import shutil
-from pathlib import Path
 
 import pytest
 

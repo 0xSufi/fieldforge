@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).parent.parent
-sys.path.insert(0, str(REPO / "pyff"))
+sys.path.insert(0, str(REPO))
 
 BOARDS = REPO / "validation" / "boards"
 REPORTS = REPO / "validation" / "reports"

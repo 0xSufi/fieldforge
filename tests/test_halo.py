@@ -31,7 +31,6 @@ def test_pack_unpack_roundtrip():
 
     plane = nx * ny
     buf = ctypes.c_void_p()
-    import pyff.ffdtd as F
     cudart = ctypes.CDLL("libcudart.so")
     assert cudart.cudaMalloc(ctypes.byref(buf), 3 * plane * 4) == 0
 

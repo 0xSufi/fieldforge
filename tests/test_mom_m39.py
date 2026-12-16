@@ -3,7 +3,6 @@
 (CPU, coarse), Touchstone round-trip, thick-metal bridge
 plumbing invariants."""
 import json
-import pickle
 import sys
 from pathlib import Path
 
@@ -12,11 +11,11 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "validation"))
-sys.path.insert(0, str(ROOT / "pyff"))
 
 import gen_p38_thick_board as tb  # noqa: E402
 from mom.board import board_to_mom_ml, solve_iports  # noqa: E402
 from mom.cli import main as cli_main  # noqa: E402
+from pyff.geomcache import save_geometry_cache  # noqa: E402
 from mom.touchstone import (read_touchstone,  # noqa: E402
                             write_touchstone)
 
@@ -37,11 +36,12 @@ def test_touchstone_roundtrip(tmp_path):
 
 
 def test_cli_synthetic_board(tmp_path):
-    """The REAL user path on a tiny synthetic stripline: pkl in,
-    .s2p + report out, parsed output passive and reciprocal."""
+    """The REAL user path on a tiny synthetic stripline: geometry
+    cache in, .s2p + report out, parsed output passive and
+    reciprocal."""
     g = tb.thru_geom(12.0)
-    pkl = tmp_path / "tiny.pkl"
-    pkl.write_bytes(pickle.dumps({"tiny": g}))
+    pkl = tmp_path / "tiny.ffgeo.json"
+    save_geometry_cache(pkl, {"tiny": g})
     rc = cli_main([str(pkl), "--name", "tiny", "--band", "2:2",
                    "--gpu", "off", "--cells-per-w", "4",
                    "--out", str(tmp_path)])
@@ -138,10 +138,10 @@ def test_mixedmode_cli(tmp_path):
     fixture; MM transform properties; single-net path untouched."""
     pytest.importorskip("scipy")     # gen_p39_diff needs it
     import gen_p39_diff as gd
-    from mom.mixedmode import mm_from_se, s_renorm
+    from mom.mixedmode import s_renorm
     g = gd.coupled_geom(10.0)
-    (tmp_path / "c.pkl").write_bytes(pickle.dumps({"pair": g}))
-    rc = cli_main([str(tmp_path / "c.pkl"), "--name", "pair",
+    save_geometry_cache(tmp_path / "c.ffgeo.json", {"pair": g})
+    rc = cli_main([str(tmp_path / "c.ffgeo.json"), "--name", "pair",
                    "--band", "2:2", "--gpu", "off",
                    "--cells-per-w", "4", "--diff", "SIGP,SIGN",
                    "--out", str(tmp_path)])

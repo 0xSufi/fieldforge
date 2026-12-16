@@ -17,7 +17,6 @@ Three rows through the REAL CLI (cli_main in-process):
   written points are passive. Runs LAST and is CPU-heavy; rig is
   benched (2026-08-04) so this stays niced on the dev box."""
 import json
-import pickle
 import sys
 import tempfile
 import time
@@ -27,8 +26,8 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "pyff"))
 sys.path.insert(0, str(ROOT / "validation"))
+from pyff.geomcache import save_geometry_cache  # noqa: E402
 
 import gen_p38_thick_board as tb  # noqa: E402
 from mom.board import board_to_mom_ml, solve_iports  # noqa: E402
@@ -36,14 +35,14 @@ from mom.cli import main as cli_main  # noqa: E402
 from mom.touchstone import read_touchstone  # noqa: E402
 
 R = ROOT / "validation" / "reports"
-NVL_PKL = ROOT / "out" / "bridge3090_si" / "nvl_geoms.pkl"
+NVL_PKL = ROOT / "out" / "bridge3090_si" / "nvl_geoms.ffgeo.json.gz"
 NVL_OUT = ROOT / "out" / "bridge3090_si" / "wideband"
 
 
 def _thru_row(tag, band, points, tmp):
     g = tb.thru_geom(12.0)
-    pkl = tmp / "g.pkl"
-    pkl.write_bytes(pickle.dumps({f"thru_{tag}": g}))
+    pkl = tmp / "g.ffgeo.json"
+    save_geometry_cache(pkl, {f"thru_{tag}": g})
     rc = cli_main([str(pkl), "--name", f"thru_{tag}", "--band",
                    band, "--points", str(points), "--gpu", "off",
                    "--cells-per-w", "4", "--out", str(tmp)])

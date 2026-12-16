@@ -18,12 +18,6 @@ import sys
 import traceback
 from pathlib import Path
 
-# make pyff importable when running from the repo checkout
-_REPO = Path(__file__).resolve().parent.parent.parent
-for p in (str(_REPO / "pyff"),):
-    if p not in sys.path:
-        sys.path.insert(0, p)
-
 from PyQt6.QtCore import Qt, QThread, pyqtSignal
 from PyQt6.QtWidgets import (
     QApplication,
@@ -195,8 +189,6 @@ class MainWindow(QMainWindow):
         nets = sorted(n.name for n in self.board.get_nets() if n.name)
         self._all_nets = nets
         self._refill_nets()
-        import sys as _s
-        _s.path.insert(0, str(_REPO / "pyff"))
         from pyff.extract import ExtractionReport, extract_stackup
 
         rep = ExtractionReport()

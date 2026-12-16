@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
 """P1.2 port-site walker unit tests (synthetic track chains, no KiCad)."""
-import pytest
 
 from pyff.extract import _Seg, walk_to_port_site
 

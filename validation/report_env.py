@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).parent.parent
-sys.path.insert(0, str(REPO / "pyff"))
+sys.path.insert(0, str(REPO))
 
 BOARD = REPO / "validation" / "boards" / "microwave" / "microwave.kicad_pcb"
 OUT = REPO / "validation" / "reports" / "p01_env.json"

@@ -58,9 +58,7 @@ class FF3D:
 
     def set_cpml(self, depths=(12, 12, 12, 12, 12, 12), **kw):
         """Enable CPML on all six faces (depths: xlo,xhi,ylo,yhi,zlo,zhi)."""
-        import sys
 
-        sys.path.insert(0, str(Path(__file__).parent.parent / "pyff"))
         from pyff.ffdtd_driver import cpml_tables
 
         dt = float(self._dt)
@@ -307,9 +305,7 @@ class TestYee3D:
 
 def _graded_sim(lib, lx, ly, lz, courant=0.9):
     """Create a graded-grid sim from mesh lines via the pyff driver tables."""
-    import sys
 
-    sys.path.insert(0, str(Path(__file__).parent.parent / "pyff"))
     from pyff.ffdtd_driver import grid_tables_from_lines
 
     t = grid_tables_from_lines(lx, ly, lz, courant=courant)
@@ -391,9 +387,7 @@ class TestGraded:
     def test_graded_cavity_resonances(self, lib):
         """Cavity meshed with pyff.mesh graded lines (smoothness<=1.5):
         eigenfrequencies must match the PHYSICAL box within 0.5%."""
-        import sys
 
-        sys.path.insert(0, str(Path(__file__).parent.parent / "pyff"))
         from pyff.mesh import smooth_mesh_lines
 
         lx = smooth_mesh_lines([0.0, 0.37, 13.2, 20.0], max_res=1.0)
@@ -419,9 +413,7 @@ class TestGraded:
     def test_simspec_grid_verbatim(self, lib):
         """The P0 SE-coupon SimSpec grid (a real FieldForge auto-mesh) runs
         unmodified as a PEC cavity; modes match its physical extents."""
-        import sys
 
-        sys.path.insert(0, str(Path(__file__).parent.parent / "pyff"))
         from pyff.ffdtd_driver import grid_tables_from_simspec
         from pyff.simspec import SimSpec
 

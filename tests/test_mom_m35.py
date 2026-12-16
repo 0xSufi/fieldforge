@@ -5,14 +5,12 @@ CPU tests pin the M3.5 refactor (on-the-fly gather lattices, the
 lattice-gather via column) against independent direct sums; the GPU
 tests run only where cupy + a device exist (the rig) and pin
 GPU fill == CPU fill and the mixed-LU S-parameters."""
-import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
 
 from mom.board import MomBoardModel, solve_iports  # noqa: E402
 from mom.rooftop import MultiRooftopZ, RooftopZ  # noqa: E402

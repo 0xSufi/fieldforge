@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "pyff"))
+sys.path.insert(0, str(ROOT))
 R = Path(__file__).resolve().parent / "reports"
 
 A_MM, B_MM, C_MM = 24.0, 24.0, 2.0

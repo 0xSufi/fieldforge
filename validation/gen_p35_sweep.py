@@ -2,24 +2,23 @@
 """M3.6 sweep driver (item 3): 21-point band sweep of hackrf_lna_c1 native
 through the GPU path; band Touchstone to /data2/fieldforge/p35/.
 
-Usage: m36_sweep.py <geoms.pkl> [npts] [f0_ghz] [f1_ghz]
+Usage: m36_sweep.py <geoms.ffgeo.json.gz> [npts] [f0_ghz] [f1_ghz]
 """
 import os
-import pickle
 import sys
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "pyff"))
+from pyff.geomcache import load_geometry_cache  # noqa: E402
 
 import numpy as np  # noqa: E402
 
 npts = int(sys.argv[2]) if len(sys.argv) > 2 else 21
 f0 = float(sys.argv[3]) if len(sys.argv) > 3 else 0.5
 f1 = float(sys.argv[4]) if len(sys.argv) > 4 else 4.0
-g = pickle.loads(Path(sys.argv[1]).read_bytes())["hackrf_lna_c1"]
+g = load_geometry_cache(sys.argv[1])["hackrf_lna_c1"]
 
 from mom.board import board_to_mom_ml, solve_iports  # noqa: E402
 

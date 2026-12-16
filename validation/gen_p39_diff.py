@@ -28,7 +28,6 @@ from scipy.special import ellipk
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "pyff"))
 sys.path.insert(0, str(ROOT / "validation"))
 
 from gen_p38_thick_board import (B_MM, ER, INSET_MM, NM,  # noqa: E402

@@ -8,7 +8,6 @@ against the dense-CPU points the killed local sweep completed
 REAL net, recorded in the report.
 """
 import json
-import pickle
 import sys
 import time
 from datetime import datetime, timezone
@@ -18,7 +17,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "pyff"))
+from mom.modelio import load_model  # noqa: E402
 KA = ROOT / "out" / "bridge3090_ka"
 PTS = KA / "points"
 P, N = "NV12_L0L0_P_A", "NV12_L0L0_N_A"
@@ -35,10 +34,10 @@ def _quality(s_list):
 def assemble(tag, name, cache_glob, solver):
     from mom.mixedmode import mm_from_se, pair_stations
     from mom.touchstone import write_touchstone
-    cache = sorted((KA / "prod" / ".bridge_cache").glob("*.pkl")
+    cache = sorted((KA / "prod" / ".bridge_cache").glob("*.npz")
                    if tag == "prod" else
-                   (KA / "dx50" / ".bridge_cache").glob("*.pkl"))
-    model = pickle.loads(cache[0].read_bytes())
+                   (KA / "dx50" / ".bridge_cache").glob("*.npz"))
+    model = load_model(cache[0])
     s_out, walls, infos, fs_solved = [], [], [], []
     for i, f in enumerate(FS):
         d = np.load(PTS / f"{tag}_{i:03d}.npz",

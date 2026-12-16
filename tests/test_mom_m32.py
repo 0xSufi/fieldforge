@@ -1,13 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """M3.2 shielded-MoM gates. M3.2a: layered Green's functions."""
-import sys
-from pathlib import Path
 
 import numpy as np
 import pytest
 from scipy.optimize import brentq
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from mom.shielded import (C0, EPS0, MU0, Stack, ga_kphi,
                           image_sum_uniform, kz_of, spectral_dyad,

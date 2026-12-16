@@ -16,7 +16,6 @@ and the report states that linkage.
 Needs: cupy rig, FF_GEOMS_PKL, FF_PREV_LOG=<p34 run log>."""
 import json
 import os
-import pickle
 import sys
 import time
 import traceback
@@ -26,8 +25,9 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "pyff"))
 sys.path.insert(0, str(ROOT / "validation"))
+from pyff.geomcache import (env_cache_path,  # noqa: E402
+                            load_geometry_cache)
 R = ROOT / "validation" / "reports"
 
 from gen_p33_gauntlet import NETS  # noqa: E402
@@ -116,8 +116,7 @@ def solve_spectral(m, name):
 
 
 def main():
-    cache = pickle.loads(
-        Path(os.environ["FF_GEOMS_PKL"]).read_bytes())
+    cache = load_geometry_cache(env_cache_path())
     from mom.board import BridgeError, board_to_mom_ml
     OUT.mkdir(parents=True, exist_ok=True)
     p34 = json.loads((R / "p34_gpu.json").read_text())

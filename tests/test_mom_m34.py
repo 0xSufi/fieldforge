@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """M3.4 gates: pours as modeled metal (bridge v3), outer routing,
 cross-layer via mutuals + solver scale."""
-import sys
 from pathlib import Path
 
 import numpy as np
@@ -10,8 +9,6 @@ trapz = getattr(np, "trapezoid", None) or np.trapz  # numpy 2.x rename
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "pyff"))
 
 from pyff.model import (BoardGeometry, CopperLayerGeometry,  # noqa
                         LayerRole, PortSpec, Polygon, Stackup,
