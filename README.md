@@ -125,7 +125,11 @@ Details: [`docs/product_loop.md`](docs/product_loop.md).
 - Complete open-media MoM and SI-aware routing integrations.
 - Fabricate `coupon_v1` and correlate VNA measurements against the solvers
   (no measured data exists yet — every accuracy number above is solver-vs-analytic
-  or solver-vs-solver).
+  or solver-vs-solver). The comparison itself is ready:
+  `python -m mom.correlate measured.s2p predicted.s2p` overlays the two and
+  reports |ΔS| percentiles, delay offset and passivity
+  ([`docs/correlation.md`](docs/correlation.md)); it has only ever been run on
+  synthetic data.
 
 ## Layout
 

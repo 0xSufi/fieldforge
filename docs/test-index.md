@@ -62,4 +62,5 @@ Renamed 2026-12-16 (quality plan, phase 3):
 | `test_touchstone.py` | The one Touchstone reader/writer |
 | `test_run_request.py` | One request API over the three solver backends |
 | `test_gui_logic.py`, `test_gui_panel.py` | Panel request mapping, quality wording, real panel run per backend |
+| `test_mom_correlate.py` | `python -m mom.correlate` on synthetic data with known answers (no measurement exists yet) |
 | `test_docs_index.py` | This page lists every test file, and no test file is named after a milestone |
