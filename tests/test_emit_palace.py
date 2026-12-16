@@ -3,7 +3,6 @@
 the SE coupon geometry. The Palace solve itself needs the lab server."""
 import importlib.util
 import json
-from pathlib import Path
 
 import pytest
 
@@ -22,23 +21,24 @@ def coupon_geometry():
     return spec.geometry
 
 
+@pytest.fixture(scope="class")
+def emitted(coupon_geometry, tmp_path_factory):
+    from pyff.board_sim import BoardPort
+    from pyff.emit_palace import emit
+
+    ports = [
+        BoardPort(number=1, x_mm=-15.0, y_mm=0.0, direction="+x",
+                  layer="F.Cu", ref_layer="B.Cu", width_mm=2.8),
+        BoardPort(number=2, x_mm=15.0, y_mm=0.0, direction="-x",
+                  layer="F.Cu", ref_layer="B.Cu", width_mm=2.8),
+    ]
+    out = tmp_path_factory.mktemp("palace")
+    return emit(coupon_geometry, ports, out, name="msl_gate",
+                fmax_hz=6e9, mesh_scale=2.0)
+
+
 @needs_gmsh
 class TestPalaceEmit:
-    @pytest.fixture(scope="class")
-    def emitted(self, coupon_geometry, tmp_path_factory):
-        from pyff.board_sim import BoardPort
-        from pyff.emit_palace import emit
-
-        ports = [
-            BoardPort(number=1, x_mm=-15.0, y_mm=0.0, direction="+x",
-                      layer="F.Cu", ref_layer="B.Cu", width_mm=2.8),
-            BoardPort(number=2, x_mm=15.0, y_mm=0.0, direction="-x",
-                      layer="F.Cu", ref_layer="B.Cu", width_mm=2.8),
-        ]
-        out = tmp_path_factory.mktemp("palace")
-        return emit(coupon_geometry, ports, out, name="msl_gate",
-                    fmax_hz=6e9, mesh_scale=2.0)
-
     def test_files_written(self, emitted):
         assert emitted.msh_path.exists() and emitted.msh_path.stat().st_size > 10_000
         assert emitted.config_path.exists()

@@ -158,18 +158,32 @@ def _z0_from_s(freq, s, r=50.0, f_lo=1e9, f_hi=3e9):
     return float(np.median(z0.real))
 
 
+@pytest.fixture(scope="class")
+def msl(built):
+    from pyff.ffdtd_solver import s_matrix
+
+    solver = endfed_microstrip()
+    results = [solver.solve(excite=1, nsteps=40000),
+               solver.solve(excite=2, nsteps=40000)]
+    freq, s = s_matrix(results)
+    return results, freq, s
+
+
+@pytest.fixture(scope="class")
+def spl(built):
+    from pyff.ffdtd_solver import s_matrix
+
+    solver, w_over_b, t_over_b = endfed_stripline()
+    # 5 um min cell -> small dt; size the window in physical time
+    nsteps = int(3e-9 / solver.t.dt_seconds)
+    results = [solver.solve(excite=1, nsteps=nsteps),
+               solver.solve(excite=2, nsteps=nsteps)]
+    freq, s = s_matrix(results)
+    return w_over_b, t_over_b, freq, s
+
+
 @needs_cuda
 class TestGpuPorts:
-    @pytest.fixture(scope="class")
-    def msl(self, built):
-        from pyff.ffdtd_solver import s_matrix
-
-        solver = endfed_microstrip()
-        results = [solver.solve(excite=1, nsteps=40000),
-                   solver.solve(excite=2, nsteps=40000)]
-        freq, s = s_matrix(results)
-        return results, freq, s
-
     def test_passive_port_incident_is_small(self, msl):
         results, freq, _ = msl
         band = (freq >= 1e9) & (freq <= 3e9)
@@ -208,18 +222,6 @@ class TestGpuPorts:
         assert float(np.median(s21_db)) > -1.0
         assert float(np.max(s21_db)) < 0.5
 
-    @pytest.fixture(scope="class")
-    def spl(self, built):
-        from pyff.ffdtd_solver import s_matrix
-
-        solver, w_over_b, t_over_b = endfed_stripline()
-        # 5 um min cell -> small dt; size the window in physical time
-        nsteps = int(3e-9 / solver.t.dt_seconds)
-        results = [solver.solve(excite=1, nsteps=nsteps),
-                   solver.solve(excite=2, nsteps=nsteps)]
-        freq, s = s_matrix(results)
-        return w_over_b, t_over_b, freq, s
-
     def test_stripline_z0_within_2pct_on_gpu(self, spl):
         from pyff.analytic import stripline_z0_thick
 
@@ -245,6 +247,19 @@ def _plane_sep_mm(solver, L):
     return float(lx[i2 - 2] - lx[i1 + 2])
 
 
+@pytest.fixture(scope="class")
+def loss_pair(built):
+    out = []
+    for L in (14.0, 40.0):
+        solver = endfed_microstrip(L=L, tand=TestDielectricLoss.TAND)
+        r = solver.solve(excite=1, nsteps=40000)
+        p1, p2 = r["ports"][1], r["ports"][2]
+        s21 = p2["b"] / p1["a"]
+        out.append((r["freq_hz"], s21, _plane_sep_mm(solver, L),
+                    solver.loss_f0_hz))
+    return out
+
+
 @needs_cuda
 class TestDielectricLoss:
     """P1.2 item 5, dielectric half: tan(delta) -> kappa -> attenuation.
@@ -259,18 +274,6 @@ class TestDielectricLoss:
 
     TAND = 0.1
     ER = 4.3
-
-    @pytest.fixture(scope="class")
-    def loss_pair(self, built):
-        out = []
-        for L in (14.0, 40.0):
-            solver = endfed_microstrip(L=L, tand=self.TAND)
-            r = solver.solve(excite=1, nsteps=40000)
-            p1, p2 = r["ports"][1], r["ports"][2]
-            s21 = p2["b"] / p1["a"]
-            out.append((r["freq_hz"], s21, _plane_sep_mm(solver, L),
-                        solver.loss_f0_hz))
-        return out
 
     def test_attenuation_within_15pct(self, loss_pair):
         (f, s21_a, sep_a, f0), (_, s21_b, sep_b, _) = loss_pair
