@@ -1,3 +1,7 @@
+> **Archived 2026-12-16** (was `COORDINATION.md` at the repo root). Historical
+> record of the P1.2 two-session lane split; source comments that say
+> "COORDINATION.md" refer to this file. Nothing here is live process.
+
 # Multi-session coordination — P1.2
 
 Two Claude sessions are working this repo concurrently (discovered
