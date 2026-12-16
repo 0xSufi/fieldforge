@@ -131,7 +131,7 @@ def main():
     prev = None
     for cpw in (2.0, 3.0):
         f, s, cells = solve_level(cpw)
-        # analytic-proven extraction (tests/test_p24_extract.py) +
+        # analytic-proven extraction (tests/test_rf_extract.py) +
         # BANDED least-squares: at 1 GHz this structure is electrically
         # minuscule (wL/2Z0 ~ 3e-4) - a single-point divide amplifies
         # DFT noise (read -319 nH). Fit Im(Z_series) = w*L over the

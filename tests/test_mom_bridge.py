@@ -110,7 +110,7 @@ def test_gate_microstrip_eps_eff_via_bridge():
     m = board_to_mom(g, dx_mm=0.15)
     # bridge model: quarter-wave stub resonance from the x0 wall gap
     sys.path.insert(0, str(ROOT / "tests"))
-    from test_mom_m32 import _stub_resonance
+    from test_mom_shielded import _stub_resonance
     from mom.shielded import C0
     f_g = C0 / (4 * 11e-3 * np.sqrt(3.39))
     fr_b = _stub_resonance(m.rz, 0.75 * f_g, 1.15 * f_g)

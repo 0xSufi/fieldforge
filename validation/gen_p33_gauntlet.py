@@ -169,7 +169,7 @@ def main():
                              "pour_mode='drop' regression exact; "
                              "dense pour modeled-as-metal vs "
                              "idealized-floor microstrip eps_eff "
-                             "AND Z0 within 1% (test_mom_m34)",
+                             "AND Z0 within 1% (test_mom_pours)",
                "m34b_outer": "mirrored fixture maps flipped, "
                              "BIT-IDENTICAL (dS = 0.0) to the "
                              "upright twin; bridged eps_eff within "

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """M3.3 multi-level shielded-MoM report -> reports/p32_ml.json.
 
-Gate numbers come from tests/test_mom_m33.py structures; the
+Gate numbers come from tests/test_mom_multilevel.py structures; the
 13-net gauntlet map table runs the real KiCad extractions through
 board_to_mom_ml and records per-net outcomes honestly.
 """
@@ -96,7 +96,7 @@ def main():
     rep = {"id": "p32_ml",
            "gates": {
                "m33a": "degenerate<1e-13 recip<1e-13 split<1e-12 "
-                       "image-lattice<1e-3 (test_mom_m33)",
+                       "image-lattice<1e-3 (test_mom_multilevel)",
                "m33b": "single-level exact; sym 1e-10; broadside "
                        "odd vs Cohn-exact half-box <=1%/3% x2 "
                        "widths; decoupling <=1%",

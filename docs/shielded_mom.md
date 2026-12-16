@@ -25,7 +25,7 @@ Numerical safety: `tan` in the overflow-stable
 `(tan x + j tanh y)/(1 - j tan x tanh y)` form, `Im(kz) ≤ 0`, layer
 cascade normalized by the characteristic impedance.
 
-**Validated by** (`tests/test_mom_m32.py`, numbers in
+**Validated by** (`tests/test_mom_shielded.py`, numbers in
 `validation/reports/p31_shielded.json`): free-space TL limits
 (1e-10), layer-split invariance (1e-12), cavity resonances vs
 analytic `f_mnp` both polarizations (1e-9), MPIE↔dyad identity
@@ -452,7 +452,7 @@ at real-board sizes they cost more memory than Z itself.
   ladder: 3.66/2.01/1.38% (rect at 4/8/12 c/w) → 0.45/0.24/0.17%
   with edges — 8× at every pitch; 4 c/w WITH edges beats 12 c/w
   without. Default-off, rect block bit-identical. Regression:
-  brute-force explicit mode sums to 1e-10 (`test_mom_m38`).
+  brute-force explicit mode sums to 1e-10 (`test_mom_edgebasis`).
 - **Thick metal** (`validation/gen_p37_thick.py`): Sonnet-style
   multi-sheet model — the stack layer above the metal splits at
   z+t, both faces drive the wall gap in parallel, plus mid sheets

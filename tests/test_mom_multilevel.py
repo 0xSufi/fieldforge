@@ -101,7 +101,7 @@ def test_gate_d_two_plane_vs_image_lattice():
 from mom.rooftop import MultiRooftopZ, RooftopZ  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tests"))
-from test_mom_m32 import _cohn_z0  # noqa: E402
+from test_mom_shielded import _cohn_z0  # noqa: E402
 
 
 def _mk_masks(nx, ny, j0, wc):

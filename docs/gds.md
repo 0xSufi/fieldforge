@@ -65,7 +65,7 @@ Rules:
 At 1 GHz a 200 µm spiral is electrically minuscule (ωL/2Z0 ≈ 3·10⁻⁴):
 a single-point Im(−1/Y12)/ω divide amplifies DFT noise into garbage
 (first attempt read −319 nH). `pyff.rf_extract.series_branch_L` is
-analytically exact (`tests/test_p24_extract.py` recovers +5.00 nH), but
+analytically exact (`tests/test_rf_extract.py` recovers +5.00 nH), but
 gates must fit Im(Z_series) = ωL over the band **below the first
 sign flip** (the SRF), as `gen_p24_gds.py` does.
 

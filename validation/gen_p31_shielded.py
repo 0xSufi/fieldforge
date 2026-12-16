@@ -21,7 +21,7 @@ from mom.shielded import (C0, EPS0, Stack, image_sum_uniform,  # noqa
 from mom.rooftop import RooftopZ                                # noqa
 from mom.ports import (deembed_shunt_c, gamma_from_l2l,         # noqa
                        s_from_y, two_port_y)
-import test_mom_m32 as T                                        # noqa
+import test_mom_shielded as T                                        # noqa
 
 
 def gate_a():

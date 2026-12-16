@@ -67,7 +67,7 @@ def _rect(xa, ya, xb, yb):
 
 
 def microstrip_geom(a_mm=16.0, b_mm=8.4, w=(3.6, 4.8), pour_gap=None):
-    """B.Cu plane + In1.Cu strip (the tests/test_mom_m34 fixture)."""
+    """B.Cu plane + In1.Cu strip (the tests/test_mom_pours fixture)."""
     from pyff.model import (BoardGeometry, CopperLayerGeometry,
                             LayerRole, Stackup, StackupLayer)
     st = Stackup(layers=(
@@ -91,7 +91,7 @@ def microstrip_geom(a_mm=16.0, b_mm=8.4, w=(3.6, 4.8), pour_gap=None):
 
 
 def padstack_geom():
-    """The TC1 pad-stack trap (tests/test_mom_m39 level_pick fixture)."""
+    """The TC1 pad-stack trap (tests/test_mom_cli level_pick fixture)."""
     from pyff.model import (BoardGeometry, CopperLayerGeometry,
                             LayerRole, Stackup, StackupLayer)
     die = [StackupLayer(f"core{i}", LayerRole.DIELECTRIC_CORE,
@@ -150,7 +150,7 @@ def fdtd_geom():
 
 def mirrored_geom(a_mm=16.0, b_mm=8.4):
     """Plane on top, strip on the bottom: the z-mirrored outer-routing
-    case (tests/test_mom_m34 flip fixture)."""
+    case (tests/test_mom_pours flip fixture)."""
     from pyff.model import (BoardGeometry, CopperLayerGeometry,
                             LayerRole, Stackup, StackupLayer)
     st = Stackup(layers=(
