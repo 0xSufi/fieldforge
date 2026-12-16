@@ -178,3 +178,129 @@ needs were found this way and added to the `dev` extra (`h5py`, `pyvista`;
   packages. Tests keep the `validation/` insert for the same reason.
 - `validation/reports/*.json` mention old `pyff/pyff/...` paths in banked
   tracebacks. Banked data was left as recorded.
+
+---
+
+## Phase 2 — wire the product
+
+### What changed
+
+- **One request API over three solvers: `pyff/run_request.py`.**
+  `RunRequest` (backend `openems | mom | ffdtd`, nets, band, output dir,
+  reference layer, diff pair, backend options) -> `run(request, geometry)` ->
+  `RunResult` (S-matrix as read back from the Touchstone it wrote, the
+  backend report, a `quality` block, `warnings`, mixed-mode data when a pair
+  was asked for). `available_backends()` says which solvers this machine can
+  run and why not. It takes a `BoardGeometry`, so no KiCad session is needed
+  to reach any solver.
+- **Each solver got a geometry-level entry point** so the API calls real
+  product code, not a copy:
+  `pyff.run_board.solve_geometry_openems` + `audit_results`,
+  `pyff.run_board_ffdtd.solve_geometry_ffdtd`,
+  `mom.cli.build_parser` + `mom.cli.solve_geometry` (the request is turned
+  into genuine `python -m mom` flags and parsed by the CLI's own parser).
+  The three command-line tools are thin wrappers over those functions.
+- **The panel** (`kicad-plugin/fieldforge_gui/app.py`): a solver selector, a
+  band-start box and a diff-pair checkbox (both MoM-only and greyed out
+  otherwise), and a quality readout under the Run button. Backends the
+  machine cannot run are listed with the reason and disabled, not hidden.
+  A sparse result (direct point solves) is plotted with markers so it cannot
+  be mistaken for a swept curve; a diff pair gets a second mixed-mode plot.
+  The Qt-free pieces live in two small modules so they are unit-testable:
+  `request.py` (panel state -> `RunRequest`) and `quality.py` (result ->
+  the text the user reads).
+- **What the readout shows** for every backend: band mode, largest singular
+  value (passivity), max |S - S^T| (reciprocity). MoM adds: untrusted-fit
+  fallback, grid vs lambda/20, shielded-box resonances inside the band.
+  openEMS adds its per-port power-sum audit. Anything out of tolerance is in
+  `warnings`; the status line says `clean` or `check warnings`, and a test
+  asserts a flagged run is never called clean.
+- **Headless driver for the real panel**: `--backend`, `--demo-fmin`,
+  `--diff`, `--out`, `--no-3d`, `--quit-when-done` (exit 0 ok / 1 failed /
+  2 backend not available). The VTK 3D tab is skipped under Qt's offscreen
+  platform, where it aborts the process with an X error no `try` can catch -
+  the panel could not be started headless at all before this (true of the
+  original code too).
+- **`--gpu auto` no longer crashes on a broken GPU stack.** `mom.gpu.gpu_usable()`
+  runs one real kernel instead of trusting `import cupy`. Found by the first
+  panel run: on this dev box cupy imports fine and then dies with
+  `CUDA_ERROR_NO_BINARY_FOR_GPU` (cupy build older than the RTX 5070 Ti), so
+  the MoM default path raised a traceback. It now solves on the CPU and says
+  why.
+- `ci/run_ci.sh`: the unit and kicad tiers now test the panel package, which
+  is importable only after `pip install -e .`; they stop with that
+  instruction if it is missing (pyff and mom still resolve from the checkout).
+- README: solver-backend section, the panel's new controls, known limits,
+  and the "next milestones" line that implied VNA data exists.
+
+### Verified
+
+| Check | Result |
+|---|---|
+| `pytest tests -m "not kicad and not solver"` (dev box) | **243 passed, 11 skipped** (same 8 two-GPU + 3 cupy skips; baseline 203, Phase 1 225) |
+| `pytest -m kicad` | **22 passed** (18 + 4 new real-panel runs) |
+| `pytest -m solver` | **4 passed** (3 + the openEMS backend run) |
+| `ruff check mom pyff kicad-plugin` | clean |
+| Golden gate, strict (`validation/gen_golden_mom.py --check`) after the `mom.cli` split | 35/35 arrays **bitwise equal** |
+| openEMS runner, original tree vs refactored, fixed step count (`--end-db -200 --max-ts 6000`, coupon_se) | Touchstone **bitwise equal**, report equal, max \|dS\| 0.0 |
+| GPU FDTD runner, committed code vs refactored (coupon_se, 6 GHz) | Touchstone **byte-identical**, report equal |
+| Real panel, headless, one run per backend on `coupon_se` (`tests/test_gui_panel.py`) | mom / ffdtd / openems each write a Touchstone + report with a quality block; the log states the verdict and repeats every warning |
+| `--backend ffdtd` with the GPU hidden (`CUDA_VISIBLE_DEVICES=`) | exits 2, "not available here" - no silent fallback to another solver |
+| New unit tests in the fresh venv (no PyQt6, no GPU) | 10 passed |
+
+New tests: `tests/test_run_request.py` (9: request validation, request ->
+CLI flags through the real parser, backend probe, quality flags, GPU probe,
+and an end-to-end run per backend - mom x3 in the `mom` tier, ffdtd in `gpu`,
+openems in `solver`), `tests/test_gui_logic.py` (5, unit),
+`tests/test_gui_panel.py` (4, `kicad`).
+
+openEMS is only run-to-run deterministic with a fixed step count: with its
+normal energy end criterion the stop step depends on wall-clock timing and two
+runs of the *same* code differ. Before/after comparisons of that runner have
+to pin `--max-ts`; that is why the check above does.
+
+### Findings (recorded, not fixed here)
+
+These came out of running all three solvers on the same bundled board for the
+first time. None is a regression - each was reproduced on the original tree.
+
+- **openEMS auto-ports on `coupon_se` are not calibrated.** Original
+  `pyff.run_board`, strict settings: excitation 1 power-sum median 7.2, port
+  impedances 57 / 30 ohm, 4 primitives dropped by the engine. The panel used
+  to plot this without comment beyond the log; it now shows it as warnings.
+  The Z0 gates in `tests/test_openems_gates.py` use hand-built coupons and
+  still pass - the problem is the auto-synthesized port sites on this board.
+- **GPU FDTD ports are 3-6 % non-passive in band** on the same coupon
+  (largest singular value 1.059, max \|S - S^T\| 0.027, original code,
+  1.2-6 GHz). Flagged by the readout. On a hand-built 50 ohm microstrip the
+  number is 1.048.
+- **Both FDTD backends are meaningless below ~0.2 f_max** (singular value
+  above 6 at 15 MHz): the Gaussian excitation has no energy there. The files
+  still contain those points; the quality block judges 0.2-1.0 f_max only and
+  says so. Trimming the file is a product decision left to you.
+- **cupy on this dev box cannot run kernels** on the RTX 5070 Ti
+  (`CUDA_ERROR_NO_BINARY_FOR_GPU`). MoM therefore solves on the CPU here, and
+  the 3 cupy tests have always skipped for this reason, not for lack of a
+  GPU. Fix is a cupy build matching the card's CUDA - an environment change,
+  not made.
+- **Phase 1 side effect, noticed now:** since the Touchstone writers were
+  unified, FDTD files carry 10 significant digits (`%.9e`) where scikit-rf
+  wrote 17. Max \|dS\| against the original file on the coupon: 4.9e-10
+  (-186 dB). MoM files always used this format.
+
+### Deferred / things to know
+
+- **The dev interpreter now has the checkout installed** (`pip install -e .
+  --no-deps` into pyenv 3.10.4). The panel tests need `fieldforge_gui`
+  importable and the path hacks that used to provide it are gone. Lab boxes
+  running the `unit`, `kicad`, `all` or `server` tiers need the same one-time
+  step; `cuda-ws3`, `mom-ws3` and `cuda-server` do not.
+- MoM options beyond band / points / diff pair (loss, thick metal, roughness,
+  Debye, level pick) are reachable through `RunRequest.options` but have no
+  panel controls yet. Which of them deserve a control is a UI decision.
+- The panel's interactive openEMS run keeps its historical quick settings
+  (-30 dB, 60k steps); set `FF_GUI_STRICT=1` for the batch -40 dB run.
+- The 3D-fields tab is unchanged and still openEMS-only (it reads the field
+  dumps that backend writes).
+- Not run: a click-through of the panel on a real display inside KiCad. The
+  headless runs drive the same window class through the same button.

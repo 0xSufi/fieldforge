@@ -23,7 +23,10 @@ Shipped so far (each with tests + a committed validation report):
 - Palace/Gmsh emitter (prism extrusion, SIBC tags, lumped ports) — solve queued
   for the lab server (`docs/server-runbook.md`).
 - PyQt6 plugin: net picker → extract → simulate → S-param panel, with automatic
-  net-region cutout meshing.
+  net-region cutout meshing. The panel has a solver selector — openEMS, the
+  in-house GPU FDTD, or the shielded MoM (band start + diff-pair option) — and a
+  quality readout for every run (see "Solver backends" below). Backends this
+  machine cannot run are listed with the reason and disabled.
 - CUDA Yee kernels (sm_61 + sm_86) with exact-advection gates, plus the
   `ff_yee3d_*` physics-module ABI described below. Via-transition validation
   reaches 50 GHz (`validation/reports/p40_fdtd_via.json`).
@@ -59,6 +62,48 @@ pip install -e ".[dev]"           # pyff + mom + fieldforge_gui; extras: gpu gui
 python -m fieldforge_gui.app --board <your.kicad_pcb>   # needs the [gui,kicad] extras
 ```
 
+### Solver backends
+
+All three solvers sit behind one request API, `pyff.run_request`, which is what
+the panel calls; the same call works from a script on any `BoardGeometry`:
+
+```python
+from pyff.run_request import RunRequest, run, available_backends
+available_backends()        # {'openems': (True, ...), 'mom': ..., 'ffdtd': ...}
+res = run(RunRequest(backend="mom", nets=("NET_P", "NET_N"),
+                     f_min_hz=0.5e9, f_max_hz=4e9, out_dir="results",
+                     diff_pair=("NET_P", "NET_N")), geometry)
+res.touchstone, res.quality, res.warnings
+```
+
+| backend   | what it is                         | needs                  | output |
+|-----------|------------------------------------|------------------------|--------|
+| `openems` | reference FDTD, broadband          | openEMS + its Python   | `<name>.sNp` |
+| `ffdtd`   | in-house CUDA FDTD, broadband      | NVIDIA GPU (+ `nvcc` or a prebuilt `libffdtd.so`) | `<name>-ffdtd.sNp` |
+| `mom`     | shielded MoM, band synthesis, pairs | CPU (GPU optional)    | `<name>.sNp`, `<name>_mm.sNp` |
+
+Every run writes `<name>.report.json` with a `quality` block computed the same
+way for each backend — largest singular value (passivity), max |S − Sᵀ|
+(reciprocity), `band_mode` — plus the backend's own honesty fields (MoM: fit
+fallback, grid vs λ/20, shielded-box resonances in band; openEMS: per-port
+power-sum audit). Anything outside tolerance lands in `warnings`, which the
+panel shows next to the plot; a flagged run is never reported as clean. The two
+FDTD backends judge passivity over 0.2–1.0 f_max only (below that the Gaussian
+excitation carries no energy and S = b/a is noise; the file still holds those
+points).
+
+Known limits, stated rather than hidden: on the bundled `coupon_se` board the
+auto-synthesized openEMS ports are not calibrated (power-sum ≈ 7, flagged), and
+the GPU FDTD ports are ~3–6 % non-passive in band (flagged). The MoM models a
+shielded box, so box resonances inside the band are real for the model and are
+listed.
+
+Headless smoke run of the real panel (what `tests/test_gui_panel.py` does):
+```
+QT_QPA_PLATFORM=offscreen python -m fieldforge_gui.app --board b.kicad_pcb \
+    --demo NET --backend mom --demo-fmin 1 --demo-fmax 3 --out results --quit-when-done
+```
+
 Shielded-MoM product loop — one command to S-parameters:
 ```
 python -m mom board.kicad_pcb --nets NET_P,NET_N --band 0.5:4
@@ -69,14 +114,18 @@ python -m mom.plot out/pair_mm.s4p --mm --sphere        # Smith charts
 Writes `<name>.sNp` + `<name>.report.json` (and `<name>_mm.sNp`
 with `--diff`); adaptive band synthesis solves ~8–12 points for a
 full band and falls back to honest point solves when the fit
-can't be trusted (`band_mode` in the report); GPU auto-detected.
+can't be trusted (`band_mode` in the report). `--gpu auto` probes that
+cupy can actually run a kernel on the card and otherwise solves on the
+CPU, saying why.
 Details: [`docs/product_loop.md`](docs/product_loop.md).
 
 ## Next milestones
 
 - Close the unattended convergence loop across the public mesh gauntlet.
 - Complete open-media MoM and SI-aware routing integrations.
-- Correlate additional coupon measurements above 6 GHz against the solvers.
+- Fabricate `coupon_v1` and correlate VNA measurements against the solvers
+  (no measured data exists yet — every accuracy number above is solver-vs-analytic
+  or solver-vs-solver).
 
 ## Layout
 
