@@ -62,37 +62,90 @@ class GpuPort:
     r_ohm: float = 50.0
 
 
-def rasterize_materials(geometry: BoardGeometry, t: GridTables,
-                        lx, ly, lz,
-                        loss_f0_hz: float | None = None
-                        ) -> tuple[np.ndarray, list, list]:
-    """Per-cell uint8 material array (x-fastest layout) + eps/kappa tables.
+_NM = 1e6
+ANTIPAD_MM = 0.25              # typical via clearance when sub-cell
 
-    mat 0 = air; dielectric layers get materials 1..; copper cells use the
-    PEC marker (eps < 0). Port resistors are appended by the caller.
 
-    loss_f0_hz: reference frequency for dielectric loss. tan(delta) maps to
-    a constant conductivity sigma = w0 eps tan(delta) (exact at f0, the
-    openEMS kappa convention); in normalized units the update kappa is
-    kappa = w0_norm tan(delta) dt/2 (eps_r cancels). None = lossless.
-    """
-    from matplotlib.path import Path as MplPath
+@dataclass
+class _MatGrid:
+    """Working state of rasterize_materials: the material array being
+    painted plus the per-cell copper ownership the clearance and antipad
+    rules need."""
+    mat: np.ndarray                # (nx, ny, nz) uint8 material index
+    lx: object
+    ly: object
+    lz: object
+    cx: np.ndarray                 # cell-center coordinates
+    cy: np.ndarray
+    cz: np.ndarray
+    pec_idx: int = 0
+    base: np.ndarray = None        # dielectric-only (clearance restore)
+    net_idx: dict = None           # net name -> small int (0 = none)
+    net_id: dict = None            # plane k -> per-cell net owner
 
-    nx, ny, nz = len(lx), len(ly), len(lz)
-    cx = 0.5 * (np.asarray(lx[:-1]) + np.asarray(lx[1:]))
-    cy = 0.5 * (np.asarray(ly[:-1]) + np.asarray(ly[1:]))
-    cz = 0.5 * (np.asarray(lz[:-1]) + np.asarray(lz[1:]))
-    # cell (i,j,k) for i<nx-1 etc.; grid arrays are node-sized - pad last
-    mat = np.zeros((nx, ny, nz), dtype=np.uint8)
+    @property
+    def shape(self):
+        return self.mat.shape
 
+    def sheet_k(self, stackup, layer_name):
+        """z index of a copper layer's sheet plane."""
+        nz = self.mat.shape[2]
+        z_sheet = stackup.copper_sheet_z_nm(layer_name) / _NM
+        k = int(np.argmin(np.abs(np.asarray(self.lz) - z_sheet)))
+        return min(k, nz - 2)
+
+    def supersample_hits(self, path, ii, jj):
+        """Mark a cell when ANY of a 4x4 subsample grid falls inside
+        the path. Winding- and library-quirk-independent, and cheap on
+        thin-polygon bounding boxes."""
+        nx, ny, _nz = self.mat.shape
+        exl = np.asarray(self.lx)[np.clip(ii, 0, nx - 1)]
+        exh = np.asarray(self.lx)[np.clip(np.array(ii) + 1, 0, nx - 1)]
+        eyl = np.asarray(self.ly)[np.clip(jj, 0, ny - 1)]
+        eyh = np.asarray(self.ly)[np.clip(np.array(jj) + 1, 0, ny - 1)]
+        fr = (np.arange(4) + 0.5) / 4.0
+        sx = exl[:, None] + (exh - exl)[:, None] * fr[None, :]
+        sy = eyl[:, None] + (eyh - eyl)[:, None] * fr[None, :]
+        shape4 = (len(ii), len(jj), 4, 4)
+        SX = np.broadcast_to(sx[:, None, :, None], shape4)
+        SY = np.broadcast_to(sy[None, :, None, :], shape4)
+        sub_pts = np.column_stack([SX.ravel(), SY.ravel()])
+        return path.contains_points(sub_pts).reshape(
+            len(ii), len(jj), 16).any(axis=2)
+
+    def stamp_pec(self, ii, jj, k, where, nid=None):
+        """Paint PEC (and, with nid, net ownership) on plane k."""
+        sub = self.mat[np.ix_(ii, jj, [k])]
+        sub[where[:, :, None]] = self.pec_idx
+        self.mat[np.ix_(ii, jj, [k])] = sub
+        if nid is not None:
+            nsub = self.net_id[k][np.ix_(ii, jj)]
+            nsub[where] = nid
+            self.net_id[k][np.ix_(ii, jj)] = nsub
+
+    def disk(self, xv, yv, rr):
+        """Cells within rr of (xv, yv); never empty (nearest cell)."""
+        cx, cy = self.cx, self.cy
+        ii = list(np.where(np.abs(cx - xv) <= rr)[0]) \
+            or [int(np.argmin(np.abs(cx - xv)))]
+        jj = list(np.where(np.abs(cy - yv) <= rr)[0]) \
+            or [int(np.argmin(np.abs(cy - yv)))]
+        gx, gy = np.meshgrid(cx[ii], cy[jj], indexing="ij")
+        d = (gx - xv) ** 2 + (gy - yv) ** 2 <= rr * rr
+        if not d.any():
+            d[int(np.argmin(np.abs(cx[ii] - xv))),
+              int(np.argmin(np.abs(cy[jj] - yv)))] = True
+        return ii, jj, d
+
+
+def _paint_dielectrics(geometry, t, g, loss_f0_hz):
+    """Dielectric slabs by z-span -> (eps, kap) tables; mat 0 = air."""
     eps: list[float] = [1.0]
     kap: list[float] = [0.0]
-
-    NM = 1e6
     for layer in geometry.stackup.layers:
         if layer.role in (LayerRole.DIELECTRIC_CORE, LayerRole.DIELECTRIC_PREPREG) \
                 and layer.thickness_nm > 0:
-            zt, zb = (v / NM for v in geometry.stackup.z_span_nm(layer.name))
+            zt, zb = (v / _NM for v in geometry.stackup.z_span_nm(layer.name))
             idx = len(eps)
             eps.append(layer.epsilon_r or 1.0)
             tand = layer.loss_tangent or 0.0
@@ -101,17 +154,56 @@ def rasterize_materials(geometry: BoardGeometry, t: GridTables,
                 kap.append(w0_norm * tand * t.dt_norm / 2.0)
             else:
                 kap.append(0.0)
-            kmask = (cz >= min(zt, zb)) & (cz < max(zt, zb))
-            mat[:, :, :-1][:, :, kmask] = idx
+            kmask = (g.cz >= min(zt, zb)) & (g.cz < max(zt, zb))
+            g.mat[:, :, :-1][:, :, kmask] = idx
+    return eps, kap
 
-    pec_idx = len(eps)
-    eps.append(-1.0)   # PEC marker
-    kap.append(0.0)
 
-    base = mat.copy()                  # dielectric-only (clearance restore)
-    sheet_nets: dict[int, set] = {}    # plane k -> nets painted there
-    net_idx = {"": 0}                  # net name -> small int (0 = none)
-    net_id: dict[int, np.ndarray] = {} # plane k -> per-cell net owner
+def _stamp_polygon(g, poly, k, nid):
+    from matplotlib.path import Path as MplPath
+
+    nx, ny, _nz = g.shape
+    cx, cy, lx, ly = g.cx, g.cy, g.lx, g.ly
+    pts = np.array([(v[0] / _NM, v[1] / _NM) for v in poly.outline])
+    path = MplPath(pts)
+    ii = np.where((cx >= pts[:, 0].min()) & (cx <= pts[:, 0].max()))[0]
+    jj = np.where((cy >= pts[:, 1].min()) & (cy <= pts[:, 1].max()))[0]
+    if not len(ii) or not len(jj):
+        return
+    gx, gy = np.meshgrid(cx[ii], cy[jj], indexing="ij")
+    pts_flat = np.column_stack([gx.ravel(), gy.ravel()])
+    inside = path.contains_points(pts_flat).reshape(gx.shape)
+    # sub-cell features: a 0.25 mm trace between 1 mm cell
+    # centers paints NOTHING (cp_exp_pulse lost 73 mm of its
+    # run this way - an invisible trace, the exact silent-bad-
+    # mesh class). Second pass inflates the path by ~half the
+    # local cell so thin features always stamp a continuous
+    # row; the coarse-level widening is what the convergence
+    # ladder quantifies.
+    cell_here = max(float(np.max(np.diff(lx)[np.clip(ii, 0, nx - 2)])),
+                    float(np.max(np.diff(ly)[np.clip(jj, 0, ny - 2)])))
+    # ONLY thin features inflate: a pour is already many cells
+    # wide, and inflating its outline invades the clearance
+    # corridor around the very traces it surrounds (welds the
+    # net to the plane). Mean width = 2*area/perimeter.
+    x0, y0 = pts[:, 0], pts[:, 1]
+    area = 0.5 * abs(np.dot(x0, np.roll(y0, -1))
+                     - np.dot(y0, np.roll(x0, -1)))
+    per = float(np.sum(np.hypot(np.diff(np.append(x0, x0[0])),
+                                np.diff(np.append(y0, y0[0])))))
+    mean_w = 2.0 * area / max(per, 1e-9)
+    if mean_w < 2.0 * cell_here:
+        inside |= g.supersample_hits(path, ii, jj)
+    for h in poly.holes:
+        hp = MplPath(np.array([(v[0] / _NM, v[1] / _NM) for v in h]))
+        inside &= ~hp.contains_points(pts_flat).reshape(gx.shape)
+    g.stamp_pec(ii, jj, k, inside, nid)
+
+
+def _paint_copper(geometry, g):
+    """Copper sheets as one-cell PEC layers, with per-cell net owner."""
+    nx, ny, _nz = g.shape
+
     # paint order: big-area nets (pours, guards) FIRST, thin signal
     # nets LAST - a coarse cell can host both a signal trace and a
     # nearby plane feature, and single-owner cells must go to the
@@ -130,204 +222,121 @@ def rasterize_materials(geometry: BoardGeometry, t: GridTables,
     order = sorted(geometry.copper,
                    key=lambda c: -_net_area(c.net))
     for c in order:
-        z_sheet = geometry.stackup.copper_sheet_z_nm(c.layer_name) / NM
-        k = int(np.argmin(np.abs(np.asarray(lz) - z_sheet)))
-        k = min(k, nz - 2)
-        sheet_nets.setdefault(k, set()).add(c.net)
-        nid = net_idx.setdefault(c.net, len(net_idx))
-        if k not in net_id:
-            net_id[k] = np.zeros((nx, ny), np.int16)
+        k = g.sheet_k(geometry.stackup, c.layer_name)
+        nid = g.net_idx.setdefault(c.net, len(g.net_idx))
+        if k not in g.net_id:
+            g.net_id[k] = np.zeros((nx, ny), np.int16)
         for poly in c.polygons:
-            pts = np.array([(v[0] / NM, v[1] / NM) for v in poly.outline])
-            path = MplPath(pts)
-            ii = np.where((cx >= pts[:, 0].min()) & (cx <= pts[:, 0].max()))[0]
-            jj = np.where((cy >= pts[:, 1].min()) & (cy <= pts[:, 1].max()))[0]
-            if not len(ii) or not len(jj):
-                continue
-            gx, gy = np.meshgrid(cx[ii], cy[jj], indexing="ij")
-            pts_flat = np.column_stack([gx.ravel(), gy.ravel()])
-            inside = path.contains_points(pts_flat).reshape(gx.shape)
-            # sub-cell features: a 0.25 mm trace between 1 mm cell
-            # centers paints NOTHING (cp_exp_pulse lost 73 mm of its
-            # run this way - an invisible trace, the exact silent-bad-
-            # mesh class). Second pass inflates the path by ~half the
-            # local cell so thin features always stamp a continuous
-            # row; the coarse-level widening is what the convergence
-            # ladder quantifies.
-            cell_here = max(float(np.max(np.diff(lx)[np.clip(ii, 0, nx - 2)])),
-                            float(np.max(np.diff(ly)[np.clip(jj, 0, ny - 2)])))
-            # ONLY thin features inflate: a pour is already many cells
-            # wide, and inflating its outline invades the clearance
-            # corridor around the very traces it surrounds (welds the
-            # net to the plane). Mean width = 2*area/perimeter.
-            x0, y0 = pts[:, 0], pts[:, 1]
-            area = 0.5 * abs(np.dot(x0, np.roll(y0, -1))
-                             - np.dot(y0, np.roll(x0, -1)))
-            per = float(np.sum(np.hypot(np.diff(np.append(x0, x0[0])),
-                                        np.diff(np.append(y0, y0[0])))))
-            mean_w = 2.0 * area / max(per, 1e-9)
-            if mean_w < 2.0 * cell_here:
-                # supersampled fill: mark a cell when ANY of a 4x4
-                # subsample grid falls inside the polygon. Winding- and
-                # library-quirk-independent, and cheap on thin-poly
-                # bounding boxes.
-                exl = np.asarray(lx)[np.clip(ii, 0, nx - 1)]
-                exh = np.asarray(lx)[np.clip(np.array(ii) + 1, 0, nx - 1)]
-                eyl = np.asarray(ly)[np.clip(jj, 0, ny - 1)]
-                eyh = np.asarray(ly)[np.clip(np.array(jj) + 1, 0, ny - 1)]
-                fr = (np.arange(4) + 0.5) / 4.0
-                sx = exl[:, None] + (exh - exl)[:, None] * fr[None, :]
-                sy = eyl[:, None] + (eyh - eyl)[:, None] * fr[None, :]
-                shape4 = (len(ii), len(jj), 4, 4)
-                SX = np.broadcast_to(sx[:, None, :, None], shape4)
-                SY = np.broadcast_to(sy[None, :, None, :], shape4)
-                sub_pts = np.column_stack([SX.ravel(), SY.ravel()])
-                hit = path.contains_points(sub_pts).reshape(
-                    len(ii), len(jj), 16).any(axis=2)
-                inside |= hit
-            for h in poly.holes:
-                hp = MplPath(np.array([(v[0] / NM, v[1] / NM) for v in h]))
-                inside &= ~hp.contains_points(pts_flat).reshape(gx.shape)
-            sub = mat[np.ix_(ii, jj, [k])]
-            sub[inside[:, :, None]] = pec_idx
-            mat[np.ix_(ii, jj, [k])] = sub
-            nsub = net_id[k][np.ix_(ii, jj)]
-            nsub[inside] = nid
-            net_id[k][np.ix_(ii, jj)] = nsub
+            _stamp_polygon(g, poly, k, nid)
 
-    # INTER-NET CLEARANCE (P2, found on cp_exp_pulse L0): with sub-cell
-    # trace-to-pour clearance, adjacent cells of different nets weld the
-    # whole route to the plane - PEC is PEC regardless of net. Enforce
-    # >= 1 air cell between nets by eroding the LARGER net (the pour
-    # retreats, the signal survives), restoring the dielectric beneath.
-    # Runs again after via pads (they create fresh adjacencies).
-    def _enforce_clearance():
-      # victim choice by GLOBAL cell count: the plane/pour net always
-      # retreats, the (thin, refined, measured) signal survives - a
-      # per-plane count picked the wrong victim on F.Cu where the pour
-      # is locally smaller than the 80 mm signal run
-      gcounts = {}
-      for nid_plane_ in net_id.values():
-          for n_ in np.unique(nid_plane_):
-              if n_ > 0:
-                  gcounts[n_] = gcounts.get(n_, 0) + int((nid_plane_ == n_).sum())
-      for k, nid_plane in net_id.items():
-          nets_here = [n for n in np.unique(nid_plane) if n > 0]
-          if len(nets_here) < 2:
-              continue
-          counts = gcounts
-          for a in nets_here:
-              for b in nets_here:
-                  if a >= b:
-                      continue
-                  small, big = (a, b) if counts[a] <= counts[b] else (b, a)
-                  sm = nid_plane == small
-                  grow = np.zeros_like(sm)
-                  grow[1:, :] |= sm[:-1, :]
-                  grow[:-1, :] |= sm[1:, :]
-                  grow[:, 1:] |= sm[:, :-1]
-                  grow[:, :-1] |= sm[:, 1:]
-                  grow[1:, 1:] |= sm[:-1, :-1]
-                  grow[:-1, :-1] |= sm[1:, 1:]
-                  grow[1:, :-1] |= sm[:-1, 1:]
-                  grow[:-1, 1:] |= sm[1:, :-1]
-                  contact = (nid_plane == big) & grow
-                  if contact.any():
-                      mat[:, :, k][contact] = base[:, :, k][contact]
-                      nid_plane[contact] = 0
 
-    _enforce_clearance()
+def _enforce_clearance(g):
+    """INTER-NET CLEARANCE (P2, found on cp_exp_pulse L0): with sub-cell
+    trace-to-pour clearance, adjacent cells of different nets weld the
+    whole route to the plane - PEC is PEC regardless of net. Enforce
+    >= 1 air cell between nets by eroding the LARGER net (the pour
+    retreats, the signal survives), restoring the dielectric beneath.
+    Runs again after via pads (they create fresh adjacencies)."""
+    # victim choice by GLOBAL cell count: the plane/pour net always
+    # retreats, the (thin, refined, measured) signal survives - a
+    # per-plane count picked the wrong victim on F.Cu where the pour
+    # is locally smaller than the 80 mm signal run
+    gcounts = {}
+    for nid_plane_ in g.net_id.values():
+        for n_ in np.unique(nid_plane_):
+            if n_ > 0:
+                gcounts[n_] = gcounts.get(n_, 0) + int((nid_plane_ == n_).sum())
+    for k, nid_plane in g.net_id.items():
+        nets_here = [n for n in np.unique(nid_plane) if n > 0]
+        if len(nets_here) < 2:
+            continue
+        counts = gcounts
+        for a in nets_here:
+            for b in nets_here:
+                if a >= b:
+                    continue
+                small, big = (a, b) if counts[a] <= counts[b] else (b, a)
+                sm = nid_plane == small
+                grow = np.zeros_like(sm)
+                grow[1:, :] |= sm[:-1, :]
+                grow[:-1, :] |= sm[1:, :]
+                grow[:, 1:] |= sm[:, :-1]
+                grow[:, :-1] |= sm[:, 1:]
+                grow[1:, 1:] |= sm[:-1, :-1]
+                grow[:-1, :-1] |= sm[1:, 1:]
+                grow[1:, :-1] |= sm[:-1, 1:]
+                grow[:-1, 1:] |= sm[1:, :-1]
+                contact = (nid_plane == big) & grow
+                if contact.any():
+                    g.mat[:, :, k][contact] = g.base[:, :, k][contact]
+                    nid_plane[contact] = 0
 
-    # via barrels: PEC columns between the two copper sheets (P2 - the
-    # gauntlet's cp_exp_pulse read S21=0 at every level because its one
-    # via was simply absent). Two fidelity rules learned from the same
-    # entry once barrels landed:
-    #  - ANTIPAD: on coarse meshes the pour's clearance ring is
-    #    sub-cell, so the barrel would short to every other-net plane
-    #    it crosses - carve the clearance ourselves at crossed planes.
-    #  - ENDPOINT PADS: the barrel is thinner than a cell and its
-    #    nearest-column fallback can miss the trace fill by one cell -
-    #    stamp at least a cell-sized pad at the via's OWN two sheets.
-    def _disk(xv, yv, rr):
-        ii = list(np.where(np.abs(cx - xv) <= rr)[0]) \
-            or [int(np.argmin(np.abs(cx - xv)))]
-        jj = list(np.where(np.abs(cy - yv) <= rr)[0]) \
-            or [int(np.argmin(np.abs(cy - yv)))]
-        gx, gy = np.meshgrid(cx[ii], cy[jj], indexing="ij")
-        d = (gx - xv) ** 2 + (gy - yv) ** 2 <= rr * rr
-        if not d.any():
-            d[int(np.argmin(np.abs(cx[ii] - xv))),
-              int(np.argmin(np.abs(cy[jj] - yv)))] = True
-        return ii, jj, d
 
-    # COMPONENT BRIDGES (P2 v0): C-kind 2-pad passives become thin PEC
-    # paths between their pads (in-band |Z| < 3 ohm for RF-path caps -
-    # documented approximation on the Bridge dataclass). The bridged
-    # nets are ALIASED for the clearance erosion - they are one
-    # galvanic island in-band, and without aliasing the erosion would
-    # sever the bridge from one side.
+def _paint_bridges(geometry, g):
+    """COMPONENT BRIDGES (P2 v0): C-kind 2-pad passives become thin PEC
+    paths between their pads (in-band |Z| < 3 ohm for RF-path caps -
+    documented approximation on the Bridge dataclass). The bridged
+    nets are ALIASED for the clearance erosion - they are one
+    galvanic island in-band, and without aliasing the erosion would
+    sever the bridge from one side."""
+    from matplotlib.path import Path as MplPath
+
+    cx, cy = g.cx, g.cy
     for br in getattr(geometry, "bridges", ()):
         if br.kind != "C":
             continue
-        z_sheet = geometry.stackup.copper_sheet_z_nm(br.layer_name) / NM
-        kb = min(int(np.argmin(np.abs(np.asarray(lz) - z_sheet))), nz - 2)
-        na = net_idx.get(br.net_a)
-        nb = net_idx.get(br.net_b)
+        kb = g.sheet_k(geometry.stackup, br.layer_name)
+        na = g.net_idx.get(br.net_a)
+        nb = g.net_idx.get(br.net_b)
         if na and nb and na != nb:
-            for nid_plane in net_id.values():
+            for nid_plane in g.net_id.values():
                 nid_plane[nid_plane == nb] = na
-        x0, y0 = br.x0_nm / NM, br.y0_nm / NM
-        x1, y1 = br.x1_nm / NM, br.y1_nm / NM
+        x0, y0 = br.x0_nm / _NM, br.y0_nm / _NM
+        x1, y1 = br.x1_nm / _NM, br.y1_nm / _NM
         # thin rect between pads, width 0.3 mm, supersampled stamp
         dxv, dyv = x1 - x0, y1 - y0
         ln = max(np.hypot(dxv, dyv), 1e-6)
         ux, uy = -dyv / ln * 0.15, dxv / ln * 0.15
         pts_b = np.array([[x0 + ux, y0 + uy], [x1 + ux, y1 + uy],
                           [x1 - ux, y1 - uy], [x0 - ux, y0 - uy]])
-        from matplotlib.path import Path as _MP
-        pb = _MP(pts_b)
+        pb = MplPath(pts_b)
         ii = list(np.where((cx >= pts_b[:, 0].min() - 0.3)
                            & (cx <= pts_b[:, 0].max() + 0.3))[0])
         jj = list(np.where((cy >= pts_b[:, 1].min() - 0.3)
                            & (cy <= pts_b[:, 1].max() + 0.3))[0])
         if not ii or not jj:
             continue
-        exl = np.asarray(lx)[np.clip(ii, 0, nx - 1)]
-        exh = np.asarray(lx)[np.clip(np.array(ii) + 1, 0, nx - 1)]
-        eyl = np.asarray(ly)[np.clip(jj, 0, ny - 1)]
-        eyh = np.asarray(ly)[np.clip(np.array(jj) + 1, 0, ny - 1)]
-        fr4 = (np.arange(4) + 0.5) / 4.0
-        sx = exl[:, None] + (exh - exl)[:, None] * fr4[None, :]
-        sy = eyl[:, None] + (eyh - eyl)[:, None] * fr4[None, :]
-        sh4 = (len(ii), len(jj), 4, 4)
-        SX = np.broadcast_to(sx[:, None, :, None], sh4)
-        SY = np.broadcast_to(sy[None, :, None, :], sh4)
-        hit = pb.contains_points(np.column_stack(
-            [SX.ravel(), SY.ravel()])).reshape(len(ii), len(jj),
-                                               16).any(axis=2)
-        sub = mat[np.ix_(ii, jj, [kb])]
-        sub[hit[:, :, None]] = pec_idx
-        mat[np.ix_(ii, jj, [kb])] = sub
-        if kb in net_id and na:
-            nsub = net_id[kb][np.ix_(ii, jj)]
-            nsub[hit] = na
-            net_id[kb][np.ix_(ii, jj)] = nsub
+        hit = g.supersample_hits(pb, ii, jj)
+        g.stamp_pec(ii, jj, kb, hit, na if (kb in g.net_id and na) else None)
 
-    ANTIPAD_MM = 0.25              # typical clearance when sub-cell
+
+def _paint_vias(geometry, g):
+    """Via barrels: PEC columns between the two copper sheets (P2 - the
+    gauntlet's cp_exp_pulse read S21=0 at every level because its one
+    via was simply absent). Two fidelity rules learned from the same
+    entry once barrels landed:
+     - ANTIPAD: on coarse meshes the pour's clearance ring is
+       sub-cell, so the barrel would short to every other-net plane
+       it crosses - carve the clearance ourselves at crossed planes.
+     - ENDPOINT PADS: the barrel is thinner than a cell and its
+       nearest-column fallback can miss the trace fill by one cell -
+       stamp at least a cell-sized pad at the via's OWN two sheets."""
+    nx, ny, nz = g.shape
+    cx, cy, lx, ly, lz = g.cx, g.cy, g.lx, g.ly, g.lz
     for v in geometry.vias:
-        za = geometry.stackup.copper_sheet_z_nm(v.from_layer) / NM
-        zb = geometry.stackup.copper_sheet_z_nm(v.to_layer) / NM
+        za = geometry.stackup.copper_sheet_z_nm(v.from_layer) / _NM
+        zb = geometry.stackup.copper_sheet_z_nm(v.to_layer) / _NM
         k_a = int(np.argmin(np.abs(np.asarray(lz) - min(za, zb))))
         k_b = int(np.argmin(np.abs(np.asarray(lz) - max(za, zb))))
         k_b = min(k_b, nz - 2)
-        r = 0.5 * v.diameter_nm / NM
-        xv, yv = v.x_nm / NM, v.y_nm / NM
+        r = 0.5 * v.diameter_nm / _NM
+        xv, yv = v.x_nm / _NM, v.y_nm / _NM
         # antipad first: clear OTHER-NET copper around the barrel at
         # every crossed sheet plane INCLUDING the endpoints (2-layer
         # boards put the pour on the via's own planes; per-cell net
         # identity keeps the same-net trace attached while the pour's
         # sub-cell clearance ring is restored)
-        vnid = net_idx.setdefault(v.net, len(net_idx))
+        vnid = g.net_idx.setdefault(v.net, len(g.net_idx))
         ic = min(int(np.argmin(np.abs(cx - xv))), nx - 2)
         jc = min(int(np.argmin(np.abs(cy - yv))), ny - 2)
         cell = max(float(np.diff(lx)[ic]), float(np.diff(ly)[jc]))
@@ -341,34 +350,64 @@ def rasterize_materials(geometry: BoardGeometry, t: GridTables,
         # pad at a tall-cell stitching via overwrote 11 mm of the
         # signal trace it neighbored
         pad_r = max(r, min(0.6 * cell, r + 0.3))
-        r_anti = 0.5 * v.drill_nm / NM + ANTIPAD_MM
+        r_anti = 0.5 * v.drill_nm / _NM + ANTIPAD_MM
         for k in range(k_a, k_b + 1):
-            if k not in net_id:
+            if k not in g.net_id:
                 continue
-            ai, aj, ad = _disk(xv, yv, r_anti)
-            sub = mat[np.ix_(ai, aj, [k])]
-            nsub = net_id[k][np.ix_(ai, aj)]
-            cut = (sub[:, :, 0] == pec_idx) & ad & (nsub != vnid)
-            sub[cut[:, :, None] & (sub == pec_idx)] = 0
-            mat[np.ix_(ai, aj, [k])] = sub
+            ai, aj, ad = g.disk(xv, yv, r_anti)
+            sub = g.mat[np.ix_(ai, aj, [k])]
+            nsub = g.net_id[k][np.ix_(ai, aj)]
+            cut = (sub[:, :, 0] == g.pec_idx) & ad & (nsub != vnid)
+            sub[cut[:, :, None] & (sub == g.pec_idx)] = 0
+            g.mat[np.ix_(ai, aj, [k])] = sub
         # barrel through the interior planes
-        ii, jj, disk = _disk(xv, yv, r)
+        ii, jj, disk = g.disk(xv, yv, r)
         for k in range(k_a, k_b + 1):
-            sub = mat[np.ix_(ii, jj, [k])]
-            sub[disk[:, :, None]] = pec_idx
-            mat[np.ix_(ii, jj, [k])] = sub
+            g.stamp_pec(ii, jj, k, disk)
         # endpoint pads: guarantee lateral overlap with the trace fill
         for k in (k_a, k_b):
-            pi, pj, pd = _disk(xv, yv, pad_r)
-            sub = mat[np.ix_(pi, pj, [k])]
-            sub[pd[:, :, None]] = pec_idx
-            mat[np.ix_(pi, pj, [k])] = sub
-            if k in net_id:
-                nsub = net_id[k][np.ix_(pi, pj)]
-                nsub[pd] = vnid
-                net_id[k][np.ix_(pi, pj)] = nsub
-    _enforce_clearance()               # via pads made new adjacencies
-    return mat, eps, kap
+            pi, pj, pd = g.disk(xv, yv, pad_r)
+            g.stamp_pec(pi, pj, k, pd, vnid if k in g.net_id else None)
+
+
+def rasterize_materials(geometry: BoardGeometry, t: GridTables,
+                        lx, ly, lz,
+                        loss_f0_hz: float | None = None
+                        ) -> tuple[np.ndarray, list, list]:
+    """Per-cell uint8 material array (x-fastest layout) + eps/kappa tables.
+
+    mat 0 = air; dielectric layers get materials 1..; copper cells use the
+    PEC marker (eps < 0). Port resistors are appended by the caller.
+
+    loss_f0_hz: reference frequency for dielectric loss. tan(delta) maps to
+    a constant conductivity sigma = w0 eps tan(delta) (exact at f0, the
+    openEMS kappa convention); in normalized units the update kappa is
+    kappa = w0_norm tan(delta) dt/2 (eps_r cancels). None = lossless.
+
+    Stages: dielectric slabs -> copper sheets (net-owned PEC) -> inter-net
+    clearance -> component bridges -> via barrels/antipads/pads ->
+    clearance again (via pads make new adjacencies).
+    """
+    nx, ny, nz = len(lx), len(ly), len(lz)
+    # cell (i,j,k) for i<nx-1 etc.; grid arrays are node-sized - pad last
+    g = _MatGrid(
+        mat=np.zeros((nx, ny, nz), dtype=np.uint8), lx=lx, ly=ly, lz=lz,
+        cx=0.5 * (np.asarray(lx[:-1]) + np.asarray(lx[1:])),
+        cy=0.5 * (np.asarray(ly[:-1]) + np.asarray(ly[1:])),
+        cz=0.5 * (np.asarray(lz[:-1]) + np.asarray(lz[1:])))
+    eps, kap = _paint_dielectrics(geometry, t, g, loss_f0_hz)
+    g.pec_idx = len(eps)
+    eps.append(-1.0)   # PEC marker
+    kap.append(0.0)
+    g.base = g.mat.copy()
+    g.net_idx = {"": 0}
+    g.net_id = {}
+    _paint_copper(geometry, g)
+    _enforce_clearance(g)
+    _paint_bridges(geometry, g)
+    _paint_vias(geometry, g)
+    _enforce_clearance(g)
+    return g.mat, eps, kap
 
 
 class FfdtdBoardSolver:
