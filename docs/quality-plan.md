@@ -405,3 +405,188 @@ moved with the code they explain.
   for multi-level nets is a question for you.
 - Status logs (`docs/p0-status.md`, `docs/p1-status.md`) and banked reports
   keep the old test file names.
+
+---
+
+## Phase 4 — credibility (no VNA available)
+
+### The "+21 % Zdiff" was three different things
+
+The plan called it "the 2 cells/width coarse-width bias behind the +21 %
+Zdiff error on NV12_L0L0". Taken apart, on the banked data before anything
+was changed:
+
+| | Number | What it is |
+|---|---|---|
+| Recorded | 102.82 Ω vs the 85 Ω rule, +21 % | **An extraction artifact.** The script read the corridor out of the mixed-mode file, in which every station is terminated - 100 Ω hung across the line three cells from each end - and took a median over four points, of which one sat at the first box mode, one at the half-wave pole (where √(B/C) is 0/0) and one beside it: 142.5, 105.7, 21.4, 99.9 Ω. |
+| Same solve, read correctly | **143.3 Ω** | Pad taps open, image impedance at the quarter-wave point. |
+| Analytic for that cross-section | **132.0 Ω** | Cohn, zero thickness: 0.11 mm traces, 0.90 mm pitch, 0.2207 mm of ε_r 4.5 to each plane. |
+| The solver's real error | **+8.6 %** | 143.3 vs 132.0. This is the coarse-width bias. |
+
+And **85 Ω is not a valid reference for this model.** The board file's
+stackup is seven equal 0.186 mm dielectrics; 0.11 mm traces 0.22 mm from
+each plane are a 132 Ω pair, so a correct solver must not return 85. The
+rule is still recorded in the report, ungated, with that note.
+**Decision for you:** either the stackup in the bridge3090 board file is a
+placeholder (it looks like one) and needs the fab stack, or these nets are
+not 85 Ω pairs. Nothing here can tell which.
+
+### What the +8.6 % is made of
+
+`validation/gen_p41_width.py` rebuilds the cross-section as a synthetic
+pair and extracts Zdiff by L-2L, the same way the existing `diff_pair` gate
+does (`validation/reports/p41_width.json`):
+
+| Grid | Trace drawn as | DOFs (24 mm) | Zdiff | vs Cohn 131.98 Ω |
+|---|---|---|---|---|
+| square 0.05 mm, pair at one position | 2 cells, 0.10 mm | 2876 | 143.14 | **+8.45 %** |
+| square 0.05 mm, pair moved 0.02 mm | 3 cells, 0.15 mm | 4794 | 118.59 | **−10.15 %** |
+| square, 2 cells per width | 2 cells, 0.109 mm | 2630 | 138.39 | +4.85 % |
+| 4 across, cells 4× longer along the route | 4 cells, 0.11 mm | 3044 | 134.81 | **+2.14 %** |
+| 4 across, 16× | 4 cells | 762 | 134.87 | +2.19 % |
+| square, 4 cells per width | 4 cells | 12256 | 135.26 | +2.48 % |
+| 8 across, 8× | 8 cells | 6524 | 133.35 | +1.04 % |
+
+Two separate errors:
+
+1. **Width quantization.** Masks sample cell centres, so a trace 2.2 cells
+   wide is drawn 2 or 3 cells wide depending on where it sits. Same board,
+   same grid, moved 20 µm: Zdiff moves by 19 % of nominal. The real run happened to
+   draw 2. This was the larger half of the error and was not known.
+2. **Current discretization.** With the width drawn exactly, Z0 still reads
+   high by 8.6 % / N for N cells across (N = 2, 4, 8 give 8.9, 8.6, 8.3):
+   too few cells cannot carry the edge-peaked current. The pitch *along*
+   the trace is irrelevant - 4× to 16× moves Zdiff by 0.04 %.
+
+### What changed
+
+- **`--aspect N`** (`board_to_mom_ml(aspect=N)`, and `options={"aspect": N}`
+  through the run-request API): cells N times longer along an axis-aligned
+  route than across it. It attacks both errors: the unknowns go across the
+  trace, and the pitch across is taken from the width *as drawn*, so the
+  trace is a whole number of cells. Refused, with a message and a record in
+  the model, unless 85 % of the signal outline runs along one axis.
+  Opt-in: the default grid is untouched and the goldens still match bitwise.
+- **Every MoM report says how well the trace is resolved.** `validity` gains
+  `cells_across_w`, `z0_bias_pct_est`, and `raster_w_mm` when the narrowest
+  trace is a fractional number of cells wide. The CLI warns below 3.5 cells
+  and on fractional widths; the warnings reach `RunResult` and the panel.
+  A user running `--dx-mm 0.05` on this board is now told
+  `the 0.11 mm trace is 2.19 cells wide ... modeled 0.10 or 0.15 mm wide
+  depending on where it sits`.
+- **The real pair, re-solved** on `--cells-per-w 4 --aspect 4`
+  (`validation/gen_p39_pairproof.py`, `pair_proof` in `p39_diff.json`):
+
+  | | Grid | DOFs | Zdiff | vs Cohn |
+  |---|---|---|---|---|
+  | before | square 0.05 mm, 2.2 cells | 7016 | 143.31 Ω | +8.58 % |
+  | **after** | 0.0275 × 0.110 mm, 4 cells | 6709 | **135.89 Ω** | **+2.96 %** |
+
+  Gate ≤ 5 % holds. The three quarter-wave-window points span 135.56 to
+  136.17 Ω. The synthetic fixture predicted +2.1 % by L-2L; the 0.8 % on top
+  is the image-impedance extraction, which a single line length forces
+  (a side experiment on the fixture gave the same ~0.9 % offset between the
+  two extractions; that run is not banked).
+  The script takes `--geom/--out/--before/--no-solve`, so it was run on
+  copies without writing into `out/`.
+- **`python -m mom.correlate measured.sNp predicted.sNp`**
+  (`docs/correlation.md`): any units / format / reference impedance, common
+  band, predicted interpolated onto the measured points, |ΔS| p50/p95/max
+  overall and per entry, dB error, delay offset per through path, passivity
+  and reciprocity of both files, overlay png, optional `--p95-max` gate,
+  `--map` for a swapped fixture.
+
+### Two things the tests caught while this was being built
+
+- My first DOF gate said 4-across costs *fewer* unknowns than the square
+  0.05 mm grid. It costs 6 % more (7 edges per 0.11 mm against 3 per
+  0.05 mm). The gate now says what was measured: at most 1.1×, and the 16×
+  grid is the one that is cheaper (0.27×).
+- A sweep sparse enough to alias - 300° between solver points - looks
+  smooth from the inside, so `mom.correlate` first passed it with no
+  warning and a |ΔS| of 1.97 between two *identical* networks. The turn is
+  now read off the dense measured data.
+
+### Not done, and why
+
+- **Real VNA correlation is deferred. No board has been built or measured.**
+  `mom.correlate` has only ever seen synthetic data; nothing in this
+  repository is validated against hardware. `out/coupon_v1/` holds fab
+  outputs and predicted `C1…C3.s2p`; the command to run when measurements
+  exist is in `docs/correlation.md`. No measured data was fabricated.
+- **Bent and diagonal routes still get square cells.** The kernel is a
+  uniform grid; `--aspect` cannot help a route with no single direction.
+  The general fix is the edge basis, which is still blocked on via ports
+  (`edge_product` in `p39_diff.json`). On such nets the report's
+  `cells_across_w` and warnings are the mitigation.
+- **The default grid can still draw a short trace one cell too wide.** Its
+  pitch comes from 2·Area/Perimeter, which reads w/(1 + w/L): a trace 55
+  widths long is 4.07 cells wide at `--cells-per-w 4`, drawn 4 or 5. Taking
+  the pitch from the drawn width (as `--aspect` does) fixes it, but moves
+  every default-grid result slightly and needs a golden re-bank.
+  **Decision for you**; the report now flags it when it bites (> 5 % off a
+  whole number).
+- `--aspect` is not applied automatically. Making it the default for
+  axis-aligned nets would change banked results; same decision.
+- The Zdiff recipe is an image impedance from one line length. It carries
+  the port discontinuity (about +0.8 % here). A second, longer extract of
+  the same pair would allow L-2L on the real board.
+
+### Verified
+
+| Check | Result |
+|---|---|
+| `validation/gen_p41_width.py` | 8 of 8 gates: 4 across within 5 % of Cohn (+2.14 %), 8 across within 2 % (+1.04 %), error monotone in cells across, long pitch irrelevant, 90° rotation picks the other axis and agrees to 3e-6 |
+| Real NV12_L0L0 pair, `gen_p39_pairproof.py` | 135.89 Ω vs Cohn 131.98, **+2.96 %** (gate 5 %); mixed-mode passivity 0.99997, reciprocity 8e-10; 28 min CPU, 48 point solves |
+| Same recipe on the previously banked solve | 143.31 Ω, +8.58 % |
+| Strict golden gate with the new code in place | 89/89 numeric arrays bitwise equal to the `9336ec5` outputs (four report/meta fields added since are ignored by name; every field that existed must still match) |
+| `tests/test_mom_board_grid.py` | 12 passed, incl. the Cohn gate on a 762-unknown grid and a test that the square 0.05 mm grid still misses by 8.5 % |
+| `tests/test_mom_correlate.py` | 16 passed, all on synthetic data with known answers |
+| `tests/test_validation_pairproof.py` | 7 passed: the recipe returns 132.000 Ω on an ideal 132 Ω pair; the old recipe is off by more than 20 % on the same network |
+| New tests in the clean virtualenv from phase 1 | 39 passed |
+| `pytest tests -m "not kicad and not solver"` | **296 passed, 11 skipped** (baseline 203 / 11; same 11 skips) |
+| `pytest -m kicad` / `-m solver` | 22 passed / 4 passed |
+| `ruff check mom pyff kicad-plugin` | clean |
+
+---
+
+## Where this leaves the project
+
+Phases 0 to 4 are committed on `master` (nothing pushed). Against the
+baseline at the top of this page:
+
+| | Before | After |
+|---|---|---|
+| CPU tiers (`not kicad and not solver`) | 203 passed, 11 skipped | 296 passed, 11 skipped |
+| Test files outside any CI tier | 6 | 0 (tiers select by marker) |
+| `ruff` F-codes in `mom pyff kicad-plugin` | 17 | 0 |
+| Install | `sys.path` edits in 3 places | `pip install -e .[dev]` |
+| Geometry cache | pickle | versioned JSON / npz, pickle refused on the product path |
+| Solvers reachable from the KiCad panel | openEMS | openEMS, MoM, GPU FDTD through one request API |
+| Largest product-path function | 559 lines | 146 |
+| Refactor safety net | none | 179 banked arrays from the original tree, bitwise |
+| NV12_L0L0 Zdiff vs analytic | not measured ("+21 % vs 85 Ω") | +2.96 % vs Cohn, gated |
+| Measured-vs-predicted tooling | none | `python -m mom.correlate` (synthetic data only) |
+
+**Still true, and the most important line here:** nothing in this
+repository has been compared with a measurement.
+
+Open decisions, all recorded above with their evidence:
+
+1. bridge3090's stackup is seven equal dielectrics, under which the NVHS
+   pairs are 132 Ω, not 85 Ω (phase 4).
+2. Whether the default MoM grid should take its pitch from the drawn width
+   and use `--aspect` on axis-aligned nets - better numbers, but every
+   banked default-grid result moves (phase 4).
+3. In-band non-passivity of the GPU FDTD path, 3 to 6 % (phase 2).
+4. openEMS auto-ports on `coupon_se` are uncalibrated (phase 2).
+5. Pad ports on an upper level with no metal below are dropped in sandwich
+   mode (phase 3).
+6. `--dense-cap 0` and uncaught `BridgeError` tracebacks in the CLI are
+   pinned as-is by the goldens (phase 3).
+
+Environment notes: the lab boxes need `pip install -e .` once before the
+`unit` / `kicad` tiers (the panel package is imported, not path-injected);
+existing `.pkl` caches under `out/` need
+`python -m mom.migrate_cache <file>.pkl` before the validation drivers can
+read them (they were not touched).
