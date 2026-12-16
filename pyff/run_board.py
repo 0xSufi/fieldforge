@@ -21,49 +21,36 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
-def run(board_path: Path, nets: list[str], out_dir: Path, fmax_hz: float,
-        ref_layer: str | None, threads: int, margin_mm: float = 3.0,
-        end_criteria_db: float = -40.0, max_timesteps: int = 200_000,
-        lossless: bool = False, progress=print) -> dict:
-    from .board_sim import build_board_simspec, clip_geometry, ports_from_geometry
-    from .extract import extract_geometry
-    from .kicad_session import headless_board
+def solve_geometry_openems(geometry, nets: list[str], out_dir: Path,
+                           fmax_hz: float, name: str,
+                           ref_layer: str | None = None, threads: int = 8,
+                           end_criteria_db: float = -40.0,
+                           max_timesteps: int = 200_000,
+                           progress=print) -> dict:
+    """Clipped BoardGeometry -> one openEMS excitation per port.
+
+    The geometry-level entry point (no KiCad): run() extracts and calls
+    this; pyff.run_request calls it with geometry the panel already
+    extracted. Returns {"results", "ports", "runs", "touchstone"} and
+    writes <name>.sNp into out_dir."""
+    from dataclasses import replace as _replace
+
+    from .board_sim import build_board_simspec, ports_from_geometry
     from .openems import run_openems
     from .touchstone import write_touchstone
 
     out_dir.mkdir(parents=True, exist_ok=True)
-
-    progress(f"extracting {', '.join(nets)} from {board_path.name} ...")
-    extra = [n for n in ("GND",) if n not in nets]
-    with headless_board(board_path) as (kicad, board):
-        geometry, report = extract_geometry(board, nets + extra,
-                                            board_path=str(board_path))
-    geometry = clip_geometry(geometry, nets, margin_mm=margin_mm)
-    if lossless:
-        from dataclasses import replace as _r
-
-        from .model import Stackup
-
-        geometry = _r(geometry, stackup=Stackup(layers=tuple(
-            _r(l, loss_tangent=0.0) if l.loss_tangent else l
-            for l in geometry.stackup.layers)))
-        progress("lossless mode: loss tangents zeroed (calibration audit)")
-
     ports = ports_from_geometry(geometry, ref_layer=ref_layer, nets=nets)
-    ref = ref_layer or "auto(nearest plane)"
     if not ports:
         raise RuntimeError("no usable port sites on the selected nets")
-    progress(f"extracted: {sum(len(c.polygons) for c in geometry.copper)} polys, "
-             f"{len(geometry.vias)} vias, {len(ports)} ports "
-             f"(stackup: {report.stackup_source})")
-
-    from dataclasses import replace as _replace
+    progress(f"model: {sum(len(c.polygons) for c in geometry.copper)} polys, "
+             f"{len(geometry.vias)} vias, {len(ports)} ports")
 
     results = []
     runs_meta = []
     for p in ports:
         spec = build_board_simspec(geometry, ports, excite_port=p.number,
-                                   fmax_hz=fmax_hz, name=board_path.stem,
+                                   fmax_hz=fmax_hz, name=name,
                                    refine_nets=nets)
         spec = _replace(spec, end_criteria_db=end_criteria_db,
                         max_timesteps=max_timesteps)
@@ -84,13 +71,16 @@ def run(board_path: Path, nets: list[str], out_dir: Path, fmax_hz: float,
         runs_meta.append({"excite": p.number, "cells": cells,
                           "unused_primitives": n_unused})
 
-    ts = write_touchstone(results, out_dir / f"{board_path.stem}.s2p",
-                          name=board_path.stem)
+    ts = write_touchstone(results, out_dir / f"{name}.s2p", name=name)
+    return {"results": results, "ports": ports, "runs": runs_meta,
+            "touchstone": ts}
 
-    # self-audit: passivity per excitation column + measured port impedances.
-    # Non-physical numbers here mean the auto-synthesized ports are not
-    # calibrated at these sites (e.g. endpoints on pads) - the report says
-    # so instead of silently shipping bad S-parameters.
+
+def audit_results(results, fmax_hz: float, runs_meta) -> dict:
+    """Self-audit: passivity per excitation column + measured port
+    impedances. Non-physical numbers here mean the auto-synthesized ports
+    are not calibrated at these sites (e.g. endpoints on pads) - the
+    report says so instead of silently shipping bad S-parameters."""
     import numpy as np
 
     quality: dict = {"columns": {}, "port_z0_ohm": {}, "warnings": []}
@@ -127,10 +117,10 @@ def run(board_path: Path, nets: list[str], out_dir: Path, fmax_hz: float,
             f"engine dropped {n_unused_total} primitives across runs "
             f"('Unused primitive' in runner.log) - copper may be missing "
             f"from the model")
-    for w in quality["warnings"]:
-        progress(f"WARNING: {w}")
+    return quality
 
-    # plot
+
+def _plot(ts: Path, title: str, png: Path) -> None:
     import matplotlib
 
     matplotlib.use("Agg")
@@ -150,9 +140,52 @@ def run(board_path: Path, nets: list[str], out_dir: Path, fmax_hz: float,
     ax.set_ylabel("dB")
     ax.grid(alpha=0.3)
     ax.legend(fontsize=7, ncols=4)
-    ax.set_title(f"{board_path.stem}: {', '.join(nets)}")
+    ax.set_title(title)
     fig.tight_layout()
-    fig.savefig(out_dir / "sparams.png", dpi=130)
+    fig.savefig(png, dpi=130)
+
+
+def run(board_path: Path, nets: list[str], out_dir: Path, fmax_hz: float,
+        ref_layer: str | None, threads: int, margin_mm: float = 3.0,
+        end_criteria_db: float = -40.0, max_timesteps: int = 200_000,
+        lossless: bool = False, progress=print) -> dict:
+    from .board_sim import clip_geometry
+    from .extract import extract_geometry
+    from .kicad_session import headless_board
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    progress(f"extracting {', '.join(nets)} from {board_path.name} ...")
+    extra = [n for n in ("GND",) if n not in nets]
+    with headless_board(board_path) as (kicad, board):
+        geometry, report = extract_geometry(board, nets + extra,
+                                            board_path=str(board_path))
+    geometry = clip_geometry(geometry, nets, margin_mm=margin_mm)
+    if lossless:
+        from dataclasses import replace as _r
+
+        from .model import Stackup
+
+        geometry = _r(geometry, stackup=Stackup(layers=tuple(
+            _r(l, loss_tangent=0.0) if l.loss_tangent else l
+            for l in geometry.stackup.layers)))
+        progress("lossless mode: loss tangents zeroed (calibration audit)")
+
+    ref = ref_layer or "auto(nearest plane)"
+    progress(f"stackup: {report.stackup_source}")
+    out = solve_geometry_openems(
+        geometry, nets, out_dir, fmax_hz, name=board_path.stem,
+        ref_layer=ref_layer, threads=threads,
+        end_criteria_db=end_criteria_db, max_timesteps=max_timesteps,
+        progress=progress)
+    ports, runs_meta, ts = out["ports"], out["runs"], out["touchstone"]
+
+    quality = audit_results(out["results"], fmax_hz, runs_meta)
+    for w in quality["warnings"]:
+        progress(f"WARNING: {w}")
+
+    _plot(ts, f"{board_path.stem}: {', '.join(nets)}",
+          out_dir / "sparams.png")
 
     meta = {
         "generated_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),

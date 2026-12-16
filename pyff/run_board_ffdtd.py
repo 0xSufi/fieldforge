@@ -40,27 +40,23 @@ def gpu_ports_from_spec(spec):
     return out
 
 
-def run_ffdtd(board_path: Path, nets: list[str], out_dir: Path,
-              fmax_hz: float, ref_layer=None, margin_mm=3.0,
-              nsteps=40000, progress=print) -> dict:
-    from .board_sim import (build_board_simspec, clip_geometry,
-                            ports_from_geometry)
-    from .extract import extract_geometry
+def solve_geometry_ffdtd(geometry, nets: list[str], out_dir: Path,
+                         fmax_hz: float, name: str, ref_layer=None,
+                         nsteps=40000, progress=print) -> dict:
+    """Clipped BoardGeometry -> S-parameters through the GPU engine.
+
+    The geometry-level entry point (no KiCad): run_ffdtd extracts and
+    calls this; pyff.run_request calls it with geometry the panel
+    already extracted. Writes <name>-ffdtd.sNp + report-ffdtd.json."""
+    from .board_sim import build_board_simspec, ports_from_geometry
     from .ffdtd_solver import FfdtdBoardSolver, s_matrix
-    from .kicad_session import headless_board
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    progress(f"extracting {', '.join(nets)} from {board_path.name} ...")
-    extra = [n for n in ("GND",) if n not in nets]
-    with headless_board(board_path) as (kicad, board):
-        geometry, report = extract_geometry(board, nets + extra,
-                                            board_path=str(board_path))
-    geometry = clip_geometry(geometry, nets, margin_mm=margin_mm)
     bports = ports_from_geometry(geometry, ref_layer=ref_layer, nets=nets)
     if not bports:
         raise RuntimeError("no usable port sites")
     spec = build_board_simspec(geometry, bports, excite_port=bports[0].number,
-                               fmax_hz=fmax_hz, name=board_path.stem,
+                               fmax_hz=fmax_hz, name=name,
                                refine_nets=nets)
     cells = ((len(spec.grid_x) - 1) * (len(spec.grid_y) - 1)
              * (len(spec.grid_z) - 1))
@@ -79,16 +75,37 @@ def run_ffdtd(board_path: Path, nets: list[str], out_dir: Path,
     freq, s = s_matrix(results)
 
     from mom.touchstone import write_touchstone
-    ts = out_dir / f"{board_path.stem}-ffdtd.s{len(bports)}p"
+    ts = out_dir / f"{name}-ffdtd.s{len(bports)}p"
     write_touchstone(ts, freq, list(s),
-                     comments=[f"FieldForge {board_path.stem}-ffdtd"])
-    meta = {"board": str(board_path), "nets": nets, "fmax_hz": fmax_hz,
+                     comments=[f"FieldForge {name}-ffdtd"])
+    meta = {"nets": nets, "fmax_hz": fmax_hz,
             "engine": "ffdtd", "cells": cells, "nsteps": nsteps,
             "ports": len(bports), "wallclock_s": round(wall, 1),
             "touchstone": ts.name}
-    (out_dir / "report-ffdtd.json").write_text(json.dumps(meta, indent=2))
     progress(f"ffdtd total {wall:.0f}s -> {ts.name}")
-    return {"freq": freq, "s": s, "meta": meta}
+    return {"freq": freq, "s": s, "meta": meta, "touchstone": ts}
+
+
+def run_ffdtd(board_path: Path, nets: list[str], out_dir: Path,
+              fmax_hz: float, ref_layer=None, margin_mm=3.0,
+              nsteps=40000, progress=print) -> dict:
+    from .board_sim import clip_geometry
+    from .extract import extract_geometry
+    from .kicad_session import headless_board
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    progress(f"extracting {', '.join(nets)} from {board_path.name} ...")
+    extra = [n for n in ("GND",) if n not in nets]
+    with headless_board(board_path) as (kicad, board):
+        geometry, report = extract_geometry(board, nets + extra,
+                                            board_path=str(board_path))
+    geometry = clip_geometry(geometry, nets, margin_mm=margin_mm)
+    out = solve_geometry_ffdtd(geometry, nets, out_dir, fmax_hz,
+                               name=board_path.stem, ref_layer=ref_layer,
+                               nsteps=nsteps, progress=progress)
+    meta = {"board": str(board_path), **out["meta"]}
+    (out_dir / "report-ffdtd.json").write_text(json.dumps(meta, indent=2))
+    return {"freq": out["freq"], "s": out["s"], "meta": meta}
 
 
 def compare_to_reference(freq, s, ref_s4p: Path, out_dir: Path,
