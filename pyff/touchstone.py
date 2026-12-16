@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Touchstone assembly from solver results (scikit-rf based).
 
+File I/O lives in mom.touchstone; this module only assembles the N-port
+network from per-excitation solver runs.
+
 An N-port S-matrix needs N single-excitation solver runs (one column each).
 For the canonical one-port line studies a single run suffices.
 """
@@ -56,12 +59,21 @@ def assemble_network(results: Sequence[SolveResult], name: str = "fieldforge",
 
 def write_touchstone(results: Sequence[SolveResult], path: Path,
                      name: str = "fieldforge") -> Path:
-    """Write .sNp (suffix chosen from port count); returns the actual path."""
+    """Write .sNp (suffix chosen from port count); returns the actual path.
+
+    The network is assembled (and renormalized to 50 ohm) here; the file
+    itself is written by mom.touchstone - the single Touchstone writer in
+    the repo, so FDTD/openEMS and MoM outputs share one on-disk dialect
+    (HZ / S / RI / R 50).
+    """
+    from mom.touchstone import write_touchstone as _write
+
     net = assemble_network(results, name=name)
     path = Path(path)
     n = net.nports
     want = f".s{n}p"
     if path.suffix.lower() != want:
         path = path.with_suffix(want)
-    net.write_touchstone(str(path.with_suffix("")))  # skrf appends suffix
+    _write(path, net.f, list(net.s),
+           comments=[f"FieldForge {name} ({n}-port, 50 ohm)"])
     return path

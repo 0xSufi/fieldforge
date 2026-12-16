@@ -78,11 +78,10 @@ def run_ffdtd(board_path: Path, nets: list[str], out_dir: Path,
     wall = time.time() - t0
     freq, s = s_matrix(results)
 
-    import skrf
-    net = skrf.Network(f=freq / 1e9, s=s, f_unit="GHz",
-                       name=board_path.stem + "-ffdtd")
+    from mom.touchstone import write_touchstone
     ts = out_dir / f"{board_path.stem}-ffdtd.s{len(bports)}p"
-    net.write_touchstone(str(ts.with_suffix("")))
+    write_touchstone(ts, freq, list(s),
+                     comments=[f"FieldForge {board_path.stem}-ffdtd"])
     meta = {"board": str(board_path), "nets": nets, "fmax_hz": fmax_hz,
             "engine": "ffdtd", "cells": cells, "nsteps": nsteps,
             "ports": len(bports), "wallclock_s": round(wall, 1),
@@ -150,11 +149,10 @@ def run_from_simspec(spec_path: Path, out_dir: Path, nsteps=40000,
                for p in spec.ports]
     wall = time.time() - t0
     freq, s = s_matrix(results)
-    import skrf
-    net = skrf.Network(f=freq / 1e9, s=s, f_unit="GHz",
-                       name=spec.name + "-ffdtd")
+    from mom.touchstone import write_touchstone
     ts = out_dir / f"{spec.name}-ffdtd.s{len(spec.ports)}p"
-    net.write_touchstone(str(ts.with_suffix("")))
+    write_touchstone(ts, freq, list(s),
+                     comments=[f"FieldForge {spec.name}-ffdtd"])
     meta = {"engine": f"ffdtd-{engine}", "cells": cells,
             "z_pad_planes": getattr(solver, "z_pad_planes", 0), "nsteps": nsteps,
             "ports": len(spec.ports), "wallclock_s": round(wall, 1),
