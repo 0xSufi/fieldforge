@@ -764,5 +764,66 @@ from before 2026-12-17 shows ~11 ps per through path.
 fixed 40000 steps used until now ended before the pulse arrived, so any such
 result was meaningless. It now runs for hours instead. The run prints the
 minimum step count first, and one that ends before its pulse says its
-S-parameters are meaningless. Coarser meshing of such boards is the real fix
-and is not done.
+S-parameters are meaningless. Coarser meshing of such boards: next section.
+
+## Dense boards: the mesh, the pads and the ports (2026-12-17)
+
+The task was StickHub's 36 M cell mesh. The mesh is fixed; StickHub still
+cannot be solved, because its pairs have no ground under their ports, and it
+is now refused in a second instead of returning nonsense after an hour.
+
+**Mesh.** Guide lines (along diagonals and pour edges) were kept down to a
+quarter of the fine cell and piled up. They now keep a full fine cell from
+any other line, and no gap is split below 0.33 of it.
+
+| `/U1D+-` | before | now |
+|---|---|---|
+| cells | 36.0 M | 9.1 M |
+| time step | 5.3 fs | 17.4 fs |
+| steps for the source pulse | 416000 | 128000 |
+
+Two choices that a comparison with a finer mesh of the same kind got wrong,
+and a comparison with a known answer got right:
+
+- Guide lines on a diagonal sit w/6 apart. At w/2 a diagonal trace was
+  5.1 ps slower than a straight one of the same length (5.7 mm of diagonal),
+  at w/3 3.2 ps, at w/6 1.3 ps. `validation/reports/p44_diagonal.json`.
+- The floor is 0.33, not 0.5: 0.5 removes the edge-refinement lines of simple
+  boards (max dS of a thin trace 0.012 -> 0.030).
+
+Thin traces were also drawn too wide on a diagonal (184 um for 150; 215 on
+the new mesh before the fix), because one coarse cell anywhere in a polygon's bounding box fattened
+all of it. Now only coarse cells fatten: 153 um.
+
+**Extraction, all engines.** KiCad returns a pad shape for any layer asked,
+so every SMD pad was drawn on every copper layer. On StickHub that shorted
+`/U1D+` to `/U1D-`. Pads are now drawn only where KiCad says they are; the
+26 copper-overlap warnings are gone, so the "bad board data" verdict on
+StickHub in `p1-status.md` was wrong. **Reports made from extracted boards
+with SMD parts before this date contain the extra pads and have not been
+re-run.** The coupons have no such pads.
+
+**Ports.** The finder gave up after 12 track segments, took the layer from
+the wrong end of the net and could slide a port off its trace. 12 of
+StickHub's 22 signal ports were on the wrong layer or on no copper.
+
+**Capacitors** to a net that is not modeled were drawn as a metal strip
+anyway; one tied `/U1D-` to ground.
+
+**What the first full solve showed.** 4 ports, 55 min: sv 1.07, recip 0.18,
+S41 = -116 dB against S14 = -57 dB. Port 2 stands over bare board, port 4
+over the pair's other trace: any copper counted as a return, and nothing
+checked. Now the return must be another net's copper, under the port and most of
+a trace width to each side, and the openEMS and GPU routes refuse a port that has none, by name
+(`require_port_returns`).
+
+**Limits**
+
+- No USB pair of StickHub can be solved by either FDTD engine: `/U1D`, `/U3D`
+  and `/U4D` have ports without a return, `/U2D` and `/D` are too short.
+  Their ground runs beside the trace; that needs a coplanar port, which does
+  not exist here.
+- So the new mesh is checked on synthetic lines and the coupons, not on a
+  dense board with a trustworthy answer.
+- The refusal tests the copper at the port only, not whether the plane is
+  connected to the other ports' plane.

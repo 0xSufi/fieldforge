@@ -219,7 +219,9 @@ Item 2 closed with three verdicts, each with receipts:
   drove an isolated island through 0.34 pF). Fixed by corridor + soft
   mesh lines; pec_preflight proves continuity + isolation; the P2
   gauntlet converges both CSI entries.
-- **StickHub /U1D: FAIL(board-data).** The extracted copper has
+- **StickHub /U1D: FAIL(board-data).** *(Wrong, corrected 2026-12-17: the
+  overlaps came from our extraction, which drew every pad on every layer;
+  see quality-plan.md, "Dense boards".)* The extracted copper has
   different-net overlaps AT the port sites (signal-GND 1.08 mm^2,
   P-N 0.064 mm^2, track/pad level, survives refill_zones). The 0.9-3.2
   ohm measurements were faithful measurements of a defective model.
