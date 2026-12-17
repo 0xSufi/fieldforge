@@ -33,3 +33,30 @@ class TestGridTables:
     def test_monotonic_lines_required_implicitly(self):
         with pytest.raises(Exception):
             grid_tables_from_lines([0, -1, 2], [0, 1], [0, 1])
+
+
+class TestSliceGridTables:
+    """A rank's slab keeps the units of the whole grid."""
+    FINE = np.concatenate([np.arange(0, 1.0, 0.035),
+                           np.arange(1.0, 12.0, 0.5)])
+    XY = np.arange(0, 10.0, 0.2)
+
+    @pytest.mark.parametrize("lo,hi", ((0, 35), (33, None)))
+    def test_slab_matches_the_whole_grid(self, lo, hi):
+        from pyff.ffdtd_driver import slice_grid_tables
+        lines = [self.XY, self.XY, self.FINE]
+        hi = len(self.FINE) if hi is None else hi
+        whole = grid_tables_from_lines(*lines)
+        part = slice_grid_tables(lines, 2, lo, hi)
+        assert part.scale_mm == whole.scale_mm
+        assert part.dt_norm == whole.dt_norm
+        # cells inside the slab are the whole grid's cells
+        assert np.allclose(part.z.primal[:-1],
+                           whole.z.primal[lo:hi - 1])
+        assert np.allclose(part.z.dual[1:-1], whole.z.dual[lo + 1:hi - 1])
+        assert np.array_equal(part.x.primal, whole.x.primal)
+
+    def test_the_slab_alone_would_use_another_unit(self):
+        own = grid_tables_from_lines(self.XY, self.XY, self.FINE[33:])
+        whole = grid_tables_from_lines(self.XY, self.XY, self.FINE)
+        assert own.scale_mm > 3 * whole.scale_mm

@@ -698,7 +698,24 @@ fence and an outside absorber and reads 1.0003; its limits are unchanged.
   `p32`) never used the absorber. `p40_fdtd_via`, which decides the
   `--via-stub` default, was re-run: notch still 25.24 GHz, S21 within
   0.18 dB (median 0.02), so the banked file stands.
-- The dual-GPU path has the same fix but this box has one GPU: untested. It
-  also has no ring-down stop.
+- The dual-GPU path has no ring-down stop: it runs a fixed 40000 steps.
 - `pyff/msl_sibc.py` still uses the per-cell default; its conductor-loss
   calibration was made with it.
+
+### Dual GPU, tested on workstation3 (two RTX 3090, no NVLink)
+
+- With the new absorber the dual engine matches the single GPU on the board
+  grid to 3e-6 in S for an x or y split, same passivity (1.0003).
+- **A z split went to NaN - an older, separate bug**, same with the old
+  absorber. Each half built its absorber tables in units of its own smallest
+  cell; a z split puts all the fine cells in one half (0.035 mm against
+  0.047 mm in the other). `slice_grid_tables` keeps both halves in the whole
+  grid's units; the z split now matches to 3e-6 as well. A CPU test covers
+  it.
+- The return codes of the GPU-to-GPU copies were ignored; they are asserted
+  now.
+- The dual tests skipped unless the GPUs had direct (P2P) access. It is not
+  needed: the driver stages the copy through host memory. They now run on
+  any two GPUs: 12 of 12 pass on workstation3, where all of them used to
+  skip. Without P2P there is no speed-up on a grid this small (15-18 s
+  against 14 s).

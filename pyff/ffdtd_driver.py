@@ -65,6 +65,22 @@ def grid_tables_from_lines(lx, ly, lz, courant: float = 0.9) -> GridTables:
                       scale_mm=scale, dt_norm=float(dt))
 
 
+def slice_grid_tables(lines_mm, axis: int, lo: int, hi: int) -> GridTables:
+    """Tables for lines [lo, hi) of one axis (a rank's slab), in the
+    units of the WHOLE grid: its smallest cell and its timestep.
+
+    Tables built from the slab's own lines are normalized to the slab's
+    smallest cell. When the grid's finest cells all fall in the other
+    slab that is a different unit, and the absorber coefficients made
+    from it are wrong by the ratio - unstable (z-split board, 2026-12)."""
+    whole = grid_tables_from_lines(*lines_mm)
+    lines = [np.asarray(a, dtype=np.float64) for a in lines_mm]
+    lines[axis] = lines[axis][lo:hi]
+    axes = [_axis(a, whole.scale_mm) for a in lines]
+    return GridTables(*axes, scale_mm=whole.scale_mm,
+                      dt_norm=whole.dt_norm)
+
+
 @dataclass
 class CpmlAxis:
     be: np.ndarray

@@ -28,6 +28,9 @@ import numpy as np
 from .ffdtd import FF3D, load_lib
 
 _rt = ctypes.CDLL("libcudart.so")
+_rt.cudaMemcpyPeer.argtypes = [ctypes.c_void_p, ctypes.c_int,
+                               ctypes.c_void_p, ctypes.c_int,
+                               ctypes.c_size_t]
 
 
 def _dev(d):
@@ -107,16 +110,16 @@ class DualSim:
         _dev(d0)
         assert lib.ff_halo_pack_axis(self.s0.ctx, 0, ax, S - 1,
                                      self.bufs[0]) == 0
-        _rt.cudaMemcpyPeer(self.bufs[1], d1, self.bufs[0], d0,
-                           self.plane_b)
+        assert _rt.cudaMemcpyPeer(self.bufs[1], d1, self.bufs[0], d0,
+                                  self.plane_b) == 0
         _dev(d1)
         assert lib.ff_halo_unpack_axis(self.s1.ctx, 0, ax, 0,
                                        self.bufs[1]) == 0
         # rank1 plane 1 -> rank0 ghost S_local
         assert lib.ff_halo_pack_axis(self.s1.ctx, 0, ax, 1,
                                      self.bufs[1]) == 0
-        _rt.cudaMemcpyPeer(self.bufs[0], d0, self.bufs[1], d1,
-                           self.plane_b)
+        assert _rt.cudaMemcpyPeer(self.bufs[0], d0, self.bufs[1], d1,
+                                  self.plane_b) == 0
         _dev(d0)
         assert lib.ff_halo_unpack_axis(self.s0.ctx, 0, ax, S,
                                        self.bufs[0]) == 0
@@ -181,17 +184,6 @@ class DualSim:
         self.bufs = []
 
 
-def _local_tables(lines_mm, axis, lo, hi, global_dt):
-    """GridTables for a slice [lo, hi) of the split axis's lines, with
-    the GLOBAL dt (CFL must be domain-wide, not per-rank)."""
-    from .ffdtd_driver import grid_tables_from_lines
-    lines = list(lines_mm)
-    lines[axis] = lines[axis][lo:hi]
-    t = grid_tables_from_lines(*lines)
-    t.dt_norm = global_dt
-    return t
-
-
 class DualSimCpml(DualSim):
     """DualSim + CPML: each rank absorbs its OUTER split-axis face
     only; the other four faces on both ranks; ghost planes never
@@ -225,7 +217,7 @@ class DualSimCpml(DualSim):
 
     def apply_cpml_global(self, lines_mm, depths, params=None):
         from .cpml import apply_cpml
-        from .ffdtd_driver import grid_tables_from_lines
+        from .ffdtd_driver import grid_tables_from_lines, slice_grid_tables
         S, ax = self.split, self.axis
         n_ax = [self.nx, self.ny, self.nz][ax]
         d_lo, d_hi = depths[2 * ax], depths[2 * ax + 1]
@@ -233,8 +225,8 @@ class DualSimCpml(DualSim):
             "split-axis PML must not reach the seam ghosts"
         g = grid_tables_from_lines(*lines_mm)
         self.set_dt(g.dt_norm)
-        t0 = _local_tables(lines_mm, ax, 0, S + 1, g.dt_norm)
-        t1 = _local_tables(lines_mm, ax, S - 1, n_ax, g.dt_norm)
+        t0 = slice_grid_tables(lines_mm, ax, 0, S + 1)
+        t1 = slice_grid_tables(lines_mm, ax, S - 1, n_ax)
         dep0 = list(depths)
         dep0[2 * ax + 1] = 0                  # hi face is the seam
         dep1 = list(depths)

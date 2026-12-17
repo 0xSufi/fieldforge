@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""P1.3 dual-GPU gates (need 2 GPUs + P2P - run on the NVLink rig)."""
+"""P1.3 dual-GPU gates (need two GPUs; NVLink optional)."""
 import ctypes
 
 import numpy as np
@@ -8,7 +8,9 @@ import pytest
 from pyff.ffdtd import FF3D, FfdtdUnavailable, load_lib
 
 
-def _two_p2p_gpus():
+def _two_gpus():
+    # NVLink / P2P is not required: cudaMemcpyPeer stages through host
+    # memory without it (slower, same bytes - checked on workstation3)
     try:
         lib = load_lib()
     except FfdtdUnavailable:
@@ -16,16 +18,12 @@ def _two_p2p_gpus():
     rt = ctypes.CDLL("libcudart.so")
     n = ctypes.c_int()
     rt.cudaGetDeviceCount(ctypes.byref(n))
-    if n.value < 2:
-        return False
-    can = ctypes.c_int()
-    rt.cudaDeviceCanAccessPeer(ctypes.byref(can), 0, 1)
-    return bool(can.value)
+    return n.value >= 2
 
 
 pytestmark = [pytest.mark.multigpu,
-              pytest.mark.skipif(not _two_p2p_gpus(),
-                                reason="needs 2 P2P GPUs (NVLink rig)")]
+              pytest.mark.skipif(not _two_gpus(),
+                                reason="needs two GPUs")]
 
 
 def test_dual_matches_single_bitexact():
