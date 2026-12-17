@@ -75,12 +75,17 @@ def _fill_gap(left_cell: float, right_cell: float, gap: float,
 
 def smooth_mesh_lines(lines: Iterable[float], max_res: float,
                       ratio: float = DEFAULT_SMOOTH_RATIO,
-                      min_res: float = 0.0) -> np.ndarray:
+                      min_res: float = 0.0, floor: float = 0.0) -> np.ndarray:
     """openEMS-style SmoothMeshLines: keep every input line, insert lines so
     all cells <= max_res and adjacent cell ratio <= ratio (best effort where
     fixed lines force violations; those stay untouched).
 
     min_res merges input lines closer than min_res (duplicate cleanup).
+
+    floor: never make a cell smaller than this to repair a ratio. Each
+    repair halves a cell next to a small one, which then needs repair
+    itself, down to 0.4 of the smallest input cell; with a floor the
+    ratio may reach 2 between cells near the floor instead.
     """
     arr = np.unique(np.asarray(sorted(lines), dtype=float))
     if min_res > 0 and len(arr) > 1:
@@ -115,10 +120,22 @@ def smooth_mesh_lines(lines: Iterable[float], max_res: float,
         for i, gap in enumerate(cells):
             left = cells[i - 1] if i > 0 else 0.0
             right = cells[i + 1] if i < len(cells) - 1 else 0.0
+            if gap < 2.0 * floor and gap <= max_res * (1 + 1e-9):
+                continue
             if gap > max_res * (1 + 1e-9) or \
                (left > 0 and gap > left * ratio * (1 + 1e-9)) or \
                (right > 0 and gap > right * ratio * (1 + 1e-9)):
                 offs = _fill_gap(left, right, gap, max_res, ratio)
+                if floor > 0 and offs:
+                    while len(offs) > 1 and np.min(np.diff(
+                            [0.0, *offs, gap])) < floor * (1 - 1e-9):
+                        n = len(offs)       # one cell fewer, same shape
+                        at = np.linspace(0, n + 1, n + 1)[1:-1]
+                        offs = list(np.interp(
+                            at, np.arange(n + 2), [0.0, *offs, gap]))
+                    if len(offs) == 1 and min(
+                            offs[0], gap - offs[0]) < floor:
+                        offs = [gap / 2.0]
                 new_lines.extend(arr[i] + o for o in offs)
         if not new_lines:
             break
@@ -213,6 +230,10 @@ class GridSpec:
     max_res: float            # background cap
     ratio: float = DEFAULT_SMOOTH_RATIO
     min_res_factor: float = 0.25   # merge lines closer than metal_res * this
+    soft_res_factor: float = 1.0   # skip soft lines closer than this * metal_res
+    # smallest cell wanted, as a fraction of metal_res; 0 = no floor.
+    # Only add_fixed lines may still force a smaller one.
+    floor_factor: float = 0.0
 
 
 @dataclass
@@ -226,15 +247,19 @@ class GridBuilder:
         default_factory=lambda: ([], [], []))
     soft: tuple[list[float], list[float], list[float]] = field(
         default_factory=lambda: ([], [], []))
+    bbox: tuple[list[float], list[float], list[float]] = field(
+        default_factory=lambda: ([], [], []))
 
     def add_fixed(self, axis: int, *coords: float) -> None:
         self.fixed[axis].extend(coords)
 
     def add_soft(self, axis: int, *coords: float) -> None:
-        """Density hints (e.g. diagonal-trace corridors): merged away like
-        derived lines when within min_res of anything - unlike add_fixed,
-        which is inviolable and lets float-noise near-duplicates create
-        sub-nm cells that collapse the CFL timestep."""
+        """Density hints (e.g. diagonal-trace corridors): they ask that no
+        gap be wide, so one is skipped when a line is already within
+        metal_res * soft_res_factor. Merging them only at min_res let
+        hundreds of them (every edge of every arc adds its own) fill a
+        region solid: 2.5 um cells around a 150 um trace, 36 M cells and
+        5 fs steps on StickHub. Unlike add_fixed, which is inviolable."""
         self.soft[axis].extend(coords)
 
     def add_metal_edge(self, axis: int, coord: float, inside_sign: int) -> None:
@@ -242,27 +267,37 @@ class GridBuilder:
 
     def add_polygon(self, outline: Sequence[tuple[float, float]]) -> None:
         """Register a copper polygon: 1/3-2/3 on axis-aligned edges, plus
-        bounding snap lines for oblique geometry."""
+        bounding snap lines for oblique geometry (inviolable unless the
+        spec has a floor)."""
         xs = [p[0] for p in outline]
         ys = [p[1] for p in outline]
-        self.add_fixed(0, min(xs), max(xs))
-        self.add_fixed(1, min(ys), max(ys))
+        self.bbox[0].extend((min(xs), max(xs)))
+        self.bbox[1].extend((min(ys), max(ys)))
         for axis in (0, 1):
             self.edges[axis].extend(polygon_axis_edges(outline, axis))
 
     def bake_axis(self, axis: int) -> np.ndarray:
         """Fixed lines are inviolable; derived 1/3-2/3 lines are merged away
         when they fall within min_res of a fixed line or of each other."""
-        fixed = sorted(set(self.fixed[axis]))
+        floor = self.spec.metal_res * self.spec.floor_factor
+        if floor > 0:
+            fixed = sorted(set(self.fixed[axis]))
+            for b in sorted(set(self.bbox[axis])):
+                if all(abs(b - k) >= floor for k in fixed):
+                    fixed.append(b)
+            fixed.sort()
+        else:
+            fixed = sorted(set(self.fixed[axis]) | set(self.bbox[axis]))
         derived = sorted(one_third_two_third(self.edges[axis], self.spec.metal_res))
         if not fixed and not derived:
             return np.asarray([])
-        min_res = self.spec.metal_res * self.spec.min_res_factor
+        min_res = max(self.spec.metal_res * self.spec.min_res_factor, floor)
         kept = list(fixed)
         for d in derived:
             if all(abs(d - k) >= min_res for k in kept):
                 kept.append(d)
         kept_sorted = np.sort(np.asarray(kept)) if kept else np.asarray([])
+        soft_res = self.spec.metal_res * self.spec.soft_res_factor
         for s in sorted(self.soft[axis]):
             i = np.searchsorted(kept_sorted, s)
             near = []
@@ -270,10 +305,10 @@ class GridBuilder:
                 near.append(kept_sorted[i - 1])
             if i < len(kept_sorted):
                 near.append(kept_sorted[i])
-            if all(abs(s - k) >= min_res for k in near):
+            if all(abs(s - k) >= soft_res for k in near):
                 kept_sorted = np.insert(kept_sorted, i, s)
         return smooth_mesh_lines(list(kept_sorted), self.spec.max_res,
-                                 self.spec.ratio)
+                                 self.spec.ratio, floor=floor)
 
     def bake(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         return self.bake_axis(0), self.bake_axis(1), self.bake_axis(2)

@@ -14,40 +14,40 @@
     1.788
    ],
    "reference": {
-    "passivity_sv": 1.00032,
-    "recip": 0.01348
+    "passivity_sv": 1.00027,
+    "recip": 0.00872
    },
    "old": {
-    "passivity_sv": 1.03148,
-    "recip": 0.01363,
-    "ds_max": 0.07159,
-    "ds_p95": 0.06026
+    "passivity_sv": 1.02839,
+    "recip": 0.00877,
+    "ds_max": 0.07361,
+    "ds_p95": 0.06112
    },
    "old_long": {
-    "passivity_sv": 1.00113,
-    "recip": 0.01363,
-    "ds_max": 0.19353,
-    "ds_p95": 0.0455
+    "passivity_sv": 1.00087,
+    "recip": 0.00881,
+    "ds_max": 0.19318,
+    "ds_p95": 0.04556
    },
    "corner": {
-    "passivity_sv": 1.00192,
-    "recip": 0.01356,
-    "ds_max": 0.00833,
-    "ds_p95": 0.00802
+    "passivity_sv": 1.00183,
+    "recip": 0.00876,
+    "ds_max": 0.00838,
+    "ds_p95": 0.00805
    },
    "product": {
-    "passivity_sv": 1.00032,
-    "recip": 0.01347,
+    "passivity_sv": 1.00027,
+    "recip": 0.00871,
     "ds_max": 0.0,
     "ds_p95": 0.0,
     "cells": 650760,
     "steps": [
-     35392,
-     35392
+     34720,
+     34720
     ],
     "end_db": [
-     -99.8,
-     -99.9
+     -101.1,
+     -101.2
     ],
     "rung_down": true
    }
@@ -59,40 +59,40 @@
     1.788
    ],
    "reference": {
-    "passivity_sv": 1.00059,
-    "recip": 0.01265
+    "passivity_sv": 1.00044,
+    "recip": 0.00822
    },
    "old": {
-    "passivity_sv": 1.05148,
-    "recip": 0.01265,
-    "ds_max": 0.09504,
-    "ds_p95": 0.08044
+    "passivity_sv": 1.0439,
+    "recip": 0.00831,
+    "ds_max": 0.09707,
+    "ds_p95": 0.08139
    },
    "old_long": {
-    "passivity_sv": 1.00516,
-    "recip": 0.01283,
-    "ds_max": 0.44472,
-    "ds_p95": 0.09313
+    "passivity_sv": 1.00628,
+    "recip": 0.00834,
+    "ds_max": 0.44356,
+    "ds_p95": 0.09361
    },
    "corner": {
-    "passivity_sv": 1.00594,
-    "recip": 0.01283,
-    "ds_max": 0.01746,
-    "ds_p95": 0.01482
+    "passivity_sv": 1.00587,
+    "recip": 0.00832,
+    "ds_max": 0.01739,
+    "ds_p95": 0.01478
    },
    "product": {
-    "passivity_sv": 1.00059,
-    "recip": 0.01265,
-    "ds_max": 1e-05,
-    "ds_p95": 0.0,
+    "passivity_sv": 1.00044,
+    "recip": 0.00822,
+    "ds_max": 5e-05,
+    "ds_p95": 2e-05,
     "cells": 841500,
     "steps": [
-     45504,
-     45504
+     39680,
+     39680
     ],
     "end_db": [
-     -94.1,
-     -94.1
+     -84.2,
+     -84.2
     ],
     "rung_down": true
    }
@@ -111,5 +111,5 @@
   }
  },
  "gate": true,
- "wall_s": 350.7
+ "wall_s": 327.7
 }

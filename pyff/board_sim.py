@@ -218,12 +218,11 @@ def _refine_xy(gb: GridBuilder, geometry: BoardGeometry, metal_res: float,
     # midpoint falling inside it -> the engine silently drops the segment
     # and the trace BREAKS (Jetson CSI0: port drove an isolated island via
     # a ~0.3 pF series gap; PEC-dump connectivity audit, 2026-07-20).
-    # Pitch min_w/2: pitch=min_w restored connectivity but STAIRCASE
-    # BRIDGED tight-clearance pours (StickHub P1/P3 fused into GND -
-    # pec_preflight audit). Cells must resolve BOTH the ribbon and the
-    # trace-to-pour clearance; clearance >= ~w on these boards, so w/2
-    # covers both.
-    diag_pitch = min_w / 2.0
+    # Pitch = metal_res (w/6), not just enough to connect: the staircase
+    # slows the wave, and by how much depends on the step. A 150 um trace
+    # with 5.7 mm of 45 degrees, against the same length run straight:
+    # +5.1 ps at w/2, +3.2 at w/3, +1.3 at w/6 (docs/quality-plan.md).
+    diag_pitch = metal_res
 
     def diagonal(xa, ya, xb, yb):
         """Soft lines along a diagonal edge (no-op for axis-aligned)."""
@@ -358,7 +357,7 @@ def build_board_simspec(
     lam_min = C0_MM / (fmax_hz * eps_max ** 0.5)
     min_w = min(p.width_mm for p in ports)
     spec = GridSpec(metal_res=min_w / metal_cells_per_w,
-                    max_res=lam_min / lambda_cells)
+                    max_res=lam_min / lambda_cells, floor_factor=0.33)
     gb = GridBuilder(spec)
 
     xs_all, ys_all = _refine_xy(gb, geometry, spec.metal_res, min_w,

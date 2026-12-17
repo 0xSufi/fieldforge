@@ -17,6 +17,9 @@ commit 9336ec5 - the tree BEFORE the quality-plan refactors - so the
 check proves the split bridge/CLI/rasterizer compute what the monoliths
 did.
 
+Re-banked on purpose since: "simspec" (2026-12-17), when the board mesh
+got a smallest-cell floor and sparser guide lines (docs/quality-plan.md).
+
 Two comparison modes:
   strict   (default for --check; FF_GOLDEN_STRICT=1 in the test)
            masks/meta/reports exact, numeric arrays to 1e-12. This is
@@ -757,9 +760,23 @@ def main(argv=None):
     g.add_argument("--bank", action="store_true")
     g.add_argument("--check", action="store_true")
     ap.add_argument("--file", type=Path, default=GOLDEN)
+    ap.add_argument("--part", choices=PARTS, default=None,
+                    help="with --bank: replace only this part's entries, "
+                         "for a change that is meant to alter it")
     ap.add_argument("--portable", action="store_true",
                     help="cross-machine tolerances instead of strict")
     args = ap.parse_args(argv)
+    if args.part and not args.bank:
+        ap.error("--part goes with --bank")
+    if args.part:
+        new = compute(parts=(args.part,))
+        groups = {k.split("/")[0] for k in new}
+        keep = {k: v for k, v in load(args.file).items()
+                if k.split("/")[0] not in groups}
+        np.savez_compressed(args.file, **keep, **new)
+        print(f"re-banked {args.part}: {len(new)} arrays, kept "
+              f"{len(keep)} -> {args.file}")
+        return 0
     cur = compute()
     if args.bank:
         args.file.parent.mkdir(parents=True, exist_ok=True)

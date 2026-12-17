@@ -66,6 +66,8 @@ class GpuPort:
 
 
 _NM = 1e6
+COARSE_CELL_W = 0.6            # cell / feature width above which a feature
+                               # is fattened to stay connected
 ANTIPAD_MM = 0.25              # typical via clearance when sub-cell
 
 
@@ -182,9 +184,11 @@ def _stamp_polygon(g, poly, k, nid):
     # mesh class). Second pass inflates the path by ~half the
     # local cell so thin features always stamp a continuous
     # row; the coarse-level widening is what the convergence
-    # ladder quantifies.
-    cell_here = max(float(np.max(np.diff(lx)[np.clip(ii, 0, nx - 2)])),
-                    float(np.max(np.diff(ly)[np.clip(jj, 0, ny - 2)])))
+    # ladder quantifies. Only in cells that are coarse THEMSELVES: one
+    # large cell anywhere in a trace's bounding box used to fatten all of
+    # it, 150 um drawn 215 um wide on a well-meshed diagonal.
+    coarse = np.maximum(np.diff(lx)[np.clip(ii, 0, nx - 2)][:, None],
+                        np.diff(ly)[np.clip(jj, 0, ny - 2)][None, :])
     # ONLY thin features inflate: a pour is already many cells
     # wide, and inflating its outline invades the clearance
     # corridor around the very traces it surrounds (welds the
@@ -195,8 +199,9 @@ def _stamp_polygon(g, poly, k, nid):
     per = float(np.sum(np.hypot(np.diff(np.append(x0, x0[0])),
                                 np.diff(np.append(y0, y0[0])))))
     mean_w = 2.0 * area / max(per, 1e-9)
-    if mean_w < 2.0 * cell_here:
-        inside |= g.supersample_hits(path, ii, jj)
+    coarse = coarse > COARSE_CELL_W * mean_w
+    if coarse.any():
+        inside |= coarse & g.supersample_hits(path, ii, jj)
     for h in poly.holes:
         hp = MplPath(np.array([(v[0] / _NM, v[1] / _NM) for v in h]))
         inside &= ~hp.contains_points(pts_flat).reshape(gx.shape)
@@ -281,7 +286,12 @@ def _paint_bridges(geometry, g):
     documented approximation on the Bridge dataclass). The bridged
     nets are ALIASED for the clearance erosion - they are one
     galvanic island in-band, and without aliasing the erosion would
-    sever the bridge from one side."""
+    sever the bridge from one side.
+
+    Only parts whose BOTH nets are modeled: extraction lists every part
+    touching GND, and a strip to a net that is not there joins nothing
+    but whatever it happens to cross (StickHub: C12, GND to a supply
+    net, shorted the /U1D- trace to ground)."""
     from matplotlib.path import Path as MplPath
 
     cx, cy = g.cx, g.cy
@@ -291,7 +301,9 @@ def _paint_bridges(geometry, g):
         kb = g.sheet_k(geometry.stackup, br.layer_name)
         na = g.net_idx.get(br.net_a)
         nb = g.net_idx.get(br.net_b)
-        if na and nb and na != nb:
+        if not (na and nb):
+            continue
+        if na != nb:
             for nid_plane in g.net_id.values():
                 nid_plane[nid_plane == nb] = na
         x0, y0 = br.x0_nm / _NM, br.y0_nm / _NM

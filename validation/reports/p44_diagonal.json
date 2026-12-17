@@ -1,0 +1,46 @@
+{
+ "id": "p44_diagonal",
+ "w_mm": 0.15,
+ "centreline_mm": 13.657,
+ "diagonal_mm": 5.657,
+ "diagonal": {
+  "delay_ps": 92.92,
+  "s11_max_db": -13.2,
+  "passivity_sv": 1.00018,
+  "line_z0_ohm": 62.29,
+  "cells": 7106442,
+  "steps": [
+   178944,
+   178944
+  ]
+ },
+ "straight": {
+  "delay_ps": 91.63,
+  "s11_max_db": -13.6,
+  "passivity_sv": 1.00023,
+  "line_z0_ohm": 62.25,
+  "cells": 990860,
+  "steps": [
+   178944,
+   178944
+  ]
+ },
+ "diagonal_minus_straight_ps": 1.29,
+ "ps_per_mm_of_diagonal": 0.228,
+ "drawn": {
+  "width_um": 153.2,
+  "min_cell_um": 8.33,
+  "grid": [
+   324,
+   236,
+   27
+  ]
+ },
+ "gates": {
+  "delay": true,
+  "drawn_width": true,
+  "min_cell": true
+ },
+ "gate": true,
+ "wall_s": 415.8
+}

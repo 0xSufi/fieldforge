@@ -9,6 +9,7 @@ mesh lines at one-trace-width pitch along every diagonal edge of
 refine_nets polygons; these tests pin that behavior.
 """
 import numpy as np
+import pytest
 
 from pyff.board_sim import BoardPort, build_board_simspec
 from pyff.model import (BoardGeometry, CopperLayerGeometry, LayerRole,
@@ -88,3 +89,122 @@ class TestDiagonalCorridor:
         n_diag = len(spec_d.grid_x) * len(spec_d.grid_y)
         assert n_ortho < 0.6 * n_diag, \
             "axis-aligned board should mesh far lighter than diagonal"
+
+
+def _guide_heavy_board():
+    """The diagonal trace drawn as a fan of 40 slightly rotated ribbons,
+    the way arcs and teardrops arrive from KiCad: each edge brings its
+    own guide lines."""
+    from dataclasses import replace
+    g, ports = _diag_board()
+    w2 = W / 2
+    fan = tuple(_poly([(4 - w2, 0), (4 + w2, 0),
+                       (10 + w2, 6 - 0.011 * q), (10 - w2, 6 - 0.011 * q)])
+                for q in range(40))
+    sig, gnd = g.copper
+    return replace(g, copper=(
+        replace(sig, polygons=sig.polygons + fan), gnd)), ports
+
+
+class TestGuideLinesDoNotPileUp:
+    def _spec(self):
+        g, ports = _guide_heavy_board()
+        return build_board_simspec(g, ports, excite_port=1, fmax_hz=6e9,
+                                   name="fan", refine_nets=["SIG"])
+
+    def test_no_cell_below_a_twentieth_of_the_trace(self):
+        """StickHub reached W / 60, which made 36 M cells and 5 fs."""
+        spec = self._spec()
+        for ax in (spec.grid_x, spec.grid_y):
+            assert float(np.min(np.diff(ax))) >= W / 20
+
+    def test_diagonal_steps_stay_fine(self):
+        """Coarse stairs slow the wave (w/2 steps: 0.9 ps per mm)."""
+        spec = self._spec()
+        for ax, lo, hi in ((spec.grid_x, 4.2, 9.8),
+                           (spec.grid_y, 0.2, 5.8)):
+            a = np.asarray(ax)
+            sel = a[(a >= lo) & (a <= hi)]
+            assert float(np.max(np.diff(sel))) <= 2.01 * W / 6
+
+    def test_grid_hardly_grows_with_the_number_of_edges(self):
+        g, ports = _diag_board()
+        one = build_board_simspec(g, ports, excite_port=1, fmax_hz=6e9,
+                                  name="one", refine_nets=["SIG"])
+        fan = self._spec()
+        assert len(fan.grid_x) <= 2.5 * len(one.grid_x)
+        assert len(fan.grid_y) <= 2.5 * len(one.grid_y)
+
+    def test_port_lines_stay_exact(self):
+        g, ports = _guide_heavy_board()
+        spec = self._spec()
+        for p in ports:
+            assert p.x_mm in spec.grid_x
+            assert p.y_mm - W / 2 in spec.grid_y
+            assert p.y_mm + W / 2 in spec.grid_y
+
+
+def _pec_label(g, ports):
+    """Connected-metal labels of the rasterized board, and a lookup."""
+    from scipy import ndimage
+
+    from pyff.ffdtd_driver import grid_tables_from_lines
+    from pyff.ffdtd_solver import rasterize_materials
+    spec = build_board_simspec(g, ports, excite_port=1, fmax_hz=6e9,
+                               name="b", refine_nets=["SIG"])
+    grid = [np.asarray(a) for a in (spec.grid_x, spec.grid_y, spec.grid_z)]
+    mat, eps, _ = rasterize_materials(
+        g, grid_tables_from_lines(*grid), *grid)
+    pec = np.asarray(eps)[np.asarray(mat)] < 0
+    lab, _n = ndimage.label(pec)
+
+    def at(x, y, layer):
+        z = g.stackup.copper_sheet_z_nm(layer) / NM
+        i, j, k = (int(np.argmin(np.abs(a - v)))
+                   for a, v in zip(grid, (x, y, z)))
+        return int(lab[i, j, k])
+    return at
+
+
+def test_part_to_an_unmodeled_net_does_not_short_the_trace():
+    """StickHub C12: a supply capacitor whose strip crossed the signal."""
+    from dataclasses import replace
+
+    from pyff.model import Bridge
+    g, ports = _diag_board()
+    pour = CopperLayerGeometry(
+        "F.Cu", (_poly([(1, -2), (3, -2), (3, -0.5), (1, -0.5)]),),
+        net="GND")
+    g = replace(g, copper=g.copper + (pour,))
+
+    def cap(net_b):
+        return Bridge("C12", "0.1uF", "C", int(2 * NM), int(-1 * NM),
+                      int(2 * NM), int(1 * NM), "F.Cu", "GND", net_b)
+    at = _pec_label(replace(g, bridges=(cap("+5V"),)), ports)
+    assert at(0.5, 0.0, "F.Cu") != 0
+    assert at(0.5, 0.0, "F.Cu") != at(2.0, -1.5, "F.Cu")
+    # a part between two modeled nets still joins them
+    at = _pec_label(replace(g, bridges=(cap("SIG"),)), ports)
+    assert at(0.5, 0.0, "F.Cu") == at(2.0, -1.5, "F.Cu")
+
+
+def test_a_diagonal_is_drawn_about_as_wide_as_it_is():
+    """One large cell anywhere in a trace's bounding box used to fatten
+    all of it: 150 um came out 215 um wide."""
+    from pyff.ffdtd_driver import grid_tables_from_lines
+    from pyff.ffdtd_solver import rasterize_materials
+    g, ports = _diag_board()
+    spec = build_board_simspec(g, ports, excite_port=1, fmax_hz=6e9,
+                               name="d", refine_nets=["SIG"])
+    x, y, z = (np.asarray(a) for a in (spec.grid_x, spec.grid_y,
+                                       spec.grid_z))
+    mat, eps, _ = rasterize_materials(
+        g, grid_tables_from_lines(x, y, z), x, y, z)
+    k = int(np.argmin(np.abs(
+        z - g.stackup.copper_sheet_z_nm("F.Cu") / NM)))
+    pec = (np.asarray(eps)[np.asarray(mat)] < 0)[:-1, :-1, k]
+    cx = (x[1:] + x[:-1]) / 2
+    sel = (cx > 5.0) & (cx < 9.0)
+    area = float((pec * np.diff(x)[:, None] * np.diff(y)[None, :])[sel].sum())
+    # the fixture's ribbon is W wide measured along x
+    assert area / 4.0 == pytest.approx(W, rel=0.12)
