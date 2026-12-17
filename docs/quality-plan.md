@@ -687,12 +687,8 @@ fence and an outside absorber and reads 1.0003; its limits are unchanged.
 
 **Not done**
 
-- **Non-reciprocity stays at 0.013 (lines) / 0.026 (coupon)**, above the 0.01
-  tolerance, and is flagged. Separate cause: V and I are sampled two cells
-  (0.3 mm) from the feed, in its near field. Moving the plane out brings it
-  down steadily - 0.015 at 0.3 mm, 0.006 at 1.7 mm, 0.0025 at 3.4 mm - but
-  moves the reference plane and so the phase of every GPU result.
-  **Decision for you.**
+- Non-reciprocity stayed at 0.013 (lines) / 0.026 (coupon): separate cause,
+  fixed next (below).
 - **Older banked GPU board reports predate this** (`p12_dod`, `p13`, `p15`,
   `p20`, `p23`, `p24`) and were not re-run. Sealed-box studies (`p22`, `p31`,
   `p32`) never used the absorber. `p40_fdtd_via`, which decides the
@@ -719,3 +715,54 @@ fence and an outside absorber and reads 1.0003; its limits are unchanged.
   any two GPUs: 12 of 12 pass on workstation3, where all of them used to
   skip. Without P2P there is no speed-up on a grid this small (15-18 s
   against 14 s).
+
+---
+
+## GPU FDTD ports measured clear of the feed (2026-12-17)
+
+V and I were sampled two cells (0.3 mm) from the feed column, in its near
+field. That made S 1-3 % non-reciprocal and - not known before - **added
+about 5-6 ps of delay per port that is not there**, 11 ps per through path.
+
+**Now** (`pyff/port_planes.py`): each port measures at two planes 2.5 and 4
+board heights in, only where the rasterized cross-section really is uniform
+and never past the next feed, and S is carried back to the same reference
+plane as before. The line constants for that come from the two planes.
+Ports side by side are one coupled line (L and C matrices).
+
+`validation/gen_p43_port_planes.py` against an ideal line whose eps_eff comes
+from the *old* ports' own 40 mm - 20 mm difference, where port effects
+cancel:
+
+| | recip | delay error | max dS to 3.5 GHz |
+|---|---|---|---|
+| 10 mm, before -> now | 0.013 -> 0.002 | 10.5 -> 1.3 ps | 0.23 -> 0.03 |
+| 20 mm | 0.013 -> 0.003 | 11.2 -> 0.6 ps | 0.24 -> 0.02 |
+| 40 mm | 0.013 -> 0.003 | 11.3 -> 1.3 ps | 0.28 -> 0.05 |
+| coupled pair | 0.0058 -> 0.0002 | | |
+
+Worst \|S21\| difference to openEMS on the 20 mm line: 0.28 -> 0.11 dB.
+`coupon_se`: recip 0.026 -> 0.007, inside tolerance. `coupon_diff` has only
+~1 mm of uniform line at its ports, keeps the near plane and is unchanged
+(0.008).
+
+**This changes the phase of GPU results** - not because the reference plane
+moved, but because the false delay is gone. Comparing a new file with one
+from before 2026-12-17 shows ~11 ps per through path.
+
+**Limits**
+
+- A port without ~1.5 heights of clear line is warned about by name. Between
+  that and ~4 heights the plane is closer than ideal: better than before at
+  every length tried, but at 4 mm (2.5 heights) max dS to 6 GHz is still 0.17
+  (0.36 before).
+- More than 8 ports: the kernel holds 16 measuring points, so all ports fall
+  back to the near plane, with the warning.
+
+**Found on StickHub, a consequence of the run-length fix.** `/U1D+-` meshes to
+36 M cells with 5.3 fs steps; the source pulse alone takes 416000 steps. The
+fixed 40000 steps used until now ended before the pulse arrived, so any such
+result was meaningless. It now runs for hours instead. The run prints the
+minimum step count first, and one that ends before its pulse says its
+S-parameters are meaningless. Coarser meshing of such boards is the real fix
+and is not done.

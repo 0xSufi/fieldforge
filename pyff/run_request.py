@@ -290,11 +290,28 @@ def _run_ffdtd(request, geometry, out_dir, progress):
                "ring_down": out["meta"]["ring_down"]}
     warnings = []
     rd = out["meta"]["ring_down"]
-    if not rd["rung_down"]:
+    if not rd["source_done"]:
+        warnings.append(
+            f"run stopped at {max(rd['steps'])} steps, before the source "
+            "pulse was over: these S-parameters are meaningless - raise "
+            "nsteps")
+    elif not rd["rung_down"]:
         warnings.append(
             f"run stopped at {max(rd['steps'])} steps with the ports "
             f"still ringing at {max(rd['end_db']):.0f} dB: sharp features "
             "are smeared and passivity may fail - raise nsteps")
+    from .port_planes import CLEAR_H
+    planes = out["meta"]["port_planes"]
+    close = [n for n, p in sorted(planes.items())
+             if p["plane_heights"] < CLEAR_H]
+    if close:
+        warnings.append(
+            f"port(s) {', '.join(map(str, close))}: no straight line long "
+            "enough to measure clear of the feed (plane "
+            f"{min(planes[n]['plane_heights'] for n in close):g} board "
+            "heights away) - expect a few % error and up to ~6 ps of "
+            "extra delay per port")
+    quality["port_planes"] = planes
     report = dict(out["meta"])
     return (freq, s, ts, out_dir / f"{request.name}.report.json", report,
             quality, warnings, None)

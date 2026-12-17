@@ -61,11 +61,32 @@ def open_grid(spec, air_wavelengths=AIR_WAVELENGTHS,
             for ax in (spec.grid_x, spec.grid_y, spec.grid_z)]
 
 
+def _with_planes(geometry, grid, gports, fmax_hz):
+    """(planes, ports to solve with): pyff.port_planes on this board."""
+    from .ffdtd_driver import grid_tables_from_lines
+    from .ffdtd_solver import rasterize_materials
+    from .port_planes import plan, with_planes
+    mat, _eps, _kap = rasterize_materials(
+        geometry, grid_tables_from_lines(*grid), *grid,
+        loss_f0_hz=0.5 * fmax_hz)
+    planes = plan(gports, np.asarray(mat), *grid)
+    return planes, with_planes(gports, planes)
+
+
+def _s_at_ports(solver, results, planes, fmax_hz):
+    """(freq, S, port-plane report) referred to the feed-side plane."""
+    from .port_planes import s_matrix_at_ports
+    t = getattr(solver, "helper", solver).t
+    return s_matrix_at_ports(results, planes, t.dt_seconds,
+                             (0.2 * fmax_hz, fmax_hz))
+
+
 def _ring_down(results):
     """Report block: steps run and level reached per excitation."""
     return {"steps": [r["steps"] for r in results],
             "end_db": [r["end_db"] for r in results],
-            "rung_down": all(r["rung_down"] for r in results)}
+            "rung_down": all(r["rung_down"] for r in results),
+            "source_done": all(r["source_done"] for r in results)}
 
 
 def solve_geometry_ffdtd(geometry, nets: list[str], out_dir: Path,
@@ -81,7 +102,7 @@ def solve_geometry_ffdtd(geometry, nets: list[str], out_dir: Path,
     calls this; pyff.run_request calls it with geometry the panel
     already extracted. Writes <name>-ffdtd.sNp + report-ffdtd.json."""
     from .board_sim import build_board_simspec, ports_from_geometry
-    from .ffdtd_solver import FfdtdBoardSolver, s_matrix
+    from .ffdtd_solver import FfdtdBoardSolver
 
     out_dir.mkdir(parents=True, exist_ok=True)
     bports = ports_from_geometry(geometry, ref_layer=ref_layer, nets=nets)
@@ -95,9 +116,13 @@ def solve_geometry_ffdtd(geometry, nets: list[str], out_dir: Path,
     progress(f"mesh: {len(lx)}x{len(ly)}x{len(lz)} = "
              f"{cells / 1e6:.2f} Mcells (air + absorber outside the "
              f"board included), {len(bports)} ports")
-    solver = FfdtdBoardSolver(geometry, lx, ly, lz,
-                              gpu_ports_from_spec(spec), fmax_hz=fmax_hz,
-                              cpml_depth=ABSORBER_CELLS)
+    planes, gports = _with_planes(geometry, (lx, ly, lz),
+                                  gpu_ports_from_spec(spec), fmax_hz)
+    solver = FfdtdBoardSolver(geometry, lx, ly, lz, gports,
+                              fmax_hz=fmax_hz, cpml_depth=ABSORBER_CELLS)
+    progress(f"at least {solver.source_steps()} steps per excitation "
+             f"(the source pulse), {nsteps} at most; "
+             f"time step {solver.t.dt_seconds * 1e15:.1f} fs")
     t0 = time.time()
     results = []
     for p in bports:
@@ -108,7 +133,7 @@ def solve_geometry_ffdtd(geometry, nets: list[str], out_dir: Path,
                     f" - NOT rung down to {end_db:g} dB"))
         results.append(r)
     wall = time.time() - t0
-    freq, s = s_matrix(results)
+    freq, s, at = _s_at_ports(solver, results, planes, fmax_hz)
 
     from mom.touchstone import write_touchstone
     ts = out_dir / f"{name}-ffdtd.s{len(bports)}p"
@@ -116,7 +141,7 @@ def solve_geometry_ffdtd(geometry, nets: list[str], out_dir: Path,
                      comments=[f"FieldForge {name}-ffdtd"])
     meta = {"nets": nets, "fmax_hz": fmax_hz,
             "engine": "ffdtd", "cells": cells, "nsteps": nsteps,
-            "ring_down": _ring_down(results),
+            "ring_down": _ring_down(results), "port_planes": at,
             "ports": len(bports), "wallclock_s": round(wall, 1),
             "touchstone": ts.name}
     progress(f"ffdtd total {wall:.0f}s -> {ts.name}")
@@ -183,7 +208,7 @@ def run_from_simspec(spec_path: Path, out_dir: Path, nsteps=None,
     nsteps: the cap on a single-GPU run, which stops by itself once
     rung down; the dual driver has no such stop and runs exactly nsteps
     (default 40000 - check the ring before trusting sharp features)."""
-    from .ffdtd_solver import FfdtdBoardSolver, s_matrix
+    from .ffdtd_solver import FfdtdBoardSolver
     from .simspec import SimSpec
 
     spec = SimSpec.from_json(spec_path)
@@ -192,7 +217,8 @@ def run_from_simspec(spec_path: Path, out_dir: Path, nsteps=None,
     cells = (len(lx) - 1) * (len(ly) - 1) * (len(lz) - 1)
     progress(f"simspec {spec.name}: {cells / 1e6:.2f} Mcells, "
              f"{len(spec.ports)} ports, engine {engine}")
-    gports = gpu_ports_from_spec(spec)
+    planes, gports = _with_planes(spec.geometry, (lx, ly, lz),
+                                  gpu_ports_from_spec(spec), spec.fmax_hz)
     if engine == "dual":
         from .dual_board import DualBoardSolver
         solver = DualBoardSolver(spec.geometry, lx, ly, lz, gports,
@@ -208,7 +234,7 @@ def run_from_simspec(spec_path: Path, out_dir: Path, nsteps=None,
     results = [solver.solve(excite=p.number, nsteps=nsteps, **stop)
                for p in spec.ports]
     wall = time.time() - t0
-    freq, s = s_matrix(results)
+    freq, s, at = _s_at_ports(solver, results, planes, spec.fmax_hz)
     from mom.touchstone import write_touchstone
     ts = out_dir / f"{spec.name}-ffdtd.s{len(spec.ports)}p"
     write_touchstone(ts, freq, list(s),
@@ -216,6 +242,7 @@ def run_from_simspec(spec_path: Path, out_dir: Path, nsteps=None,
     meta = {"engine": f"ffdtd-{engine}", "cells": cells,
             "z_pad_planes": getattr(solver, "z_pad_planes", 0), "nsteps": nsteps,
             "ring_down": _ring_down(results) if stop else None,
+            "port_planes": at,
             "ports": len(spec.ports), "wallclock_s": round(wall, 1),
             "touchstone": ts.name, "simspec": str(spec_path)}
     (out_dir / "report-ffdtd.json").write_text(json.dumps(meta, indent=2))

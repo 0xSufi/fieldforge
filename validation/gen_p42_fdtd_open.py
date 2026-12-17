@@ -17,18 +17,19 @@ Two lossless ~50 ohm microstrips (20 and 40 mm), each solved as
   old        as shipped until 2026-12
   old_long   same, 400000 steps: looks passive, still wrong
   corner     cause 1 fixed alone (board mesh as it was)
-  product    solve_geometry_ffdtd as it is now
+  product    the board path's grid and stop rule as they are now
   reference  one wavelength of air at f_max, 12-cell absorber
-compared over 0.2-1.0 f_max (the band the quality block judges).
+compared over 0.2-1.0 f_max (the band the quality block judges). All
+of them read V and I two cells from the feed, so that only the absorber
+differs; where the product measures is p43's subject.
 
 Gates: product passive (sv <= 1.005), within 0.005 of the reference,
-rung down. Not gated, recorded: recip (0.013 in every case - the port
-samples V and I 0.3 mm from the feed, in its near field).
+rung down. Not gated, recorded: recip (0.013 in every case, from that
+port plane - see p43).
 NVIDIA GPU, a few minutes."""
 import contextlib
 import json
 import sys
-import tempfile
 import time
 from pathlib import Path
 
@@ -43,8 +44,8 @@ from pyff.board_sim import (build_board_simspec,  # noqa: E402
 from pyff.ffdtd_solver import FfdtdBoardSolver, s_matrix  # noqa: E402
 from pyff.run_board_ffdtd import (ABSORBER_CELLS,  # noqa: E402
                                   AIR_WAVELENGTHS, END_DB,
-                                  gpu_ports_from_spec, open_grid,
-                                  solve_geometry_ffdtd)
+                                  MAX_STEPS, gpu_ports_from_spec,
+                                  open_grid)
 from test_run_request import microstrip_board  # noqa: E402
 
 R = ROOT / "validation" / "reports"
@@ -93,9 +94,12 @@ def case(length):
         _, old = solve(g, raw, spec, 40_000)
         _, old_long = solve(g, raw, spec, 400_000)
     _, corner = solve(g, raw, spec, 600_000, end_db=END_DB)
-    with tempfile.TemporaryDirectory() as td:
-        new = solve_geometry_ffdtd(g, ["SIG"], Path(td), FMAX, "p42",
-                                   progress=lambda m: None)
+    grid = open_grid(spec)
+    sv = FfdtdBoardSolver(g, *grid, gpu_ports_from_spec(spec),
+                          fmax_hz=FMAX, cpml_depth=ABSORBER_CELLS)
+    runs = [sv.solve(p.number, MAX_STEPS, end_db=END_DB)
+            for p in spec.ports]
+    _, new = s_matrix(runs)
     return {
         "length_mm": length,
         "old_absorber_edge_z_mm": [round(float(raw[2][10]), 3),
@@ -103,9 +107,11 @@ def case(length):
         "reference": judge(f, ref), "old": judge(f, old, ref),
         "old_long": judge(f, old_long, ref),
         "corner": judge(f, corner, ref),
-        "product": {**judge(f, new["s"], ref),
-                    "cells": new["meta"]["cells"],
-                    **new["meta"]["ring_down"]}}
+        "product": {**judge(f, new, ref),
+                    "cells": int(np.prod([len(a) - 1 for a in grid])),
+                    "steps": [r["steps"] for r in runs],
+                    "end_db": [r["end_db"] for r in runs],
+                    "rung_down": all(r["rung_down"] for r in runs)}}
 
 
 def main():

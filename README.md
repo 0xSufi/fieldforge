@@ -93,9 +93,11 @@ excitation carries no energy and S = b/a is noise; the file still holds those
 points).
 
 Known limits, stated rather than hidden: on the bundled `coupon_se` board the
-auto-synthesized openEMS ports are not calibrated (power-sum ≈ 7, flagged), and
-the GPU FDTD is 1–3 % non-reciprocal (flagged): its ports sample V and I 0.3 mm
-from the feed. The MoM models a shielded box, so box resonances inside the band are real for the model and are
+auto-synthesized openEMS ports are not calibrated (power-sum ≈ 7, flagged). The
+GPU FDTD needs a few board heights of straight line at each port to measure clear
+of the feed; a port without it is named in the warnings (a few % error, up to
+~6 ps of extra delay). Very fine meshes mean very small time steps: the run says
+how many steps its source pulse needs before it starts. The MoM models a shielded box, so box resonances inside the band are real for the model and are
 listed.
 
 Headless smoke run of the real panel (what `tests/test_gui_panel.py` does):

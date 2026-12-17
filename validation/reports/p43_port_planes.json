@@ -1,0 +1,190 @@
+{
+ "id": "p43_port_planes",
+ "f_max_ghz": 6.0,
+ "ideal_line": {
+  "z0_ohm": 51.14,
+  "eps_eff_l2l": 3.565
+ },
+ "lines": {
+  "line_10mm": {
+   "near": {
+    "recip": 0.01309,
+    "ds_max": 0.2336,
+    "delay_error_ps": 10.46
+   },
+   "product": {
+    "recip": 0.00208,
+    "ds_max": 0.0291,
+    "delay_error_ps": 1.25
+   },
+   "port_planes": {
+    "1": {
+     "plane_mm": 3.867,
+     "plane2_mm": 6.133,
+     "plane_heights": 2.42,
+     "uniform_mm": 9.8333,
+     "moved": true,
+     "line_z0_ohm": 51.96,
+     "line_eps_eff": 3.85,
+     "coupled_with": []
+    },
+    "2": {
+     "plane_mm": 4.2,
+     "plane2_mm": 6.599,
+     "plane_heights": 2.62,
+     "uniform_mm": 9.8333,
+     "moved": true,
+     "line_z0_ohm": 52.04,
+     "line_eps_eff": 3.861,
+     "coupled_with": []
+    }
+   }
+  },
+  "line_20mm": {
+   "near": {
+    "recip": 0.01347,
+    "ds_max": 0.2429,
+    "delay_error_ps": 11.22
+   },
+   "product": {
+    "recip": 0.00298,
+    "ds_max": 0.0212,
+    "delay_error_ps": 0.64
+   },
+   "port_planes": {
+    "1": {
+     "plane_mm": 4.041,
+     "plane2_mm": 6.425,
+     "plane_heights": 2.53,
+     "uniform_mm": 19.8333,
+     "moved": true,
+     "line_z0_ohm": 51.43,
+     "line_eps_eff": 3.668,
+     "coupled_with": []
+    },
+    "2": {
+     "plane_mm": 3.874,
+     "plane2_mm": 6.258,
+     "plane_heights": 2.42,
+     "uniform_mm": 19.8333,
+     "moved": true,
+     "line_z0_ohm": 51.41,
+     "line_eps_eff": 3.682,
+     "coupled_with": []
+    }
+   }
+  },
+  "line_40mm": {
+   "near": {
+    "recip": 0.01265,
+    "ds_max": 0.2758,
+    "delay_error_ps": 11.34
+   },
+   "product": {
+    "recip": 0.00254,
+    "ds_max": 0.046,
+    "delay_error_ps": 1.26
+   },
+   "port_planes": {
+    "1": {
+     "plane_mm": 4.018,
+     "plane2_mm": 6.385,
+     "plane_heights": 2.51,
+     "uniform_mm": 39.8333,
+     "moved": true,
+     "line_z0_ohm": 51.77,
+     "line_eps_eff": 3.72,
+     "coupled_with": []
+    },
+    "2": {
+     "plane_mm": 3.851,
+     "plane2_mm": 6.219,
+     "plane_heights": 2.41,
+     "uniform_mm": 39.8333,
+     "moved": true,
+     "line_z0_ohm": 51.75,
+     "line_eps_eff": 3.735,
+     "coupled_with": []
+    }
+   }
+  }
+ },
+ "pair": {
+  "near_recip": 0.00577,
+  "product_recip": 0.00024,
+  "other_planes_ds": 0.0148,
+  "port_planes": {
+   "1": {
+    "plane_mm": 2.029,
+    "plane2_mm": 3.208,
+    "plane_heights": 2.54,
+    "uniform_mm": 29.9167,
+    "moved": true,
+    "line_z0_ohm": 48.44,
+    "line_eps_eff": 3.8,
+    "coupled_with": [
+     3
+    ]
+   },
+   "3": {
+    "plane_mm": 2.029,
+    "plane2_mm": 3.208,
+    "plane_heights": 2.54,
+    "uniform_mm": 29.9167,
+    "moved": true,
+    "line_z0_ohm": 48.53,
+    "line_eps_eff": 3.81,
+    "coupled_with": [
+     1
+    ]
+   },
+   "2": {
+    "plane_mm": 1.946,
+    "plane2_mm": 3.125,
+    "plane_heights": 2.43,
+    "uniform_mm": 29.9167,
+    "moved": true,
+    "line_z0_ohm": 48.47,
+    "line_eps_eff": 3.822,
+    "coupled_with": [
+     4
+    ]
+   },
+   "4": {
+    "plane_mm": 1.946,
+    "plane2_mm": 3.125,
+    "plane_heights": 2.43,
+    "uniform_mm": 29.9167,
+    "moved": true,
+    "line_z0_ohm": 48.54,
+    "line_eps_eff": 3.833,
+    "coupled_with": [
+     2
+    ]
+   }
+  }
+ },
+ "gates": {
+  "line_10mm": {
+   "recip": true,
+   "delay": true,
+   "5x_below_near": true
+  },
+  "line_20mm": {
+   "recip": true,
+   "delay": true,
+   "5x_below_near": true
+  },
+  "line_40mm": {
+   "recip": true,
+   "delay": true,
+   "5x_below_near": true
+  },
+  "pair": {
+   "recip": true,
+   "plane_choice": true
+  }
+ },
+ "gate": true,
+ "wall_s": 88.6
+}

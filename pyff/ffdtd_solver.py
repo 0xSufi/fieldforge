@@ -60,6 +60,9 @@ class GpuPort:
     direction: str = "+x"   # toward the network interior (loop side/sign)
     width_mm: float = 3.0   # trace width (H-loop extent)
     r_ohm: float = 50.0
+    plane_cells: int = 2    # measuring plane, cells from the feed
+    probe: bool = False     # measure only: no resistor, no source, no
+                            # copper removed (pyff.port_planes)
 
 
 _NM = 1e6
@@ -470,11 +473,12 @@ class FfdtdBoardSolver:
             dz_cells = np.diff(self.lz)[k_lo:k_hi] / scale
             dA = (np.diff(self.lx)[i] / scale) * (np.diff(self.ly)[j] / scale)
             sig_cells = dz_cells * gap / (r_norm * dA)
-            eps.append(1.0)
-            kap.append(float(np.mean(sig_cells)) * t.dt_norm / 2.0)
-            mat[i, j, k_lo:k_hi] = midx
+            if not gp.probe:
+                eps.append(1.0)
+                kap.append(float(np.mean(sig_cells)) * t.dt_norm / 2.0)
+                mat[i, j, k_lo:k_hi] = midx
 
-            # measurement plane: 2 cells toward the interior from the feed;
+            # measurement plane: plane_cells (default 2) toward the interior from the feed;
             # H-loop encloses the TRACE sheet cell there. The feed shunt +
             # source stay at (i, j) - behind the measurement plane, so they
             # act as termination/source, not as part of the measured network.
@@ -482,7 +486,8 @@ class FfdtdBoardSolver:
             k0, k1 = k_trace - 1, k_trace + 1
             d = gp.direction
             axis = 0 if d in ("+x", "-x") else 1
-            step2 = 2 if d in ("+x", "+y") else -2
+            step2 = gp.plane_cells if d in ("+x", "+y") \
+                else -gp.plane_cells
             if axis == 0:
                 mi, mj = i + step2, j
                 a_loop = mi
@@ -510,6 +515,8 @@ class FfdtdBoardSolver:
             sign = 1.0 if d in ("+x", "+y") else -1.0
             port_cells.append((mi, mj, i, j, k_lo, k_hi, r_norm, dz_cells,
                                flux_w, axis, a_loop, p0, p1, k0, k1, sign))
+            if gp.probe:
+                continue
 
             # STUB TRUNCATION (P2-trust p23): the walk-back leaves open
             # copper BEHIND the feed plane (pad + 1.5w of trace); the
@@ -616,6 +623,11 @@ class FfdtdBoardSolver:
         out["excited"] = excite
         return out
 
+    def source_steps(self):
+        """Steps until the source pulse is over. A run shorter than
+        this has not been driven yet and means nothing."""
+        return int(6.0 / (0.45 * self.fmax_hz * self.t.dt_seconds))
+
     def make_excitation(self, nsteps):
         dt_s = self.t.dt_seconds
         tt = np.arange(nsteps)
@@ -635,7 +647,7 @@ class FfdtdBoardSolver:
         change the result: the DFT accumulates on the device."""
         nw = max(64, int(3.0 / (self.fmax_hz * self.t.dt_seconds)))
         sub = max(1, nw // 32)
-        src_end = int(6.0 / (0.45 * self.fmax_hz * self.t.dt_seconds))
+        src_end = self.source_steps()
         lim = 10.0 ** (end_db / 20.0)
         buf, buf_p = _fp(np.zeros(len(self.ports) * 3))
         peak = np.zeros((len(self.ports), 2))
@@ -769,6 +781,7 @@ class FfdtdBoardSolver:
         if end_db is not None:
             out["end_db"] = round(level_db, 1)
             out["rung_down"] = bool(level_db < end_db)
+            out["source_done"] = bool(steps > self.source_steps())
         lib.ff_ports_destroy(pctx)
         lib.ff_yee3d_destroy(ctx)
         return out

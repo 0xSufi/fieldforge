@@ -65,5 +65,6 @@ Renamed 2026-12-16 (quality plan, phase 3):
 | `test_mom_board_grid.py` | Cells across a trace, the anisotropic `--aspect` grid, drawn-width reporting, Zdiff within 5 % of Cohn on the NV12 cross-section |
 | `test_validation_pairproof.py` | The Zdiff recipe of `validation/gen_p39_pairproof.py` on an ideal pair (taps open, quarter-wave window), and the banked proof's Cohn gate |
 | `test_cpml_params.py` | The FDTD absorber reflects below −60 dB in band on any mesh (read off its coefficient tables, no GPU) |
+| `test_port_planes.py` | Where the GPU FDTD ports measure, and carrying S back to the reference plane: exact on line theory, single and coupled (no GPU) |
 | `test_mom_correlate.py` | `python -m mom.correlate` on synthetic data with known answers (no measurement exists yet) |
 | `test_docs_index.py` | This page lists every test file, and no test file is named after a milestone |

@@ -238,6 +238,23 @@ def test_ffdtd_backend_end_to_end(tmp_path):
     assert res.quality["passive"], res.quality["passivity_sv"]
     assert res.quality["ring_down"]["rung_down"]
     assert not any("still ringing" in w for w in res.warnings)
+    # measured clear of the feed and referred back: reciprocal (0.013
+    # at the old plane - validation/reports/p43_port_planes.json)
+    assert res.quality["reciprocal"], res.quality["recip"]
+    assert all(p["moved"] for p in res.quality["port_planes"].values())
+    assert res.warnings == []
+
+
+@pytest.mark.gpu
+def test_ffdtd_says_so_when_a_port_has_no_room(tmp_path):
+    ok, reason = available_backends()["ffdtd"]
+    if not ok:
+        pytest.skip(reason)
+    res = run(RunRequest(backend="ffdtd", nets=("SIG",), f_max_hz=6e9,
+                         name="msl", out_dir=tmp_path),
+              microstrip_board(length=3.0), progress=lambda m: None)
+    assert any(w.startswith("port(s) 1, 2: no straight line long")
+               for w in res.warnings)
 
 
 @pytest.mark.gpu
@@ -246,11 +263,18 @@ def test_ffdtd_says_so_when_cut_off_mid_ring(tmp_path):
     if not ok:
         pytest.skip(reason)
     res = run(RunRequest(backend="ffdtd", nets=("SIG",), f_max_hz=6e9,
-                         name="msl", out_dir=tmp_path, nsteps=15000),
+                         name="msl", out_dir=tmp_path, nsteps=24000),
               microstrip_board(), progress=lambda m: None)
     rd = res.quality["ring_down"]
-    assert not rd["rung_down"] and rd["steps"] == [15000, 15000]
+    assert rd["source_done"] and not rd["rung_down"]
+    assert rd["steps"] == [24000, 24000]
     assert any("still ringing" in w for w in res.warnings)
+    # the pulse itself takes ~22500 steps here
+    res = run(RunRequest(backend="ffdtd", nets=("SIG",), f_max_hz=6e9,
+                         name="msl", out_dir=tmp_path, nsteps=15000),
+              microstrip_board(), progress=lambda m: None)
+    assert not res.quality["ring_down"]["source_done"]
+    assert any("meaningless" in w for w in res.warnings)
 
 
 # ---------------------------------------------------------------- openems
