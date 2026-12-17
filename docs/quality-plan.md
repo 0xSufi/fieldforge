@@ -339,7 +339,7 @@ the message of every rejected input. Two modes: **strict** (numeric arrays to
 1e-12, everything else exact - the refactor gate, valid on the box that
 banked the file) and **portable** (1e-8 / relative 1e-4, the default in CI,
 because another numpy/BLAS build moves S by ~1e-11; corrected 2026-12-17:
-up to 1.7e-6 in the two cases that end in an iteration, see below).
+much more in the two cases that end in an iteration, see below).
 
 ### What changed
 
@@ -597,19 +597,27 @@ read them (they were not touched).
 ## After the push: first hosted CI runs (2026-12-17)
 
 The GitHub workflow from phase 0 had never run until `master` was pushed.
-It failed twice, for two reasons the dev box could not show:
+It failed three times, for two reasons the dev box could not show:
 
 1. **No GL on the runner.** `test_emit_palace` errored at setup and VTK
    segfaulted in `test_offscreen_render`, killing the session. The workflow
    now installs the GL libraries and runs under Xvfb; the render test runs in
    a child process, so a dying renderer is a skip.
 2. **The portable golden tolerance was wrong for two of the CLI cases.**
-   `cli_fit` ends in vector fitting and `cli_spectral` in GMRES (tol 1e-7);
-   rounding decides where they stop. Reproduced on the dev box with the same
-   code and numpy by switching the OpenBLAS kernel
-   (`OPENBLAS_CORETYPE=Haswell` instead of SkylakeX): S moves by 1.7e-6 and
-   1.4e-6, GMRES takes 249 iterations instead of 215. All other cases hold
-   1e-8. Those two cases now have their own portable bounds (S to 1e-5);
-   two tests check that nothing else got looser and that a 5e-5 change is
-   still caught everywhere. The strict gate - the one the refactors were
-   checked with - is unchanged and still 89/89 bitwise.
+   `cli_fit` ends in vector fitting and `cli_spectral` in FGMRES; rounding
+   decides where they stop. Same code, same numpy, another OpenBLAS kernel
+   (`OPENBLAS_CORETYPE=Haswell`) moves their S by 1.7e-6 and 1.4e-6 on the
+   dev box; every other case holds 1e-8. A first fix took its bounds (1e-5)
+   from those samples and failed on the next runner. The bounds now come
+   from 40 runs per case with rounding-level noise injected: `cli_fit` moves
+   by up to 3.2e-6, `cli_spectral` by up to 7.8e-5.
+   Because the second bound (3e-4) is too loose to be a solver check, a new
+   test supplies one: converged to 1e-10, the spectral solve must land on
+   the banked dense solve of the same board within 1e-8 (measured 4e-10).
+   The strict gate - the one the refactors were checked with - is unchanged
+   and still 89/89 bitwise.
+
+Worth knowing as a user: `--solver spectral` stops at a relative residual of
+1e-7, and on this small board that is up to 8e-5 in S and 1.4e-4 in
+reciprocity, not 1e-7. Harmless next to the discretization error, but it is
+the number to expect when comparing it with `--solver dense`.

@@ -24,7 +24,7 @@ Two comparison modes:
            banked the file: the original code is bitwise reproducible
            run to run there.
   portable (--portable; the test's default) numeric arrays to 1e-8
-           (1e-5 for the two iterative cases, see ITERATIVE_CASES),
+           (looser for the two iterative cases, see ITERATIVE),
            report floats to 1e-9 abs + 1e-4 rel, everything else exact.
            A different numpy/BLAS build moves S by ~1e-11 and the
            noise-floor report fields (recip ~1e-12) by more than their
@@ -53,17 +53,32 @@ GOLDEN = ROOT / "validation" / "golden" / "mom_goldens.npz"
 S_TOL = 1e-12                 # strict: the refactor gate
 S_TOL_PORTABLE = 1e-8         # across numpy/BLAS builds
 JSON_ATOL, JSON_RTOL = 1e-9, 1e-4
-# Portable mode only: two CLI cases end in an ITERATION - cli_fit in
-# vector fitting, cli_spectral in GMRES (tol 1e-7) - so rounding picks
-# where they stop. The same code and numpy on another OpenBLAS kernel
-# (OPENBLAS_CORETYPE=Haswell vs SkylakeX) moves their S by 1.7e-6 and
-# GMRES by tens of iterations; every other case holds 1e-8. These
-# cases get their own bounds, strict mode gives them none.
-ITERATIVE_CASES = ("cli/cli_fit/", "cli/cli_spectral/")
-S_TOL_ITERATIVE = 1e-5
-# report field -> (abs, rel) tolerance, for the iterative cases
-ITERATIVE_FIELDS = {"recip": (1e-5, 0.0), "disagree_db": (1e-3, 0.0),
-                    "relres": (1e-7, 0.0), "iters": (0.0, 0.5)}
+# Portable mode only: two CLI cases end in an ITERATION, so rounding
+# picks where they stop. Bounds per case, from 40 runs each with
+# rounding-level noise injected (largest deviation seen in brackets):
+#   cli_fit       vector fitting; 1e-11 noise on the solved S
+#                 [S 3.2e-6, recip 1.9e-6, disagree_db 2.1e-4]
+#   cli_spectral  FGMRES to relres < 1e-7; 6e-8 noise on the c64
+#                 operator [S 7.8e-5, recip 1.4e-4, 137-254 iterations]
+#                 - the error depends on how far below the tolerance it
+#                 stops. The sharp portable check of this solver is
+#                 test_spectral_converges_to_the_dense_golden.
+# "s" is the bound on the S array, the rest are report fields, each
+# (abs, rel). Strict mode has no exceptions.
+ITERATIVE = {
+    "cli/cli_fit/": {"s": 1e-5, "recip": (1e-5, 0.0),
+                     "disagree_db": (1e-3, 0.0)},
+    "cli/cli_spectral/": {"s": 3e-4, "recip": (5e-4, 0.0),
+                          "relres": (1e-7, 0.0), "iters": (0.0, 1.0)},
+}
+
+
+def _iterative(key):
+    """Portable bounds of the case a golden key / report path is in."""
+    return next((v for k, v in ITERATIVE.items() if key.startswith(k)),
+                {})
+
+
 # report fields that legitimately vary run to run
 VOLATILE = ("wall_s", "solve_walls_s")
 # Fields ADDED to model meta / report validity after the goldens were
@@ -687,12 +702,11 @@ def _json_diff(a, b, path="", strict=True):
     if (not strict and isinstance(a, float) and isinstance(b, float)
             and abs(a - b) <= JSON_ATOL + JSON_RTOL * abs(a)):
         return []
-    if not strict and path.startswith(ITERATIVE_CASES):
+    if not strict:
         field = path.rsplit(".", 1)[-1].split("[")[0]
-        if field in ITERATIVE_FIELDS:
-            atol, rtol = ITERATIVE_FIELDS[field]
-            if abs(a - b) <= atol + rtol * abs(a):
-                return []
+        atol, rtol = _iterative(path).get(field, (0.0, 0.0))
+        if (atol or rtol) and abs(a - b) <= atol + rtol * abs(a):
+            return []
     return [f"{path}: {a!r} != {b!r}"]
 
 
@@ -724,8 +738,7 @@ def compare(golden, current, strict=True):
             continue
         err = float(np.max(np.abs(a - b)))
         worst = max(worst, err)
-        lim = (S_TOL_ITERATIVE
-               if not strict and k.startswith(ITERATIVE_CASES) else tol)
+        lim = tol if strict else _iterative(k).get("s", tol)
         if not err <= lim:
             problems.append(f"{k}: max |d| {err:.3e} > {lim:g}")
     return problems, {"mode": "strict" if strict else "portable",

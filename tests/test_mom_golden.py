@@ -7,8 +7,8 @@ validation/gen_golden_mom.py. Error paths are gated too: the message
 each bad input produces is part of the golden.
 
 Default mode is portable: another BLAS kernel moves S by under 1e-8,
-except in the two cases that end in an iteration (1.7e-6, see
-ITERATIVE_CASES in the generator).
+except in the two cases that end in an iteration (see ITERATIVE in the
+generator).
 FF_GOLDEN_STRICT=1 demands 1e-12 + exact reports; that is the gate to
 run on the banking box before and after touching mom/board.py,
 mom/cli.py, pyff/ffdtd_solver.py or pyff/board_sim.py."""
@@ -81,18 +81,19 @@ def _nudged(golden, key, delta):
 
 
 def test_portable_tolerance_is_loose_only_where_it_must_be(golden):
-    """The iterative cases may move by 1e-6, nothing else may, and a
-    real change is caught everywhere. Strict mode allows none of it."""
+    """Each iterative case may move within its own bound and no
+    further; every other case is held to 1e-8; strict allows none."""
     keys = [k for k in golden if k.startswith("cli/") and k.endswith("/s")]
-    loose = [k for k in keys if k.startswith(gg.ITERATIVE_CASES)]
-    assert len(loose) == 2 and len(keys) > 5
+    assert len(keys) > 5
+    assert {k for k in keys if gg._iterative(k)} \
+        == {c + "s" for c in gg.ITERATIVE}
     for k in keys:
-        small = gg.compare(golden, _nudged(golden, k, 2e-6),
-                           strict=False)[0]
-        assert bool(small) is (k not in loose), k
-        assert gg.compare(golden, _nudged(golden, k, 5e-5),
-                          strict=False)[0], k
-        assert gg.compare(golden, _nudged(golden, k, 2e-6),
+        lim = gg._iterative(k).get("s", gg.S_TOL_PORTABLE)
+        for scale, ok in ((0.5, True), (2.0, False)):
+            found = gg.compare(golden, _nudged(golden, k, scale * lim),
+                               strict=False)[0]
+            assert (not found) is ok, (k, scale)
+        assert gg.compare(golden, _nudged(golden, k, 0.5 * lim),
                           strict=True)[0], k
 
 
@@ -109,17 +110,46 @@ def test_portable_report_fields_stay_bounded(golden):
                                    k: np.array(json.dumps(rep))},
                           strict=False)[0]
 
-    def iters(factor):
+    def spectral(field, fn):
         def edit(rep):
             info = rep["spectral_info"][0]
-            info["iters"] = [int(n * factor) for n in info["iters"]]
+            info[field] = [fn(v) for v in info[field]]
         return edit
 
-    assert not with_report("cli_spectral", iters(1.16))
-    assert with_report("cli_spectral", iters(3.0))
-    # physics-bearing fields are not on the loose list
+    assert not with_report("cli_spectral",
+                           spectral("iters", lambda n: int(1.5 * n)))
+    assert with_report("cli_spectral",
+                       spectral("iters", lambda n: 3 * n))
+    assert with_report("cli_spectral",
+                       spectral("relres", lambda r: 3e-7))
+    # everything that is not an iteration residue is still exact
     assert with_report("cli_spectral",
                        lambda r: r.update(n_dofs=r["n_dofs"] + 1))
     assert with_report("cli_fit", lambda r: r.update(band_mode="x"))
     assert with_report("cli_fit", lambda r: r.update(recip=1e-3))
     assert with_report("cli_cached", lambda r: r.update(recip=1e-5))
+
+
+def test_spectral_converges_to_the_dense_golden(golden, monkeypatch):
+    """The sharp, machine-independent check behind the loose portable
+    bound on cli_spectral: the same board and frequency as cli_cached,
+    converged to 1e-10 instead of the product's 1e-7, lands on the
+    banked DENSE solve (measured 4e-10)."""
+    import numpy as np
+
+    import mom.spectral as sp
+    cases = gg.cli_cases()
+    board, name, args = cases["cli_spectral"]
+    assert (board, name) == cases["cli_cached"][:2]
+    assert args == cases["cli_cached"][2] + ["--solver", "spectral"]
+    solve = sp.solve_iports_spectral
+    monkeypatch.setattr(
+        sp, "solve_iports_spectral",
+        lambda m, f, **k: solve(m, f, **{**k, "tol": 1e-10}))
+    monkeypatch.setattr(gg, "cli_cases",
+                        lambda: {"cli_spectral": cases["cli_spectral"]})
+    out = {}
+    gg.run_cli(out)
+    err = np.max(np.abs(out["cli/cli_spectral/s"]
+                        - golden["cli/cli_cached/s"]))
+    assert err <= 1e-8
