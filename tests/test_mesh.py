@@ -10,6 +10,7 @@ from pyff.mesh import (
     MetalEdge,
     check_smoothness,
     one_third_two_third,
+    open_boundary_lines,
     polygon_axis_edges,
     smooth_mesh_lines,
 )
@@ -128,3 +129,51 @@ class TestGridBuilder:
         gb.add_fixed(2, 0.0, 0.035, 1.6, 1.635, 5.0, -5.0)
         z = gb.bake_axis(2)
         assert_grid_ok(z, 0.5, fixed=[0.0, 0.035, 1.6, 1.635])
+
+
+class TestOpenBoundary:
+    LINES = [0.0, 0.1, 0.25, 0.5, 1.0, 1.4, 1.6, 1.7]
+
+    def test_board_lines_kept_and_absorber_outside(self):
+        x = open_boundary_lines(self.LINES, air=8.0, n_absorber=10)
+        n = len(self.LINES)
+        i0 = int(np.where(x == 0.0)[0][0])
+        assert np.array_equal(x[i0:i0 + n], self.LINES)
+        assert np.all(np.diff(x) > 0)
+        # the innermost absorber line is at least `air` off the board mesh
+        assert x[10] <= -8.0 + 1e-9
+        assert x[-11] >= 1.7 + 8.0 - 1e-9
+
+    def test_graded_and_capped(self):
+        x = open_boundary_lines(self.LINES, air=8.0, n_absorber=10)
+        d = np.diff(x)
+        assert d.max() <= 0.5 + 1e-12            # largest board cell
+        out = d[:list(x).index(0.0) + 1]
+        assert np.max(out[:-1] / out[1:]) <= 1.3 + 1e-9
+        assert np.allclose(d[:10], d[0])         # equal absorber cells
+
+    def test_no_air(self):
+        x = open_boundary_lines(self.LINES, air=0.0, n_absorber=3)
+        assert len(x) == len(self.LINES) + 6
+
+
+def test_board_path_keeps_the_absorber_off_the_board():
+    """With its cells taken from inside the board mesh the absorber
+    started 0.12 mm from the trace."""
+    from test_run_request import microstrip_board
+
+    from pyff.board_sim import build_board_simspec, ports_from_geometry
+    from pyff.run_board_ffdtd import (ABSORBER_CELLS, AIR_WAVELENGTHS,
+                                      open_grid)
+    g = microstrip_board()
+    spec = build_board_simspec(g, ports_from_geometry(g, nets=["SIG"]),
+                               excite_port=1, fmax_hz=6e9, name="m",
+                               refine_nets=["SIG"])
+    air = AIR_WAVELENGTHS * 299.792458 / 6.0
+    d = ABSORBER_CELLS
+    for ax, opened in zip((spec.grid_x, spec.grid_y, spec.grid_z),
+                          open_grid(spec)):
+        assert opened[d] <= ax[0] - air + 1e-9
+        assert opened[-d - 1] >= ax[-1] + air - 1e-9
+    # what the old path did, so the comparison stays on record
+    assert spec.grid_z[d] > -0.2

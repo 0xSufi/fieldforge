@@ -56,7 +56,9 @@ class RunRequest:
     # FDTD
     quick: bool = False            # openEMS: -30 dB / 60k steps first look
     threads: int = 8
-    nsteps: int = 40000            # ffdtd steps per excitation
+    # ffdtd: cap on steps per excitation; a run ends by itself once the
+    # ports have rung down (run_board_ffdtd.END_DB)
+    nsteps: int = 600_000
     # MoM
     points: int = 12               # adaptive solve budget
     diff_pair: Optional[tuple] = None   # (NETP, NETN) -> mixed-mode file
@@ -284,10 +286,18 @@ def _run_ffdtd(request, geometry, out_dir, progress):
     freq, s = read_touchstone(ts)
     quality = {"band_mode": "broadband",
                "valid_band_hz": _fdtd_band(freq, request.f_max_hz),
-               "cells": out["meta"]["cells"]}
+               "cells": out["meta"]["cells"],
+               "ring_down": out["meta"]["ring_down"]}
+    warnings = []
+    rd = out["meta"]["ring_down"]
+    if not rd["rung_down"]:
+        warnings.append(
+            f"run stopped at {max(rd['steps'])} steps with the ports "
+            f"still ringing at {max(rd['end_db']):.0f} dB: sharp features "
+            "are smeared and passivity may fail - raise nsteps")
     report = dict(out["meta"])
     return (freq, s, ts, out_dir / f"{request.name}.report.json", report,
-            quality, [], None)
+            quality, warnings, None)
 
 
 def _fdtd_band(freq, f_max_hz):

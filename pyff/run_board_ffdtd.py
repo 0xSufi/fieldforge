@@ -8,7 +8,7 @@ lane's run_board.py stays untouched; the --engine flag merge is a
 
 Usage:
     python3 -m pyff.run_board_ffdtd BOARD NET [NET...] --fmax 6e9 \
-        --out outdir [--nsteps 40000] [--compare-s4p ref.s4p]
+        --out outdir [--nsteps CAP] [--compare-s4p ref.s4p]
 """
 
 from __future__ import annotations
@@ -40,10 +40,42 @@ def gpu_ports_from_spec(spec):
     return out
 
 
+# Air between the board mesh and the absorber, in free-space wavelengths
+# at f_max, and the cells the absorber gets - both OUTSIDE the board mesh.
+# The exact air distance is uncritical (0 to 1 wavelength agree to 1e-4 in
+# S, validation/reports/p42_fdtd_open.json); on the board itself the
+# absorber costs 0.01-0.02.
+AIR_WAVELENGTHS = 1.0 / 12.0
+ABSORBER_CELLS = 10
+END_DB = -70.0            # ring-down that ends a run
+MAX_STEPS = 600_000       # cap per excitation
+
+
+def open_grid(spec, air_wavelengths=AIR_WAVELENGTHS,
+              n_absorber=ABSORBER_CELLS):
+    """(lx, ly, lz) of a board SimSpec with air and room for the CPML
+    added outside it; the board's own mesh lines are kept exactly."""
+    from .mesh import open_boundary_lines
+    air_mm = air_wavelengths * 299.792458e9 / spec.fmax_hz
+    return [open_boundary_lines(ax, air_mm, n_absorber)
+            for ax in (spec.grid_x, spec.grid_y, spec.grid_z)]
+
+
+def _ring_down(results):
+    """Report block: steps run and level reached per excitation."""
+    return {"steps": [r["steps"] for r in results],
+            "end_db": [r["end_db"] for r in results],
+            "rung_down": all(r["rung_down"] for r in results)}
+
+
 def solve_geometry_ffdtd(geometry, nets: list[str], out_dir: Path,
                          fmax_hz: float, name: str, ref_layer=None,
-                         nsteps=40000, progress=print) -> dict:
+                         nsteps=MAX_STEPS, end_db=END_DB,
+                         progress=print) -> dict:
     """Clipped BoardGeometry -> S-parameters through the GPU engine.
+
+    Each excitation runs until the ports have rung down to end_db,
+    nsteps at most; meta["ring_down"] says which it was.
 
     The geometry-level entry point (no KiCad): run_ffdtd extracts and
     calls this; pyff.run_request calls it with geometry the panel
@@ -58,19 +90,23 @@ def solve_geometry_ffdtd(geometry, nets: list[str], out_dir: Path,
     spec = build_board_simspec(geometry, bports, excite_port=bports[0].number,
                                fmax_hz=fmax_hz, name=name,
                                refine_nets=nets)
-    cells = ((len(spec.grid_x) - 1) * (len(spec.grid_y) - 1)
-             * (len(spec.grid_z) - 1))
-    progress(f"mesh: {len(spec.grid_x)}x{len(spec.grid_y)}x"
-             f"{len(spec.grid_z)} = {cells / 1e6:.2f} Mcells, "
-             f"{len(bports)} ports")
-    solver = FfdtdBoardSolver(geometry, list(spec.grid_x),
-                              list(spec.grid_y), list(spec.grid_z),
-                              gpu_ports_from_spec(spec), fmax_hz=fmax_hz)
+    lx, ly, lz = open_grid(spec)
+    cells = (len(lx) - 1) * (len(ly) - 1) * (len(lz) - 1)
+    progress(f"mesh: {len(lx)}x{len(ly)}x{len(lz)} = "
+             f"{cells / 1e6:.2f} Mcells (air + absorber outside the "
+             f"board included), {len(bports)} ports")
+    solver = FfdtdBoardSolver(geometry, lx, ly, lz,
+                              gpu_ports_from_spec(spec), fmax_hz=fmax_hz,
+                              cpml_depth=ABSORBER_CELLS)
     t0 = time.time()
     results = []
     for p in bports:
         progress(f"ffdtd excitation {p.number}/{len(bports)} ...")
-        results.append(solver.solve(excite=p.number, nsteps=nsteps))
+        r = solver.solve(excite=p.number, nsteps=nsteps, end_db=end_db)
+        progress(f"  {r['steps']} steps, ports at {r['end_db']:.0f} dB"
+                 + ("" if r["rung_down"] else
+                    f" - NOT rung down to {end_db:g} dB"))
+        results.append(r)
     wall = time.time() - t0
     freq, s = s_matrix(results)
 
@@ -80,6 +116,7 @@ def solve_geometry_ffdtd(geometry, nets: list[str], out_dir: Path,
                      comments=[f"FieldForge {name}-ffdtd"])
     meta = {"nets": nets, "fmax_hz": fmax_hz,
             "engine": "ffdtd", "cells": cells, "nsteps": nsteps,
+            "ring_down": _ring_down(results),
             "ports": len(bports), "wallclock_s": round(wall, 1),
             "touchstone": ts.name}
     progress(f"ffdtd total {wall:.0f}s -> {ts.name}")
@@ -88,7 +125,7 @@ def solve_geometry_ffdtd(geometry, nets: list[str], out_dir: Path,
 
 def run_ffdtd(board_path: Path, nets: list[str], out_dir: Path,
               fmax_hz: float, ref_layer=None, margin_mm=3.0,
-              nsteps=40000, progress=print) -> dict:
+              nsteps=MAX_STEPS, progress=print) -> dict:
     from .board_sim import clip_geometry
     from .extract import extract_geometry
     from .kicad_session import headless_board
@@ -136,33 +173,39 @@ def compare_to_reference(freq, s, ref_s4p: Path, out_dir: Path,
     return out
 
 
-def run_from_simspec(spec_path: Path, out_dir: Path, nsteps=40000,
+def run_from_simspec(spec_path: Path, out_dir: Path, nsteps=None,
                      progress=print, engine="single") -> dict:
     """Two-stage mode: KiCad extraction happens on the dev box (CPU),
     the solve runs wherever the GPU is (server) from the SimSpec JSON
     (geometry + baked grids + ports are all embedded).
-    engine="dual" runs DualBoardSolver (2 GPUs, z-split, NVLink)."""
+    engine="dual" runs DualBoardSolver (2 GPUs, z-split, NVLink).
+
+    nsteps: the cap on a single-GPU run, which stops by itself once
+    rung down; the dual driver has no such stop and runs exactly nsteps
+    (default 40000 - check the ring before trusting sharp features)."""
     from .ffdtd_solver import FfdtdBoardSolver, s_matrix
     from .simspec import SimSpec
 
     spec = SimSpec.from_json(spec_path)
     out_dir.mkdir(parents=True, exist_ok=True)
-    cells = ((len(spec.grid_x) - 1) * (len(spec.grid_y) - 1)
-             * (len(spec.grid_z) - 1))
+    lx, ly, lz = open_grid(spec)
+    cells = (len(lx) - 1) * (len(ly) - 1) * (len(lz) - 1)
     progress(f"simspec {spec.name}: {cells / 1e6:.2f} Mcells, "
              f"{len(spec.ports)} ports, engine {engine}")
     gports = gpu_ports_from_spec(spec)
     if engine == "dual":
         from .dual_board import DualBoardSolver
-        solver = DualBoardSolver(spec.geometry, list(spec.grid_x),
-                                 list(spec.grid_y), list(spec.grid_z),
-                                 gports, fmax_hz=spec.fmax_hz)
+        solver = DualBoardSolver(spec.geometry, lx, ly, lz, gports,
+                                 fmax_hz=spec.fmax_hz,
+                                 cpml_depth=ABSORBER_CELLS)
+        nsteps, stop = nsteps or 40000, {}
     else:
-        solver = FfdtdBoardSolver(spec.geometry, list(spec.grid_x),
-                                  list(spec.grid_y), list(spec.grid_z),
-                                  gports, fmax_hz=spec.fmax_hz)
+        solver = FfdtdBoardSolver(spec.geometry, lx, ly, lz, gports,
+                                  fmax_hz=spec.fmax_hz,
+                                  cpml_depth=ABSORBER_CELLS)
+        nsteps, stop = nsteps or MAX_STEPS, {"end_db": END_DB}
     t0 = time.time()
-    results = [solver.solve(excite=p.number, nsteps=nsteps)
+    results = [solver.solve(excite=p.number, nsteps=nsteps, **stop)
                for p in spec.ports]
     wall = time.time() - t0
     freq, s = s_matrix(results)
@@ -172,6 +215,7 @@ def run_from_simspec(spec_path: Path, out_dir: Path, nsteps=40000,
                      comments=[f"FieldForge {spec.name}-ffdtd"])
     meta = {"engine": f"ffdtd-{engine}", "cells": cells,
             "z_pad_planes": getattr(solver, "z_pad_planes", 0), "nsteps": nsteps,
+            "ring_down": _ring_down(results) if stop else None,
             "ports": len(spec.ports), "wallclock_s": round(wall, 1),
             "touchstone": ts.name, "simspec": str(spec_path)}
     (out_dir / "report-ffdtd.json").write_text(json.dumps(meta, indent=2))
@@ -185,7 +229,12 @@ def main(argv=None) -> int:
     ap.add_argument("nets", nargs="*")
     ap.add_argument("--fmax", type=float, default=6e9)
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--nsteps", type=int, default=40000)
+    ap.add_argument("--nsteps", type=int, default=None,
+                    help="cap on steps per excitation; runs stop by "
+                         f"themselves at {END_DB:g} dB ring-down "
+                         f"(default {MAX_STEPS}; --engine dual has no "
+                         "such stop and runs exactly this, default "
+                         "40000)")
     ap.add_argument("--ref", default=None)
     ap.add_argument("--compare-s4p", type=Path, default=None)
     ap.add_argument("--from-simspec", action="store_true",
@@ -198,7 +247,7 @@ def main(argv=None) -> int:
                              engine=a.engine)
     else:
         r = run_ffdtd(a.board, a.nets, a.out, a.fmax, ref_layer=a.ref,
-                      nsteps=a.nsteps)
+                      nsteps=a.nsteps or MAX_STEPS)
     if a.compare_s4p:
         compare_to_reference(r["freq"], r["s"], a.compare_s4p, a.out)
     return 0

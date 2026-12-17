@@ -625,15 +625,62 @@ class FfdtdBoardSolver:
         return (np.sin(2 * np.pi * f0 * (tt - t0))
                 * np.exp(-((tt - t0) * bw * 2.0) ** 2)).astype(np.float32)
 
+    def _run_to_end(self, lib, pctx, src_p, nsteps, end_db):
+        """Run until every port's V and I have rung down end_db below
+        their own peak, or nsteps. Returns (steps, level_db).
+
+        Looked at in windows of 3 / fmax (32 samples each), from the end
+        of the source pulse on; two windows in a row must be quiet, so a
+        beat null does not end the run. Splitting the run does not
+        change the result: the DFT accumulates on the device."""
+        nw = max(64, int(3.0 / (self.fmax_hz * self.t.dt_seconds)))
+        sub = max(1, nw // 32)
+        src_end = int(6.0 / (0.45 * self.fmax_hz * self.t.dt_seconds))
+        lim = 10.0 ** (end_db / 20.0)
+        buf, buf_p = _fp(np.zeros(len(self.ports) * 3))
+        peak = np.zeros((len(self.ports), 2))
+        done, quiet, level = 0, 0, 1.0
+        while done < nsteps:
+            win = np.zeros_like(peak)
+            for _ in range(32):
+                m = min(sub, nsteps - done)
+                if m <= 0:
+                    break
+                wave = ctypes.cast(
+                    ctypes.addressof(src_p.contents) + 4 * done,
+                    ctypes.POINTER(ctypes.c_float))
+                assert lib.ff_ports_run(pctx, m, wave) == 0
+                done += m
+                assert lib.ff_ports_last_vi(pctx, buf_p) == 0
+                win = np.maximum(win, np.abs(buf.reshape(-1, 3)[:, :2]))
+            peak = np.maximum(peak, win)
+            # a port that barely hears the source rings relative to the
+            # loudest one, not to its own noise
+            ref = np.maximum(peak, 1e-3 * peak.max(axis=0))
+            level = float(np.max(win / np.maximum(ref, 1e-30)))
+            quiet = quiet + 1 if done > src_end and level < lim else 0
+            if quiet >= 2:
+                break
+        return done, 20.0 * np.log10(max(level, 1e-12))
+
     def solve(self, excite: int, nsteps: int = 40000,
               conductor_sigma: float | None = None,
               edge_gamma: float = 3.35,
-              dispersion: bool = False) -> dict:
-        """conductor_sigma (S/m, e.g. 5.8e7 for Cu) enables SIBC
+              dispersion: bool = False,
+              end_db: float | None = None) -> dict:
+        """end_db (e.g. -60): stop once the ports have rung down that
+        far, nsteps being the cap; None = exactly nsteps. The result
+        carries "steps" and, with end_db, "end_db" (level reached) and
+        "rung_down". Lossless-PEC path only.
+
+        conductor_sigma (S/m, e.g. 5.8e7 for Cu) enables SIBC
         conductor loss on every copper sheet: v1 thin-sheet pin + v2
         per-face Leontovich damping + v3 edge-column damping with the
         resonator-calibrated gamma. None = lossless PEC (prior
         behavior)."""
+        lossy = conductor_sigma is not None or dispersion
+        if end_db is not None and lossy:
+            raise ValueError("end_db needs the lossless path")
         lib = self.lib
         t = self.t
         nx, ny, nz = len(self.lx), len(self.ly), len(self.lz)
@@ -668,11 +715,11 @@ class FfdtdBoardSolver:
             from .cpml import CpmlParams, axis_cpml_tables
 
             d = self.cpml_depth
+            params = CpmlParams.for_band(self.fmax_hz, t.scale_mm)
             tabs = []
             for ax in (t.x, t.y, t.z):
                 for a in axis_cpml_tables(ax.primal, ax.dual,
-                                          t.dt_norm, d, d,
-                                          CpmlParams()):
+                                          t.dt_norm, d, d, params):
                     a, p = _fp(a)
                     keep.append(a)
                     tabs.append(p)
@@ -683,7 +730,11 @@ class FfdtdBoardSolver:
                                         keep)
         src = self.make_excitation(nsteps)
         src_a, src_p = _fp(src)
-        if conductor_sigma is None and not dispersion:
+        steps, level_db = nsteps, None
+        if end_db is not None:
+            steps, level_db = self._run_to_end(lib, pctx, src_p, nsteps,
+                                               end_db)
+        elif not lossy:
             assert lib.ff_ports_run(pctx, nsteps, src_p) == 0
         else:
             hooks = (self._make_sibc(ctx, mat, eps, conductor_sigma,
@@ -714,6 +765,10 @@ class FfdtdBoardSolver:
                 for h in hooks.values():
                     h.close()
         out = self._extract(lib, pctx, freq, excite)
+        out["steps"] = steps
+        if end_db is not None:
+            out["end_db"] = round(level_db, 1)
+            out["rung_down"] = bool(level_db < end_db)
         lib.ff_ports_destroy(pctx)
         lib.ff_yee3d_destroy(ctx)
         return out

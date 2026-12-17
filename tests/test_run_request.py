@@ -223,7 +223,7 @@ def test_ffdtd_backend_end_to_end(tmp_path):
     if not ok:
         pytest.skip(reason)
     res = run(RunRequest(backend="ffdtd", nets=("SIG",), f_max_hz=6e9,
-                         name="msl", out_dir=tmp_path, nsteps=40000),
+                         name="msl", out_dir=tmp_path),
               microstrip_board(), progress=lambda m: None)
     rep = _check_artifacts(res, 2)
     assert res.touchstone.name == "msl-ffdtd.s2p"
@@ -233,9 +233,24 @@ def test_ffdtd_backend_end_to_end(tmp_path):
     s = _at(res, 2e9)
     assert abs(s[1, 0]) > 0.93 and abs(s[0, 0]) < 0.12   # ~50 ohm thru
     assert abs(abs(s[1, 0]) - abs(s[0, 1])) < 0.02
-    # measured on the dev box: sv 1.048 in band. The bar is a sanity
-    # bound; the exact number is recorded in the report + warning.
-    assert res.quality["passivity_sv"] < 1.15
+    # passive since the absorber absorbs (1.031-1.048 before, 1.0003
+    # now - validation/reports/p42_fdtd_open.json)
+    assert res.quality["passive"], res.quality["passivity_sv"]
+    assert res.quality["ring_down"]["rung_down"]
+    assert not any("still ringing" in w for w in res.warnings)
+
+
+@pytest.mark.gpu
+def test_ffdtd_says_so_when_cut_off_mid_ring(tmp_path):
+    ok, reason = available_backends()["ffdtd"]
+    if not ok:
+        pytest.skip(reason)
+    res = run(RunRequest(backend="ffdtd", nets=("SIG",), f_max_hz=6e9,
+                         name="msl", out_dir=tmp_path, nsteps=15000),
+              microstrip_board(), progress=lambda m: None)
+    rd = res.quality["ring_down"]
+    assert not rd["rung_down"] and rd["steps"] == [15000, 15000]
+    assert any("still ringing" in w for w in res.warnings)
 
 
 # ---------------------------------------------------------------- openems

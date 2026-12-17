@@ -277,3 +277,31 @@ class GridBuilder:
 
     def bake(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         return self.bake_axis(0), self.bake_axis(1), self.bake_axis(2)
+
+
+def open_boundary_lines(lines: Sequence[float], air: float,
+                        n_absorber: int, ratio: float = 1.3) -> np.ndarray:
+    """`lines` plus, at both ends, `air` of graded space and then
+    `n_absorber` equal cells for an absorbing boundary to live in.
+
+    Absorbers (PML) take their cells from INSIDE the grid they are
+    given. The board mesh ends a few graded cells past the copper, so an
+    absorber of fixed cell count there sits on the board itself. The
+    given lines are kept exactly; outward cells grow by `ratio` up to
+    the largest cell already in the grid."""
+    x = np.asarray(lines, float)
+    cap = float(np.max(np.diff(x)))
+
+    def outward(cell):
+        steps, total = [], 0.0
+        while total < air * (1.0 - 1e-9):
+            cell = min(cell * ratio, cap)
+            total += cell
+            steps.append(total)
+        for _ in range(n_absorber):
+            total += cell
+            steps.append(total)
+        return np.array(steps)
+
+    return np.concatenate([x[0] - outward(x[1] - x[0])[::-1], x,
+                           x[-1] + outward(x[-1] - x[-2])])

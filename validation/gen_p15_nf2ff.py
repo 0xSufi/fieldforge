@@ -68,7 +68,8 @@ def main():
     tabs = []
     for ax in (t.x, t.y, t.z):
         for a in axis_cpml_tables(ax.primal, ax.dual, t.dt_norm, d, d,
-                                  CpmlParams()):
+                                  CpmlParams.for_band(sv.fmax_hz,
+                                                      t.scale_mm)):
             a, p = _fp(a)
             keep.append(a)
             tabs.append(p)

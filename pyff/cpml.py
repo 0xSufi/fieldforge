@@ -9,7 +9,11 @@ special casing.
 Grading: sigma(rho) = sigma_max * rho^m with rho the depth fraction
 (0 at the interface, 1 at the outer wall) and
 sigma_max = -(m + 1) ln(R0) / (2 * delta); alpha(rho) = alpha_max (1 - rho)
-(CFS term, absorbs low-frequency / evanescent content near the interface).
+(CFS term). alpha is a corner frequency, f_a = alpha c / (2 pi unit):
+well above it the slab absorbs, well below it the slab only stretches
+space and hands waves back. The unit is the SMALLEST CELL, so one fixed
+number means a different corner on every mesh - see
+CpmlParams.for_band.
 
 Slab convention (matches ff_yee3d_set_cpml): a lo face of D cells covers
 nodes [0, D); a hi face of D cells is passed as slab depth D + 1 so the
@@ -23,14 +27,26 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .ffdtd_driver import GridTables
+from .ffdtd_driver import C0_MM, GridTables
 
 
 @dataclass
 class CpmlParams:
     m: float = 3.0
     R0: float = 1e-6
+    # 0.2 per cell is a corner of 270 GHz on a 0.035 mm cell: use
+    # for_band() for anything with a physical scale
     alpha_max: float = 0.2
+
+    @classmethod
+    def for_band(cls, fmax_hz: float, scale_mm: float,
+                 corner: float = 0.05) -> "CpmlParams":
+        """Parameters for a mesh whose normalized unit is scale_mm, with
+        the CFS corner at `corner` * fmax - below the band, so the slab
+        absorbs all of it. Results do not depend on the exact corner
+        (0 to 0.17 fmax agree to 1e-4 in S)."""
+        return cls(alpha_max=2.0 * np.pi * corner * fmax_hz
+                   * scale_mm / C0_MM)
 
 
 def _face(x, xh, dual, primal, dt, interface, delta, sign, p):

@@ -97,11 +97,18 @@ def endfed_stripline(w=0.6, gap=0.6, er=4.3, L=20.0, fmax_hz=6e9):
     fixed lines are placed to yield exactly symmetric clear gaps:
       F.Cu cell [t, 2t] / strip [gap+t, gap+2t] / B.Cu [2 gap + t + 2t, ..]
     -> clear gap (gap - t) on both sides. Returns (solver, w_over_b).
+
+    The port drives the strip against ONE plane, so the planes are tied
+    by a via fence (else it also launches a wave between them, which
+    leaves through the open sides), and the absorber sits outside the
+    mesh. Neither mattered while the absorber reflected everything
+    (fixed 2026-12, validation/reports/p42_fdtd_open.json).
     """
     from pyff.ffdtd_solver import FfdtdBoardSolver, GpuPort
-    from pyff.mesh import GridBuilder, GridSpec, smooth_mesh_lines
+    from pyff.mesh import (GridBuilder, GridSpec, open_boundary_lines,
+                           smooth_mesh_lines)
     from pyff.model import (BoardGeometry, CopperLayerGeometry, LayerRole,
-                            Stackup, StackupLayer)
+                            Stackup, StackupLayer, Via)
 
     t = 0.005
     W = L / 2 + 6
@@ -123,6 +130,10 @@ def endfed_stripline(w=0.6, gap=0.6, er=4.3, L=20.0, fmax_hz=6e9):
                                     net="SIG"),
                 CopperLayerGeometry("B.Cu", (_rect(-W, -4, W, 4),),
                                     net="GND")),
+        vias=tuple(Via(int(x * NM), int(y * NM), int(0.5 * NM),
+                       int(0.8 * NM), "F.Cu", "B.Cu", net="GND")
+                   for y in (-3.0, 3.0)
+                   for x in np.arange(-W + 1.0, W - 0.5, 1.0)),
         nets=("SIG", "GND"))
     # sheet z's (probed convention: core-facing face, cell extends +z)
     z_plane_lo = stack.copper_sheet_z_nm("F.Cu") / NM       # t
@@ -144,8 +155,9 @@ def endfed_stripline(w=0.6, gap=0.6, er=4.3, L=20.0, fmax_hz=6e9):
                      width_mm=w),
              GpuPort(2, L / 2, 0.0, z_strip, z_plane_hi, direction="-x",
                      width_mm=w)]
-    solver = FfdtdBoardSolver(g, list(gb.bake_axis(0)), list(gb.bake_axis(1)),
-                              lz, ports, fmax_hz=fmax_hz)
+    lines = [open_boundary_lines(a, 0.0, 10)
+             for a in (gb.bake_axis(0), gb.bake_axis(1), lz)]
+    solver = FfdtdBoardSolver(g, *lines, ports, fmax_hz=fmax_hz)
     return solver, w / b, t / b
 
 

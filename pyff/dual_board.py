@@ -218,7 +218,10 @@ class DualBoardSolver:
         m3 = np.asarray(mat, np.uint8)          # [i, j, k]
         self.dual.set_materials_global(m3, np.asarray(eps, np.float32),
                                        np.asarray(kap, np.float32))
-        self.dual.apply_cpml_global(self.lines, (d, d, d, d, d, d))
+        from .cpml import CpmlParams
+        self.dual.apply_cpml_global(
+            self.lines, (d, d, d, d, d, d),
+            params=CpmlParams.for_band(fmax_hz, self.helper.t.scale_mm))
         self.ports = ports
 
     def solve(self, excite, nsteps=40000, conductor_sigma=None,

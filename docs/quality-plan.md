@@ -621,3 +621,84 @@ Worth knowing as a user: `--solver spectral` stops at a relative residual of
 1e-7, and on this small board that is up to 8e-5 in S and 1.4e-4 in
 reciprocity, not 1e-7. Harmless next to the discretization error, but it is
 the number to expect when comparing it with `--solver dense`.
+
+---
+
+## GPU FDTD non-passivity (2026-12-17)
+
+Phase 2 recorded the GPU FDTD board path as 3-6 % non-passive in band. The
+cause was an absorber that did not absorb, and the S-parameters were wrong
+by far more than the passivity number suggested.
+
+**Root cause.** The CPML's CFS term was a fixed `alpha_max = 0.2` per
+smallest cell. That is a corner frequency, and on a board mesh (0.035 mm
+cells) it sits at 270 GHz. Below its corner the slab stretches space instead
+of absorbing. Reflection at normal incidence, solved from the actual
+coefficient tables:
+
+| Smallest cell | 1.2 GHz | 3 GHz | 6 GHz | after the fix |
+|---|---|---|---|---|
+| 0.1 mm | -2.4 dB | -10.4 dB | -24.1 dB | below -92 dB |
+| 0.035 mm | -0.3 dB | -1.9 dB | -6.2 dB | below -93 dB |
+| 0.005 mm | -0.0 dB | -0.0 dB | -0.2 dB | below -94 dB |
+
+So every board sat in something close to a metal box, more so the finer the
+mesh, and its ground plane rang for ~5 ns. The fixed 40000 steps cut that
+ring off; the truncation is what showed as non-passivity. Run longer, the
+old path looked passive and was more wrong, not less.
+
+**Changes**
+
+- `CpmlParams.for_band(fmax, scale_mm)` puts the corner at 0.05 f_max on any
+  mesh; used by `FfdtdBoardSolver` and `DualBoardSolver`.
+- The board path adds lambda/12 of air and the 10 absorber cells *outside*
+  the board mesh. They used to be taken from inside it, starting 0.12 mm
+  from the trace.
+- Runs end when the ports have rung down to -70 dB (cap 600000 steps).
+  `nsteps` is now that cap; a run that hits it carries a warning.
+
+**Numbers** (`validation/gen_p42_fdtd_open.py`, `p42_fdtd_open.json`;
+reference = one wavelength of air)
+
+| | 20 mm line: sv, max dS | 40 mm line: sv, max dS |
+|---|---|---|
+| before | 1.031, 0.072 | 1.051, 0.095 |
+| before, run 10x longer | 1.001, 0.194 | 1.005, 0.445 |
+| absorber corner fixed only | 1.002, 0.008 | 1.006, 0.017 |
+| **now** | **1.0003, < 0.0001** | **1.0006, < 0.0001** |
+
+- `coupon_se`: largest singular value 1.059 -> 0.997; S moved by up to 0.18.
+- Against openEMS on the 20 mm line: worst \|S21\| difference 0.73 dB (1.97 dB
+  run long) -> 0.28 dB; a false notch at 2.77 GHz is gone. The median did not
+  improve (0.06-0.10 dB -> 0.09 dB).
+- `tests/test_cpml_params.py` checks the reflection on the CPU, so hosted CI
+  guards it.
+
+**Ideas that were tested and wrong**, so nobody repeats them: the half-cell
+offset between V and I (real, worth ~0.002); the absorber's position as the
+main cause (second order once it absorbs); openEMS sharing the flaw (its
+result does not change with an open mesh).
+
+**A gate that had passed for the wrong reason.** The GPU stripline
+power-sum test fed the strip against one of two *untied* planes, with the
+absorber overlapping the structure; the reflecting box returned the lost
+power. With the absorber working it read 0.947. The fixture now has a via
+fence and an outside absorber and reads 1.0003; its limits are unchanged.
+
+**Not done**
+
+- **Non-reciprocity stays at 0.013 (lines) / 0.026 (coupon)**, above the 0.01
+  tolerance, and is flagged. Separate cause: V and I are sampled two cells
+  (0.3 mm) from the feed, in its near field. Moving the plane out brings it
+  down steadily - 0.015 at 0.3 mm, 0.006 at 1.7 mm, 0.0025 at 3.4 mm - but
+  moves the reference plane and so the phase of every GPU result.
+  **Decision for you.**
+- **Older banked GPU board reports predate this** (`p12_dod`, `p13`, `p15`,
+  `p20`, `p23`, `p24`) and were not re-run. Sealed-box studies (`p22`, `p31`,
+  `p32`) never used the absorber. `p40_fdtd_via`, which decides the
+  `--via-stub` default, was re-run: notch still 25.24 GHz, S21 within
+  0.18 dB (median 0.02), so the banked file stands.
+- The dual-GPU path has the same fix but this box has one GPU: untested. It
+  also has no ring-down stop.
+- `pyff/msl_sibc.py` still uses the per-cell default; its conductor-loss
+  calibration was made with it.

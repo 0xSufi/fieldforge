@@ -1,0 +1,115 @@
+{
+ "id": "p42_fdtd_open",
+ "f_max_ghz": 6.0,
+ "product_settings": {
+  "air_wavelengths": 0.08333333333333333,
+  "absorber_cells": 10,
+  "end_db": -70.0
+ },
+ "cases": {
+  "line_20mm": {
+   "length_mm": 20.0,
+   "old_absorber_edge_z_mm": [
+    -0.118,
+    1.788
+   ],
+   "reference": {
+    "passivity_sv": 1.00032,
+    "recip": 0.01348
+   },
+   "old": {
+    "passivity_sv": 1.03148,
+    "recip": 0.01363,
+    "ds_max": 0.07159,
+    "ds_p95": 0.06026
+   },
+   "old_long": {
+    "passivity_sv": 1.00113,
+    "recip": 0.01363,
+    "ds_max": 0.19353,
+    "ds_p95": 0.0455
+   },
+   "corner": {
+    "passivity_sv": 1.00192,
+    "recip": 0.01356,
+    "ds_max": 0.00833,
+    "ds_p95": 0.00802
+   },
+   "product": {
+    "passivity_sv": 1.00032,
+    "recip": 0.01347,
+    "ds_max": 0.0,
+    "ds_p95": 0.0,
+    "cells": 650760,
+    "steps": [
+     35392,
+     35392
+    ],
+    "end_db": [
+     -99.8,
+     -99.9
+    ],
+    "rung_down": true
+   }
+  },
+  "line_40mm": {
+   "length_mm": 40.0,
+   "old_absorber_edge_z_mm": [
+    -0.118,
+    1.788
+   ],
+   "reference": {
+    "passivity_sv": 1.00059,
+    "recip": 0.01265
+   },
+   "old": {
+    "passivity_sv": 1.05148,
+    "recip": 0.01265,
+    "ds_max": 0.09504,
+    "ds_p95": 0.08044
+   },
+   "old_long": {
+    "passivity_sv": 1.00516,
+    "recip": 0.01283,
+    "ds_max": 0.44472,
+    "ds_p95": 0.09313
+   },
+   "corner": {
+    "passivity_sv": 1.00594,
+    "recip": 0.01283,
+    "ds_max": 0.01746,
+    "ds_p95": 0.01482
+   },
+   "product": {
+    "passivity_sv": 1.00059,
+    "recip": 0.01265,
+    "ds_max": 1e-05,
+    "ds_p95": 0.0,
+    "cells": 841500,
+    "steps": [
+     45504,
+     45504
+    ],
+    "end_db": [
+     -94.1,
+     -94.1
+    ],
+    "rung_down": true
+   }
+  }
+ },
+ "gates": {
+  "line_20mm": {
+   "passive": true,
+   "within_0p005_of_reference": true,
+   "rung_down": true
+  },
+  "line_40mm": {
+   "passive": true,
+   "within_0p005_of_reference": true,
+   "rung_down": true
+  }
+ },
+ "gate": true,
+ "wall_s": 366.5
+}

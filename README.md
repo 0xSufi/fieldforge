@@ -94,8 +94,8 @@ points).
 
 Known limits, stated rather than hidden: on the bundled `coupon_se` board the
 auto-synthesized openEMS ports are not calibrated (power-sum ≈ 7, flagged), and
-the GPU FDTD ports are ~3–6 % non-passive in band (flagged). The MoM models a
-shielded box, so box resonances inside the band are real for the model and are
+the GPU FDTD is 1–3 % non-reciprocal (flagged): its ports sample V and I 0.3 mm
+from the feed. The MoM models a shielded box, so box resonances inside the band are real for the model and are
 listed.
 
 Headless smoke run of the real panel (what `tests/test_gui_panel.py` does):
