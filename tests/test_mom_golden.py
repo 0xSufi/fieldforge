@@ -6,7 +6,9 @@ validation/golden/mom_goldens.npz, generator
 validation/gen_golden_mom.py. Error paths are gated too: the message
 each bad input produces is part of the golden.
 
-Default mode is portable (other numpy/BLAS builds move S by ~1e-11).
+Default mode is portable: another BLAS kernel moves S by under 1e-8,
+except in the two cases that end in an iteration (1.7e-6, see
+ITERATIVE_CASES in the generator).
 FF_GOLDEN_STRICT=1 demands 1e-12 + exact reports; that is the gate to
 run on the banking box before and after touching mom/board.py,
 mom/cli.py, pyff/ffdtd_solver.py or pyff/board_sim.py."""
@@ -70,3 +72,54 @@ def test_every_error_case_really_errors(golden):
     for k, v in golden.items():
         if k.split("/")[0] in ("bridge_err", "cli_err"):
             assert "NO ERROR" not in str(v[()]), k
+
+
+def _nudged(golden, key, delta):
+    out = dict(golden)
+    out[key] = golden[key] + delta
+    return out
+
+
+def test_portable_tolerance_is_loose_only_where_it_must_be(golden):
+    """The iterative cases may move by 1e-6, nothing else may, and a
+    real change is caught everywhere. Strict mode allows none of it."""
+    keys = [k for k in golden if k.startswith("cli/") and k.endswith("/s")]
+    loose = [k for k in keys if k.startswith(gg.ITERATIVE_CASES)]
+    assert len(loose) == 2 and len(keys) > 5
+    for k in keys:
+        small = gg.compare(golden, _nudged(golden, k, 2e-6),
+                           strict=False)[0]
+        assert bool(small) is (k not in loose), k
+        assert gg.compare(golden, _nudged(golden, k, 5e-5),
+                          strict=False)[0], k
+        assert gg.compare(golden, _nudged(golden, k, 2e-6),
+                          strict=True)[0], k
+
+
+def test_portable_report_fields_stay_bounded(golden):
+    import json
+
+    import numpy as np
+
+    def with_report(case, edit):
+        k = f"cli/{case}/json"
+        rep = json.loads(str(golden[k][()]))
+        edit(rep)
+        return gg.compare(golden, {**golden,
+                                   k: np.array(json.dumps(rep))},
+                          strict=False)[0]
+
+    def iters(factor):
+        def edit(rep):
+            info = rep["spectral_info"][0]
+            info["iters"] = [int(n * factor) for n in info["iters"]]
+        return edit
+
+    assert not with_report("cli_spectral", iters(1.16))
+    assert with_report("cli_spectral", iters(3.0))
+    # physics-bearing fields are not on the loose list
+    assert with_report("cli_spectral",
+                       lambda r: r.update(n_dofs=r["n_dofs"] + 1))
+    assert with_report("cli_fit", lambda r: r.update(band_mode="x"))
+    assert with_report("cli_fit", lambda r: r.update(recip=1e-3))
+    assert with_report("cli_cached", lambda r: r.update(recip=1e-5))

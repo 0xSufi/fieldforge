@@ -338,7 +338,8 @@ matrices, CLI Touchstone data and reports, material grids, mesh lines, and
 the message of every rejected input. Two modes: **strict** (numeric arrays to
 1e-12, everything else exact - the refactor gate, valid on the box that
 banked the file) and **portable** (1e-8 / relative 1e-4, the default in CI,
-because another numpy/BLAS build moves S by ~1e-11).
+because another numpy/BLAS build moves S by ~1e-11; corrected 2026-12-17:
+up to 1.7e-6 in the two cases that end in an iteration, see below).
 
 ### What changed
 
@@ -590,3 +591,25 @@ Environment notes: the lab boxes need `pip install -e .` once before the
 existing `.pkl` caches under `out/` need
 `python -m mom.migrate_cache <file>.pkl` before the validation drivers can
 read them (they were not touched).
+
+---
+
+## After the push: first hosted CI runs (2026-12-17)
+
+The GitHub workflow from phase 0 had never run until `master` was pushed.
+It failed twice, for two reasons the dev box could not show:
+
+1. **No GL on the runner.** `test_emit_palace` errored at setup and VTK
+   segfaulted in `test_offscreen_render`, killing the session. The workflow
+   now installs the GL libraries and runs under Xvfb; the render test runs in
+   a child process, so a dying renderer is a skip.
+2. **The portable golden tolerance was wrong for two of the CLI cases.**
+   `cli_fit` ends in vector fitting and `cli_spectral` in GMRES (tol 1e-7);
+   rounding decides where they stop. Reproduced on the dev box with the same
+   code and numpy by switching the OpenBLAS kernel
+   (`OPENBLAS_CORETYPE=Haswell` instead of SkylakeX): S moves by 1.7e-6 and
+   1.4e-6, GMRES takes 249 iterations instead of 215. All other cases hold
+   1e-8. Those two cases now have their own portable bounds (S to 1e-5);
+   two tests check that nothing else got looser and that a 5e-5 change is
+   still caught everywhere. The strict gate - the one the refactors were
+   checked with - is unchanged and still 89/89 bitwise.
