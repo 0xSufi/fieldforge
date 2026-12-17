@@ -164,6 +164,34 @@ def ports_from_geometry(geometry: BoardGeometry, ref_layer: str | None = None,
         for i, p in enumerate(usable, start=1)]
 
 
+def require_port_returns(geometry: BoardGeometry, ports: list[BoardPort],
+                         nets: list[str]) -> None:
+    """Raise ValueError naming every port without a return under it: the
+    port is a column from the trace to its reference layer, and where
+    that layer is bare, or carries one of the simulated nets, whatever
+    the solver returns is not an S-parameter of this board (StickHub
+    /U1D+-: S41 = -116 dB, S14 = -57 dB)."""
+    from shapely.geometry import Point
+    from shapely.geometry import Polygon as ShpPolygon
+
+    bad = []
+    for p in ports:
+        at = Point(p.x_mm * NM, p.y_mm * NM)
+        under = {c.net for c in geometry.copper if c.layer_name == p.ref_layer
+                 for q in c.polygons
+                 if ShpPolygon(q.outline, q.holes).buffer(0).contains(at)}
+        if not under - set(nets):
+            what = (f"is the simulated net {', '.join(sorted(under))}"
+                    if under else "there is no copper")
+            bad.append(f"port {p.number} at ({p.x_mm:.2f}, {p.y_mm:.2f}) mm "
+                       f"on {p.layer}: below it on {p.ref_layer} {what}")
+    if bad:
+        raise ValueError(
+            "no return path for " + "; ".join(bad) + ". These ports need a "
+            "ground plane under the trace end; ground beside the trace on "
+            "its own layer (coplanar) is not supported")
+
+
 def clip_geometry(geometry: BoardGeometry, nets: list[str],
                   margin_mm: float = 3.0) -> BoardGeometry:
     """Isolated-net cutout (Antmicro-style): clip all copper (esp. plane

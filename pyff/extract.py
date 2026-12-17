@@ -326,11 +326,11 @@ def extract_copper(board, nets: Sequence[str], stackup: Stackup,
 
     n_pads = 0
     pads = [p for p in board.get_pads() if p.net.name in net_set]
-    for layer_id, layer_name in by_id.items():
-        if not pads:
-            break
-        shapes = board.get_pad_shapes_as_polygons(pads, layer_id)
-        for pad, shp in zip(pads, shapes if isinstance(shapes, list) else [shapes]):
+    for layer_id, on_layer in _pads_by_layer(board, pads, by_id).items():
+        for pad in on_layer:
+            # one at a time: the list form leaves out pads without a
+            # shape, which pairs every later shape with the wrong pad
+            shp = board.get_pad_shapes_as_polygons(pad, layer_id)
             if shp is None:
                 continue
             sp = _poly_with_holes_to_shapely(shp)
@@ -350,10 +350,9 @@ def extract_copper(board, nets: Sequence[str], stackup: Stackup,
 
     # copper consistency audit: different-net copper overlapping on one
     # layer means the model will FUSE those nets the moment it is meshed
-    # - no solver or mesh downstream can un-short it. Seen on StickHub:
-    # stale zone fills + THT-pad/track overlaps put up to 0.29 mm^2 of
-    # /U1D+ copper inside GND at the port sites (measured 0.9-3.2 ohm
-    # "calibration failures" that were really board-data defects).
+    # - no solver or mesh downstream can un-short it. (StickHub's overlaps,
+    # long put down to its board data, were this module drawing every SMD
+    # pad on every layer - see _pads_by_layer.)
     NM2 = 1e12   # nm^2 per mm^2
     layers = sorted({k[0] for k in merged_by_key})
     for layer_name in layers:
@@ -371,6 +370,34 @@ def extract_copper(board, nets: Sequence[str], stackup: Stackup,
                         f"fuse in the model (stale zone fill or DRC "
                         f"violation in the board data)")
     return tuple(out)
+
+
+def _pads_by_layer(board, pads, layer_ids) -> dict[int, list]:
+    """{layer_id: pads that have copper there}.
+
+    get_pad_shapes_as_polygons returns a pad's shape for ANY layer asked,
+    present or not. Taking that at face value (until 2026-12) drew every
+    SMD pad on every copper layer: phantom copper that shorted whatever
+    was routed on the other side (StickHub: U1 on B.Cu tied /U1D+ to
+    /U1D- on F.Cu)."""
+    layer_ids = list(layer_ids)
+    if not pads:
+        return {}
+    present = None
+    check = getattr(board, "check_padstack_presence_on_layers", None)
+    if check is not None:
+        try:
+            present = {item.id.value: where
+                       for item, where in check(pads, layer_ids).items()}
+        except Exception:               # KiCad before 9.0.3
+            present = None
+
+    def has(pad, lid):
+        if present is not None:
+            return present.get(pad.id.value, {}).get(lid, False)
+        return lid in list(pad.padstack.layers)
+
+    return {lid: [p for p in pads if has(p, lid)] for lid in layer_ids}
 
 
 def extract_vias(board, nets: Sequence[str], stackup: Stackup,
@@ -419,8 +446,14 @@ def _axis_dir(dx: float, dy: float, ratio: float = 20.0):
     return None
 
 
+# Segments an endpoint walk may cross. Not a distance: one KiCad arc or
+# teardrop is a dozen segments of 0.04 mm (StickHub's clean run is 25 in).
+MAX_HOPS = 64
+FAR_WALK_NM = 2_000_000         # mention walks longer than this
+
+
 def walk_to_port_site(segs: list, start_xy: tuple, tol_nm: int,
-                      max_hops: int = 12):
+                      max_hops: int = MAX_HOPS):
     """From a degree-1 endpoint, walk inward along the track chain to the
     first axis-aligned segment long enough to host an in-line port cleanly.
 
@@ -431,6 +464,13 @@ def walk_to_port_site(segs: list, start_xy: tuple, tol_nm: int,
     Returns (site_x, site_y, direction, width_nm, port_len_nm, setback_nm)
     or None when no clean site exists within max_hops (caller warns).
     """
+    found = _walk(segs, start_xy, tol_nm, max_hops)
+    return found[0] if found else None
+
+
+def _walk(segs, start_xy, tol_nm, max_hops=MAX_HOPS):
+    """walk_to_port_site's result, the segment that hosts the port and
+    the length walked to reach it; None when there is no site."""
     import math
 
     def near(ax, ay, bx, by):
@@ -438,6 +478,7 @@ def walk_to_port_site(segs: list, start_xy: tuple, tol_nm: int,
 
     cur = start_xy
     prev = None
+    walked = 0.0
     for _ in range(max_hops):
         seg = None
         for s in segs:
@@ -462,8 +503,9 @@ def walk_to_port_site(segs: list, start_xy: tuple, tol_nm: int,
             direction, ux, uy = ad
             site = (int(round(cur[0] + ux * setback)),
                     int(round(cur[1] + uy * setback)))
-            return (site[0], site[1], direction, int(w),
-                    int(port_len), int(setback))
+            return ((site[0], site[1], direction, int(w),
+                     int(port_len), int(setback)), seg, walked)
+        walked += seg_len
         prev = seg
         cur = (fx, fy)
     return None
@@ -544,11 +586,18 @@ def find_net_endpoints(board, net: str, stackup: Stackup,
         name = by_id.get(lid)
         if name is None:
             continue
-        site = walk_to_port_site(all_segs, (x, y), tol_nm)
-        if site is not None:
-            sx, sy, direction, w, _plen, _sb = site
-            # the walk may cross layer changes; resolve the hosting layer
-            # from the segment under the site (same layer as endpoint v0)
+        found = _walk(all_segs, (x, y), tol_nm)
+        if found is not None:
+            (sx, sy, direction, w, _plen, _sb), host, walked = found
+            # the walk may cross a via: the port is on the layer of the
+            # track it landed on, not of the endpoint it started from
+            name = by_id.get(host.layer, name)
+            if walked > FAR_WALK_NM and warnings is not None:
+                warnings.append(
+                    f"{net}: port P{len(ports) + 1} sits on {name} "
+                    f"{walked / 1e6:.1f} mm in from the track end at "
+                    f"({x / 1e6:.2f},{y / 1e6:.2f}) mm - the first "
+                    "straight run; what lies before it is not simulated")
             ports.append(PortSpec(
                 name=f"P{len(ports) + 1}", x_nm=sx, y_nm=sy,
                 layer_name=name, net=net, direction=direction, width_nm=w,
@@ -575,7 +624,12 @@ def refine_port_sites(ports: list, copper, stackup: Stackup,
                       max_slide_widths: int = 8) -> list:
     """Slide each port site along its direction until the port footprint
     (a) clears same-layer foreign copper by >=1 width on each side and
-    (b) sits fully over copper on a reference layer (nearest first).
+    (b) sits over a return on a reference layer (nearest first): one
+    piece of ANOTHER net's copper under all of the footprint and most of
+    the strip a trace width to each side - a trace crossing underneath is not a return (StickHub
+    P4 referred /U1D- to /U1D+),
+    never leaving its own net's copper: a slide is along an axis, the
+    trace need not be (StickHub P2 ended up 0.9 mm beside a diagonal).
 
     Root causes this kills (measured on StickHub, see P1.2 notes): a port
     box within ~1w of a coplanar pour shorts through its own added metal
@@ -613,6 +667,25 @@ def refine_port_sites(ports: list, copper, stackup: Stackup,
         candidates = sorted((c.name for c in coppers if c.name != p.layer_name),
                             key=lambda n: abs(stackup.copper_sheet_z_nm(n) - z_p))
 
+        own = [poly for net, poly in per_layer.get(p.layer_name, [])
+               if net == p.net]
+
+        def on_trace(foot):
+            mid = foot.buffer(-0.25 * w)
+            return any(poly.contains(mid) for poly in own)
+
+        def return_under(foot):
+            # the strip around the footprint may be nibbled by via
+            # clearances (marzipan: 98 %); a trace crossing fills ~1/3
+            core = foot.buffer(-min(1000.0, w / 10))
+            strip = foot.buffer(w, join_style=2)
+            return next((name for name in candidates
+                         if any(net != p.net and poly.contains(core)
+                                and poly.intersection(strip).area
+                                >= 0.6 * strip.area
+                                for net, poly in per_layer.get(name, []))),
+                        None)
+
         chosen = None
         for k in range(max_slide_widths + 1):
             sx = p.x_nm + ux * k * w
@@ -631,12 +704,9 @@ def refine_port_sites(ports: list, copper, stackup: Stackup,
                 poly.intersects(clear)
                 for net, poly in per_layer.get(p.layer_name, [])
                 if net != p.net)
-            if foreign:
+            if foreign or not on_trace(foot):
                 continue
-            shrunk = foot.buffer(-min(1000.0, w / 10))
-            ref = next((name for name in candidates
-                        if any(poly.contains(shrunk)
-                               for _n, poly in per_layer.get(name, []))), None)
+            ref = return_under(foot)
             if ref is not None:
                 chosen = (int(round(sx)), int(round(sy)), ref)
                 break
@@ -659,12 +729,8 @@ def refine_port_sites(ports: list, copper, stackup: Stackup,
                                    sx + w / 2, max(sy, sy + uy * plen))
                     clear = shp_box(sx - 1.5 * w, min(sy, sy + uy * plen) - w,
                                     sx + 1.5 * w, max(sy, sy + uy * plen) + w)
-                shrunk = foot.buffer(-min(1000.0, w / 10))
-                ref = next((name for name in candidates
-                            if any(poly.contains(shrunk)
-                                   for _n, poly in per_layer.get(name, []))),
-                           None)
-                if ref is None:
+                ref = return_under(foot)
+                if ref is None or not on_trace(foot):
                     continue
                 relief[(p.layer_name, p.net)].append(clear)
                 report.warnings.append(

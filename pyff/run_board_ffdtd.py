@@ -101,13 +101,15 @@ def solve_geometry_ffdtd(geometry, nets: list[str], out_dir: Path,
     The geometry-level entry point (no KiCad): run_ffdtd extracts and
     calls this; pyff.run_request calls it with geometry the panel
     already extracted. Writes <name>-ffdtd.sNp + report-ffdtd.json."""
-    from .board_sim import build_board_simspec, ports_from_geometry
+    from .board_sim import (build_board_simspec, ports_from_geometry,
+                            require_port_returns)
     from .ffdtd_solver import FfdtdBoardSolver
 
     out_dir.mkdir(parents=True, exist_ok=True)
     bports = ports_from_geometry(geometry, ref_layer=ref_layer, nets=nets)
     if not bports:
         raise RuntimeError("no usable port sites")
+    require_port_returns(geometry, bports, nets)
     spec = build_board_simspec(geometry, bports, excite_port=bports[0].number,
                                fmax_hz=fmax_hz, name=name,
                                refine_nets=nets)

@@ -35,7 +35,8 @@ def solve_geometry_openems(geometry, nets: list[str], out_dir: Path,
     writes <name>.sNp into out_dir."""
     from dataclasses import replace as _replace
 
-    from .board_sim import build_board_simspec, ports_from_geometry
+    from .board_sim import (build_board_simspec, ports_from_geometry,
+                            require_port_returns)
     from .openems import run_openems
     from .touchstone import write_touchstone
 
@@ -43,6 +44,7 @@ def solve_geometry_openems(geometry, nets: list[str], out_dir: Path,
     ports = ports_from_geometry(geometry, ref_layer=ref_layer, nets=nets)
     if not ports:
         raise RuntimeError("no usable port sites on the selected nets")
+    require_port_returns(geometry, ports, nets)
     progress(f"model: {sum(len(c.polygons) for c in geometry.copper)} polys, "
              f"{len(geometry.vias)} vias, {len(ports)} ports")
 
