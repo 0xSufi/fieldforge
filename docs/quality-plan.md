@@ -882,11 +882,22 @@ the RTX 5070 Ti, so the GPU path cannot run there at all.
   0.004 off for the same line turned 90 degrees, 3e-5 now. Meshes with
   ports along x only did not change, so p42 to p44 stand.
 - hackrf_marzipan, hackrf_neapolitan: sv 1.42 / 1.38, recip 0.72 / 0.66
-  (1.17 / 0.33 with the old geometry). Each net is 3.7 mm of pads with no
-  straight run; the port at one end points across the pad, along the last
-  35 um of track. Extraction says "calibration unreliable" and the run is
-  flagged non-passive; p20 lists both as converged. The MoM gives \|S21\|
-  0.989 on both.
+  (1.17 / 0.33 with the old geometry); p20 lists both as converged. Each
+  net is 3.7 mm of pads and track with no straight run, so its ports stay
+  at the raw track ends. Two causes, both fixed the same day:
+  - the track ends in a 36 um jog onto its pad and the port pointed along
+    the jog, across the net. A raw port now points where the track has
+    got to after 3 widths.
+  - the port's current loop was as wide as the track (0.46 mm) on a pad
+    0.55 mm wide and 25 um off centre, so it missed the edges, where the
+    current is: \|S21\| 0.89 against \|S12\| 1.10. The loop now spans the
+    copper under the port.
+
+  Now sv 1.0000 / 1.0002, recip 0.005 / 0.006, \|S21\| at 2 GHz 0.994 on
+  both against the MoM's 0.989 (`reports/p46_short_nets.json`). \|S11\|
+  differs more, 0.09 against 0.13. p42, p43 and p44 reproduce to the last
+  digit. A synthetic pad 1.5 track widths wide still shows the feed's near
+  field: recip 0.008 at 2 GHz, 0.09 at 6 GHz, with the warning.
 - bridge3090 pair: ports still at -8 dB after 400000 steps. Stopped; no
   result.
 

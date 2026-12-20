@@ -103,10 +103,11 @@ auto-synthesized openEMS ports are not calibrated (power-sum ≈ 7, flagged). Th
 GPU FDTD needs a few board heights of straight line at each port to measure clear
 of the feed; a port without it is named in the warnings (a few % error, up to
 ~6 ps of extra delay). Very fine meshes mean very small time steps: the run says
-how many steps its source pulse needs before it starts. Where a net has no
-straight run at an end (short nets between component pads), the automatic FDTD
-port there is wrong and the result comes back flagged non-passive (HackRF
-marzipan: σ 1.4); the MoM solves the same net cleanly. The MoM models a shielded box, so box resonances inside the band are real for the model and are
+how many steps its source pulse needs before it starts. Short nets
+between component pads have no straight run at all; their ports stay at the
+track ends, inside the feed's near field, and are warned about the same way
+(HackRF marzipan and neapolitan: passive, reciprocal to 0.006, |S21| within
+0.005 of the MoM — `validation/reports/p46_short_nets.json`). The MoM models a shielded box, so box resonances inside the band are real for the model and are
 listed.
 
 Headless smoke run of the real panel (what `tests/test_gui_panel.py` does):

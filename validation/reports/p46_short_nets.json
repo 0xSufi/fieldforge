@@ -1,0 +1,85 @@
+{
+ "id": "p46_short_nets",
+ "date": "2026-12-20",
+ "before": {
+  "hackrf_marzipan": {
+   "passivity_sv": 1.4219,
+   "recip": 0.7228
+  },
+  "hackrf_neapolitan": {
+   "passivity_sv": 1.3822,
+   "recip": 0.6589
+  },
+  "note": "same extraction, commit 03a35c4"
+ },
+ "nets": [
+  {
+   "net": "hackrf_marzipan",
+   "ports": [
+    {
+     "direction": "+y",
+     "kind": "raw",
+     "width_mm": 0.2413
+    },
+    {
+     "direction": "-y",
+     "kind": "raw",
+     "width_mm": 0.4572
+    }
+   ],
+   "cells": 1087560,
+   "rung_down": true,
+   "passivity_sv": 1.00004,
+   "recip": 0.00458,
+   "abs_s21_2ghz": 0.9935,
+   "abs_s12_2ghz": 0.994,
+   "abs_s11_2ghz": 0.0895,
+   "mom_abs_s21_2ghz": 0.9891,
+   "mom_abs_s11_2ghz": 0.1306,
+   "plane_heights": {
+    "1": 0.42,
+    "2": 0.26
+   },
+   "gates": {
+    "passive": true,
+    "reciprocal": true,
+    "s21_vs_mom": true
+   }
+  },
+  {
+   "net": "hackrf_neapolitan",
+   "ports": [
+    {
+     "direction": "-y",
+     "kind": "raw",
+     "width_mm": 0.4572
+    },
+    {
+     "direction": "+y",
+     "kind": "raw",
+     "width_mm": 0.2413
+    }
+   ],
+   "cells": 1082088,
+   "rung_down": true,
+   "passivity_sv": 1.00024,
+   "recip": 0.00615,
+   "abs_s21_2ghz": 0.994,
+   "abs_s12_2ghz": 0.9934,
+   "abs_s11_2ghz": 0.0898,
+   "mom_abs_s21_2ghz": 0.9886,
+   "mom_abs_s11_2ghz": 0.133,
+   "plane_heights": {
+    "1": 0.26,
+    "2": 0.42
+   },
+   "gates": {
+    "passive": true,
+    "reciprocal": true,
+    "s21_vs_mom": true
+   }
+  }
+ ],
+ "gate": true,
+ "wall_s": 74.2
+}
