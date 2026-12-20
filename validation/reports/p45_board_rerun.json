@@ -1,0 +1,356 @@
+{
+ "id": "p45_board_rerun",
+ "f_ghz": 2.0,
+ "date": "2026-12-20",
+ "nets": [
+  {
+   "net": "jetson_csi_clk",
+   "nets": [
+    "CSI0_CLK_P",
+    "CSI0_CLK_N"
+   ],
+   "now": {
+    "levels": [
+     "F.Cu"
+    ],
+    "n_ports": 4,
+    "n_dofs": 21676,
+    "abs_s11": 0.1967,
+    "abs_s21": 0.0886
+   },
+   "signal_mm2_modeled": 6.026,
+   "signal_mm2_total": 10.606,
+   "passivity_sv": 0.98323309,
+   "recip": 3.935733730751535e-10,
+   "wall_s": 122.8,
+   "ok": true,
+   "before": {
+    "levels": [
+     "In5.Cu"
+    ],
+    "n_ports": 2,
+    "n_dofs": 13666,
+    "abs_s11": 0.9921,
+    "abs_s21": 0.0106
+   },
+   "max_ds": null
+  },
+  {
+   "net": "jetson_csi_d0",
+   "nets": [
+    "CSI0_D0_P",
+    "CSI0_D0_N"
+   ],
+   "now": {
+    "levels": [
+     "B.Cu"
+    ],
+    "n_ports": 4,
+    "n_dofs": 36676,
+    "abs_s11": 0.3397,
+    "abs_s21": 0.0911
+   },
+   "signal_mm2_modeled": 9.237,
+   "signal_mm2_total": 11.371,
+   "passivity_sv": 0.97910219,
+   "recip": 3.6055515737886393e-10,
+   "wall_s": 397.6,
+   "ok": true,
+   "before": {
+    "levels": [
+     "In5.Cu"
+    ],
+    "n_ports": 2,
+    "n_dofs": 12861,
+    "abs_s11": 0.9909,
+    "abs_s21": 0.0103
+   },
+   "max_ds": null
+  },
+  {
+   "net": "cp_main_cv_a",
+   "nets": [
+    "/Analog inputs/CV A IN"
+   ],
+   "now": {
+    "levels": [
+     "F.Cu"
+    ],
+    "n_ports": 3,
+    "n_dofs": 16061,
+    "abs_s11": 0.5799,
+    "abs_s21": 0.6447
+   },
+   "signal_mm2_modeled": 33.221,
+   "signal_mm2_total": 55.033,
+   "passivity_sv": 0.96995706,
+   "recip": 1.41421367938565e-10,
+   "wall_s": 687.6,
+   "ok": true,
+   "before": {
+    "levels": [
+     "F.Cu"
+    ],
+    "n_ports": 4,
+    "n_dofs": 16823,
+    "abs_s11": 0.5654,
+    "abs_s21": 0.6889
+   },
+   "max_ds": null
+  },
+  {
+   "net": "cp_main_pitch",
+   "nets": [
+    "/Analog inputs/CASTOR_PITCH_CV"
+   ],
+   "now": {
+    "levels": [
+     "B.Cu"
+    ],
+    "n_ports": 6,
+    "n_dofs": 7660,
+    "abs_s11": 0.5996,
+    "abs_s21": 0.3819
+   },
+   "signal_mm2_modeled": 7.993,
+   "signal_mm2_total": 7.993,
+   "passivity_sv": 0.99981879,
+   "recip": 9.033825204362944e-10,
+   "wall_s": 81.1,
+   "ok": true,
+   "before": {
+    "levels": [
+     "B.Cu"
+    ],
+    "n_ports": 6,
+    "n_dofs": 7660,
+    "abs_s11": 0.5996,
+    "abs_s21": 0.3819
+   },
+   "max_ds": 0.0
+  },
+  {
+   "net": "hackrf_lna_c1",
+   "nets": [
+    "Net-(C1-Pad1)"
+   ],
+   "now": {
+    "levels": [
+     "F.Cu"
+    ],
+    "n_ports": 2,
+    "n_dofs": 8719,
+    "abs_s11": 0.0055,
+    "abs_s21": 0.9986
+   },
+   "signal_mm2_modeled": 0.542,
+   "signal_mm2_total": 0.542,
+   "passivity_sv": 0.99941086,
+   "recip": 0.0,
+   "wall_s": 14.2,
+   "ok": true,
+   "before": {
+    "levels": [
+     "In2.Cu"
+    ],
+    "n_ports": 2,
+    "n_dofs": 8710,
+    "abs_s11": 0.9958,
+    "abs_s21": 0.0006
+   },
+   "max_ds": null
+  },
+  {
+   "net": "hackrf_lna_bridged",
+   "nets": [
+    "Net-(C1-Pad1)",
+    "Net-(C1-Pad2)"
+   ],
+   "now": {
+    "levels": [
+     "F.Cu"
+    ],
+    "n_ports": 4,
+    "n_dofs": 8545,
+    "abs_s11": 0.0019,
+    "abs_s21": 0.9986
+   },
+   "signal_mm2_modeled": 1.086,
+   "signal_mm2_total": 1.086,
+   "passivity_sv": 0.99943066,
+   "recip": 4.13980060023979e-11,
+   "wall_s": 14.5,
+   "ok": true,
+   "before": {
+    "levels": [
+     "In2.Cu"
+    ],
+    "n_ports": 4,
+    "n_dofs": 10277,
+    "abs_s11": 0.9958,
+    "abs_s21": 0.0006
+   },
+   "max_ds": null
+  },
+  {
+   "net": "hackrf_cake_c10",
+   "nets": [
+    "Net-(C10-Pad1)"
+   ],
+   "now": {
+    "levels": [
+     "C1F"
+    ],
+    "n_ports": 2,
+    "n_dofs": 18919,
+    "abs_s11": 0.1216,
+    "abs_s21": 0.9475
+   },
+   "signal_mm2_modeled": 16.699,
+   "signal_mm2_total": 16.699,
+   "passivity_sv": 0.97246046,
+   "recip": 1.000000082740371e-10,
+   "wall_s": 117.0,
+   "ok": true,
+   "before": {
+    "levels": [
+     "C1F"
+    ],
+    "n_ports": 2,
+    "n_dofs": 18919,
+    "abs_s11": 0.1216,
+    "abs_s21": 0.9475
+   },
+   "max_ds": 0.0
+  },
+  {
+   "net": "hackrf_marzipan",
+   "nets": [
+    "Net-(C102-Pad1)"
+   ],
+   "now": {
+    "levels": [
+     "C1F"
+    ],
+    "n_ports": 2,
+    "n_dofs": 8805,
+    "abs_s11": 0.1306,
+    "abs_s21": 0.9891
+   },
+   "signal_mm2_modeled": 1.55,
+   "signal_mm2_total": 1.55,
+   "passivity_sv": 0.99868091,
+   "recip": 0.0,
+   "wall_s": 13.3,
+   "ok": true,
+   "before": {
+    "levels": [
+     "C1F"
+    ],
+    "n_ports": 2,
+    "n_dofs": 8805,
+    "abs_s11": 0.1306,
+    "abs_s21": 0.9891
+   },
+   "max_ds": 0.0
+  },
+  {
+   "net": "hackrf_neapolitan",
+   "nets": [
+    "Net-(C104-Pad1)"
+   ],
+   "now": {
+    "levels": [
+     "C1F"
+    ],
+    "n_ports": 2,
+    "n_dofs": 9007,
+    "abs_s11": 0.133,
+    "abs_s21": 0.9886
+   },
+   "signal_mm2_modeled": 1.55,
+   "signal_mm2_total": 1.55,
+   "passivity_sv": 0.99864087,
+   "recip": 1.000000082740371e-10,
+   "wall_s": 13.9,
+   "ok": true,
+   "before": {
+    "levels": [
+     "C1F"
+    ],
+    "n_ports": 2,
+    "n_dofs": 9007,
+    "abs_s11": 0.133,
+    "abs_s21": 0.9886
+   },
+   "max_ds": 0.0
+  },
+  {
+   "net": "bridge_p",
+   "nets": [
+    "NV12_L0L0_P_A"
+   ],
+   "now": {
+    "levels": [
+     "In2.Cu"
+    ],
+    "n_ports": 2,
+    "n_dofs": 9756,
+    "abs_s11": 0.1056,
+    "abs_s21": 0.9514
+   },
+   "signal_mm2_modeled": 3.298,
+   "signal_mm2_total": 4.289,
+   "passivity_sv": 0.97060697,
+   "recip": 0.0,
+   "wall_s": 113.0,
+   "ok": true,
+   "before": {
+    "levels": [
+     "In2.Cu"
+    ],
+    "n_ports": 4,
+    "n_dofs": 17298,
+    "abs_s11": 0.3056,
+    "abs_s21": 0.6208
+   },
+   "max_ds": null
+  },
+  {
+   "net": "bridge_clk",
+   "nets": [
+    "NVCLK1_P"
+   ],
+   "now": {
+    "levels": [
+     "In4.Cu"
+    ],
+    "n_ports": 2,
+    "n_dofs": 6827,
+    "abs_s11": 0.0578,
+    "abs_s21": 0.9552
+   },
+   "signal_mm2_modeled": 4.707,
+   "signal_mm2_total": 7.408,
+   "passivity_sv": 0.96773578,
+   "recip": 0.0,
+   "wall_s": 137.2,
+   "ok": true,
+   "before": {
+    "levels": [
+     "In4.Cu"
+    ],
+    "n_ports": 4,
+    "n_dofs": 36230,
+    "abs_s11": 0.3098,
+    "abs_s21": 0.634
+   },
+   "max_ds": null
+  }
+ ],
+ "not_run": [
+  "jetson_can"
+ ],
+ "max_ds_note": "null = other layer or port count than before: the two results are not the same network",
+ "gate": true
+}
