@@ -4,9 +4,10 @@ pair -> "pair_proof" in reports/p39_diff.json.
 
 P and N legs of one NVHS pair extracted together (In2 corridor,
 out/bridge3090_si/nvl_pair_geoms.ffgeo.json.gz), solved through the
-CLI with --diff: 8 single-ended ports pair into 4 stations (2 via
-truncations + 2 pad taps per leg). The corridor's differential 2-port
-is the via pair at each end.
+CLI with --diff: the via at each end of each leg is a port, so 4
+single-ended ports pair into 2 stations - the corridor's differential
+2-port. (Until 2026-12-20 there were 8 ports: the extractor drew the
+connector pads on every layer and each got a tap.)
 
 Grid (quality plan phase 4): 4 cells across the 0.11 mm trace, cells
 4x longer along the route (--cells-per-w 4 --aspect 4) - the same DOF
@@ -14,10 +15,11 @@ budget as the square 0.05 mm grid this proof was first banked on,
 which drew the trace 2 cells / 0.10 mm wide.
 
 Zdiff recipe:
- 1. OPEN the pad taps (Schur-reduce Y to the four via ports). The
-    mixed-mode file terminates every station in its reference, which
-    hangs 100 ohm across the line three cells from each end; reading
-    stations 1-2 out of it measures that loaded line, not the pair.
+ 1. OPEN every port but the four via ports (Schur-reduce Y); none is
+    left to open since the taps went. The mixed-mode file terminated
+    every station in its reference, which hung 100 ohm across the line
+    three cells from each end; reading stations 1-2 out of it measured
+    that loaded line, not the pair.
  2. Mixed-mode the 4-port; image impedance sqrt(B/C) of the DD block.
  3. Keep only points near a quarter wave (|A| <= 0.4) and below the
     first box resonance. sqrt(B/C) is 0/0 at every half wave, and
@@ -229,13 +231,22 @@ def main(argv=None):
     rp = R / "p39_diff.json"
     rj = json.loads(rp.read_text()) if rp.exists() \
         else {"id": "p39_diff"}
+    prev = rj.get("pair_proof") or {}
+    if prev.get("n_stations", out["n_stations"]) != out["n_stations"]:
+        # another network (2026-12-20: 4 stations -> 2, the two pad taps
+        # per leg were ports on pads the extractor had drawn on In2)
+        out["previous"] = {k: prev.get(k) for k in (
+            "date", "n_stations", "n_dofs", "zdiff_ohm", "zdiff_err_pct")}
+    elif "previous" in prev:
+        out["previous"] = prev["previous"]
     rj["pair_proof"] = out
     if "gates" in rj.get("summary", {}):
         # the summary block is the 2026-08-04 milestone record; only
         # this proof's line is brought up to date
         rj["summary"]["gates"]["pair_proof"] = (
             f"{out['gate']}: zdiff {z} vs Cohn {cohn:.2f} "
-            f"({err:+.2f}%), re-banked {out['date']} - was "
+            f"({'no usable point' if err is None else f'{err:+.2f}%'}), "
+            f"re-banked {out['date']} - was "
             "'recorded (no hard gate): zdiff 102.82 vs 85'")
     rp.write_text(json.dumps(rj, indent=1))
     print(json.dumps(out, indent=1))

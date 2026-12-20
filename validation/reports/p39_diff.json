@@ -154,9 +154,9 @@
  "pair_proof": {
   "rc": 0,
   "band_mode": "points_fallback",
-  "n_stations": 4,
-  "mm_passivity_sv": 0.9999691659042917,
-  "mm_recip": 8.170227222883067e-10,
+  "n_stations": 2,
+  "mm_passivity_sv": 0.9960043954993025,
+  "mm_recip": 1.6053455098388622e-09,
   "grid": {
    "nx": 269,
    "ny": 363,
@@ -167,7 +167,7 @@
     "In2.Cu"
    ]
   },
-  "n_dofs": 6709,
+  "n_dofs": 4310,
   "cells_across_w": 4.0,
   "cross_section": {
    "w_mm": 0.11,
@@ -227,8 +227,8 @@
   "zdiff_vs_rule_pct": 59.87,
   "rule_note": "not gated: the cross-section in the board file (0.11 mm traces on a 0.90 mm pitch, 0.221 mm of er 4.5 to each plane) is a 132 ohm pair analytically, so no solver should return 85 here. The stackup is seven equal dielectrics - it looks like a placeholder, not the fab stack",
   "gate": true,
-  "date": "2026-12-16",
-  "wall_s": 1693.8,
+  "date": "2026-12-20",
+  "wall_s": 1671.6,
   "before": {
    "grid": {
     "nx": 148,
@@ -267,6 +267,13 @@
     "vs_rule_pct": 20.96,
     "why_wrong": "median of sqrt(B/C) over 0.8-3 GHz read from the mixed-mode file: taps terminated in 100 ohm across the line, and two of the four points sat at the first box mode and the half-wave pole (105.7, 21.4, 99.9 ohm next to one good 142.5)"
    }
+  },
+  "previous": {
+   "date": "2026-12-16",
+   "n_stations": 4,
+   "n_dofs": 6709,
+   "zdiff_ohm": 135.89,
+   "zdiff_err_pct": 2.96
   }
  },
  "summary": {
@@ -276,7 +283,7 @@
    "diff_pair": true,
    "edge_product": "CONVICTED_BLOCKER",
    "wideband": true,
-   "pair_proof": "True: zdiff 135.89 vs Cohn 131.98 (+2.96%), re-banked 2026-12-16 - was 'recorded (no hard gate): zdiff 102.82 vs 85'",
+   "pair_proof": "True: zdiff 135.89 vs Cohn 131.98 (+2.96%), re-banked 2026-12-20 - was 'recorded (no hard gate): zdiff 102.82 vs 85'",
    "coupon_v1": true
   },
   "mom_tier_local": "68 passed + 3 skipped, 4m39s (niced)",

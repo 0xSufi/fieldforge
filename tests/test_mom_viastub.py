@@ -136,6 +136,11 @@ def test_apply_stub_shunts_only_touches_stub_port_diagonals():
 def test_reduce_with_loads_limits():
     y = _random_y(4)
     assert np.array_equal(reduce_with_loads(y, range(4), [0] * 4), y)
+    # nothing dropped: still the order asked for (the 4-port NV12 pair
+    # came back in file order and its Zdiff read 19..306 ohm)
+    order = [2, 0, 3, 1]
+    assert np.array_equal(reduce_with_loads(y, order, [0] * 4),
+                          y[np.ix_(order, order)])
     keep = [0, 2]
     # dropped ports left OPEN: the kept block of Z is the answer
     z = np.linalg.inv(y)

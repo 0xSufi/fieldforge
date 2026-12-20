@@ -96,7 +96,7 @@ def reduce_with_loads(y, keep, loads):
     keep = list(keep)
     drop = [p for p in range(n) if p not in keep]
     if not drop:
-        return y
+        return y[np.ix_(keep, keep)]      # still in the order asked for
     yaa = y[np.ix_(keep, keep)]
     yab = y[np.ix_(keep, drop)]
     yba = y[np.ix_(drop, keep)]
