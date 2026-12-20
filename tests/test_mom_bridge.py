@@ -228,3 +228,77 @@ def test_gate_loss_microstrip_alpha():
         a_ref = float(wheeler_alpha_c(np.array([f]))[0]) * 1000.0
         ratio = a_sim / a_ref                   # both Np/m
         assert 0.80 <= ratio <= 1.20, (f, a_sim, a_ref, ratio)
+
+
+# ---- layer and port choice on a via-dropped net (bridge3090 NV12, HackRF
+# LNA915): what the phantom pads of the old extraction had hidden
+
+def _six_layer(copper, vias=(), ports=(), nets=("S", "GND")):
+    names = ["F.Cu", "In1.Cu", "In2.Cu", "In3.Cu", "In4.Cu", "B.Cu"]
+    layers = []
+    for q, n in enumerate(names):
+        if q:
+            layers.append(StackupLayer(
+                f"d{q}", LayerRole.DIELECTRIC_CORE, 200_000, epsilon_r=4.0))
+        layers.append(StackupLayer(n, LayerRole.COPPER, 0, kicad_layer=q))
+    plane = rect(0, 0, 24, 8)
+    planes = tuple(CopperLayerGeometry(n, (plane,), net="GND")
+                   for n in ("In1.Cu", "In3.Cu"))
+    return BoardGeometry(source="t", stackup=Stackup(layers=tuple(layers)),
+                         copper=tuple(copper) + planes, vias=tuple(vias),
+                         ports=tuple(ports), nets=nets)
+
+
+def _buried_route(*ports):
+    """In2 trace from a via at x=4 to a via at x=20, pads on F.Cu."""
+    from pyff.model import Via
+    vias = [Via(x_nm=x * NM, y_nm=4 * NM, drill_nm=200_000,
+                diameter_nm=400_000, from_layer="F.Cu", to_layer="B.Cu",
+                net="S") for x in (4, 20)]
+    return _six_layer(
+        [CopperLayerGeometry("In2.Cu", (rect(3.8, 3.9, 20.2, 4.1),),
+                             net="S"),
+         CopperLayerGeometry("F.Cu", (rect(2, 3.8, 4.2, 4.2),
+                                      rect(19.8, 3.8, 22, 4.2)), net="S")],
+        vias, ports)
+
+
+def _site(x, direction, layer):
+    from pyff.model import PortSpec
+    return PortSpec("P", int(x * NM), 4 * NM, layer, "S",
+                    direction=direction, width_nm=200_000,
+                    site_kind="trace_end")
+
+
+def _port_x_mm(m):
+    return sorted(round((p[1] + .5) * 24 / m.meta["nx"])
+                  for p in m.meta["iports"])
+
+
+def test_via_end_gets_one_port():
+    """A site set back from the via, or on a layer that is not modeled,
+    is the same trace end the via port already feeds."""
+    from mom.board import board_to_mom_ml
+    for site in (_site(4.4, "+x", "In2.Cu"), _site(4.2, "+x", "F.Cu")):
+        m = board_to_mom_ml(_buried_route(site), cells_per_w=2)
+        assert m.meta["levels"] == ["In2.Cu"]
+        assert not m.meta["auto_end_ports"]
+        assert _port_x_mm(m) == [4, 20], site
+
+
+def test_site_away_from_the_vias_is_kept():
+    from mom.board import board_to_mom_ml
+    for site in (_site(12, "+x", "In2.Cu"),      # a tap in the middle
+                 _site(4.4, "-x", "In2.Cu")):    # faces the via: not its end
+        m = board_to_mom_ml(_buried_route(site), cells_per_w=2)
+        assert len(m.meta["iports"]) == 3, site
+
+
+def test_layer_without_the_net_is_never_picked():
+    """LNA915: the net is on F.Cu only; In2 holds scraps of ground."""
+    from mom.board import board_to_mom_ml
+    g = _six_layer(
+        [CopperLayerGeometry("F.Cu", (rect(6, 3.9, 18, 4.1),), net="S"),
+         CopperLayerGeometry("In2.Cu", (rect(6, 1, 8, 2),), net="GND")])
+    m = board_to_mom_ml(g, cells_per_w=2)
+    assert m.meta["levels"] == ["F.Cu"] and m.meta["floor"] == "In1.Cu"

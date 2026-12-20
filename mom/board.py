@@ -426,16 +426,17 @@ def _pick_group(fr, routed_z, ref_z, level_pick):
         above = [(z, n) for z, n in ref_z if z < g[0][0]]
         fl = min(below) if below else None
         cv = max(above) if above else None
-        groups.append({"g": g, "floor": fl, "cover": cv,
-                       "area": _signal_area(fr, [n for _, n in g])})
+        area = _signal_area(fr, [n for _, n in g])
+        if area > 0:        # pours alone are nothing to model
+            groups.append({"g": g, "floor": fl, "cover": cv,
+                           "area": area})
     deepest = ref_z[-1]
     prio = [gr for gr in groups if gr["floor"] == deepest]
     # "deepest" = the M3.3 bit-compatible default. "area" picks
-    # the group with the most signal copper - needed on boards
-    # whose PAD STACKS project signal polys onto every layer:
-    # the phantom pad group on the deepest ref then shadows the
-    # real route (TC1 DDR_CK_T: 23 mm of F.Cu dropped for pad
-    # crumbs on In2/In3 -> |S11|=1 at every frequency).
+    # the group with the most signal copper: a crumb of the net on
+    # the deepest ref shadows the real route otherwise (TC1 DDR_CK_T:
+    # 23 mm of F.Cu dropped for pads on In2/In3 -> |S11|=1 at every
+    # frequency. Those pads were an extraction bug, fixed 2026-12.)
     best = max(groups, key=lambda gr: gr["area"], default=None)
     if level_pick == "area":
         pick = best
@@ -520,8 +521,10 @@ def _plan_pour_metal(fr, truncated, z_of):
 
 def _plan_stack(fr, plane_cover, level_pick, tan_d):
     refs, routed, truncated = _classify_layers(fr, plane_cover)
-    z_of = {n: fr.st.copper_sheet_z_nm(n) / _NM
-            for n in list(fr.by_name)}
+    # every copper layer, not only those with copper in the clip: a via
+    # may end on an empty one
+    z_of = {c.name: fr.st.copper_sheet_z_nm(c.name) / _NM
+            for c in fr.st.copper_layers()}
     if refs:
         plan = _plan_sandwich(fr, refs, routed, truncated, z_of,
                               level_pick)
@@ -834,11 +837,39 @@ def _place_vias(fr, plan, ras, antipad_clear_mm):
     return span_vias, iports, pnet, pstub, vias_skipped
 
 
+# a site sits up to 1.5 w back from its trace end and up to 8 w further
+# in (pyff.extract: walk_to_port_site, refine_port_sites)
+SITE_REACH_W = 10.0
+
+
+def _via_ends_trace_behind(ps, vias):
+    """True when one of the truncating vias is the end this site was
+    walked in from: same net, behind it along its direction, on its
+    axis. The via port already feeds that end; a second one a few cells
+    away would load the line in its middle (bridge3090 NV12 pair)."""
+    w, d = getattr(ps, "width_nm", None), getattr(ps, "direction", None)
+    if not w or not d:
+        return False
+    ux, uy = {"+x": (1, 0), "-x": (-1, 0),
+              "+y": (0, 1), "-y": (0, -1)}[d]
+    for v in vias:
+        dx, dy = ps.x_nm - v.x_nm, ps.y_nm - v.y_nm
+        if (v.net == ps.net and abs(dx * uy - dy * ux) <= w
+                and -w <= dx * ux + dy * uy <= SITE_REACH_W * w):
+            return True
+    return False
+
+
 def _place_pad_ports(fr, plan, ras, iports, pnet):
     """Pad port sites (net-filtered; clip_geometry keeps only in-window
-    sites since M3.4), appended to iports / pnet in place."""
+    sites since M3.4), appended to iports / pnet in place. Sandwich mode:
+    only sites on a modeled layer - the rest of the net leaves through
+    its vias, which have their own ports."""
     nx, ny = ras.nx, ras.ny
     lvl_of = {n: q + 1 for q, n in enumerate(plan.lv_names)}
+    cut = {p[1:3] for p in iports if p[3] == "ground"}
+    cut_vias = [v for v in fr.geometry.vias
+                if fr.cell_of(v.x_nm, v.y_nm, nx, ny) in cut]
     for ps in fr.geometry.ports:
         if getattr(ps, "net", None) is not None and \
                 ps.net not in fr.sig_nets:
@@ -847,6 +878,10 @@ def _place_pad_ports(fr, plan, ras, iports, pnet):
         if not (0 <= ic < nx and 0 <= jc < ny):
             continue
         if plan.mode == "sandwich":
+            on = getattr(ps, "layer_name", None)
+            if (on is not None and on not in lvl_of) or \
+                    _via_ends_trace_behind(ps, cut_vias):
+                continue
             iports.append((0, ic, jc, 'ground'))
             pnet.setdefault(iports[-1], getattr(ps, "net", None))
         else:
