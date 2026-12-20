@@ -143,6 +143,32 @@ class TestGuideLinesDoNotPileUp:
             assert p.y_mm - W / 2 in spec.grid_y
             assert p.y_mm + W / 2 in spec.grid_y
 
+    def test_port_along_y_gets_its_box_on_the_grid(self):
+        g, ports = _guide_heavy_board()
+        turned = [BoardPort(1, 5.0, 3.0, "+y", "F.Cu", "B.Cu", W, 0.45),
+                  BoardPort(2, 9.0, 8.0, "-y", "F.Cu", "B.Cu", W, 0.45)]
+        spec = build_board_simspec(g, turned, excite_port=1, fmax_hz=6e9,
+                                   name="b", refine_nets=["SIG"])
+        gx, gy = np.asarray(spec.grid_x), np.asarray(spec.grid_y)
+        for p, far in zip(turned, (3.45, 7.55)):
+            for v in (p.y_mm, far):
+                assert np.abs(gy - v).min() < 1e-9
+            for v in (p.x_mm - W / 2, p.x_mm + W / 2):
+                assert np.abs(gx - v).min() < 1e-9
+
+    def test_ports_a_few_um_out_of_line_share_a_line(self):
+        """HackRF neapolitan: a feed plane 2.5 um from another port's
+        line made a 2.5 um cell."""
+        g, ports = _guide_heavy_board()
+        p = ports[0]
+        near = [p, BoardPort(2, p.x_mm + 0.0025, p.y_mm + 3.0, p.direction,
+                             p.layer, p.ref_layer, W, p.length_mm)]
+        spec = build_board_simspec(g, near, excite_port=1, fmax_hz=6e9,
+                                   name="b", refine_nets=["SIG"])
+        gx = np.asarray(spec.grid_x)
+        assert p.x_mm in gx
+        assert np.diff(gx).min() > 0.33 * W / 6 * 0.99
+
 
 def _pec_label(g, ports):
     """Connected-metal labels of the rasterized board, and a lookup."""

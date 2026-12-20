@@ -19,6 +19,8 @@ did.
 
 Re-banked on purpose since: "simspec" (2026-12-17), when the board mesh
 got a smallest-cell floor and sparser guide lines (docs/quality-plan.md).
+"simspec/board_vertical" again on 2026-12-20: a port along y now has
+its own box on the grid; the x-directed board did not change.
 
 Two comparison modes:
   strict   (default for --check; FF_GOLDEN_STRICT=1 in the test)

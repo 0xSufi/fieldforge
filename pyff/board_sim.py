@@ -310,14 +310,16 @@ def _refine_xy(gb: GridBuilder, geometry: BoardGeometry, metal_res: float,
 
 
 def _fix_port_lines(gb: GridBuilder, ports: list[BoardPort]) -> None:
-    """Port edges must be grid-snapped."""
+    """The port box of _msl_port on grid lines: feed plane, far end and
+    both edges. (Until 2026-12 a port along y got its centre line, and
+    two lines w apart on the wrong axis, instead.)"""
     for p in ports:
-        gb.add_fixed(0, p.x_mm)
-        gb.add_fixed(1, p.y_mm - p.width_mm / 2, p.y_mm + p.width_mm / 2)
-        if p.direction in ("+x", "-x"):
-            gb.add_fixed(0, p.x_mm + (p.length_mm if p.direction == "+x" else -p.length_mm))
-        else:
-            gb.add_fixed(1, p.y_mm + (p.length_mm if p.direction == "+y" else -p.length_mm))
+        along, across = (0, 1) if p.direction[1] == "x" else (1, 0)
+        at = (p.x_mm, p.y_mm)
+        sign = 1 if p.direction[0] == "+" else -1
+        gb.add_fixed(along, at[along], at[along] + sign * p.length_mm)
+        gb.add_fixed(across, at[across] - p.width_mm / 2,
+                     at[across] + p.width_mm / 2)
 
 
 def _z_lines(gb: GridBuilder, geometry: BoardGeometry, spec: GridSpec,

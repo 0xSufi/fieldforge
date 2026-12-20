@@ -277,11 +277,19 @@ class GridBuilder:
             self.edges[axis].extend(polygon_axis_edges(outline, axis))
 
     def bake_axis(self, axis: int) -> np.ndarray:
-        """Fixed lines are inviolable; derived 1/3-2/3 lines are merged away
+        """Fixed lines are inviolable (with a floor: unless within the
+        floor of another); derived 1/3-2/3 lines are merged away
         when they fall within min_res of a fixed line or of each other."""
         floor = self.spec.metal_res * self.spec.floor_factor
         if floor > 0:
-            fixed = sorted(set(self.fixed[axis]))
+            # two ports a few um out of line share a line: 2.5 um between
+            # one port's feed plane and another's centre set the time
+            # step of a whole HackRF board. The later line gives way, by
+            # less than the floor
+            fixed = []
+            for f in sorted(set(self.fixed[axis])):
+                if not fixed or f - fixed[-1] >= floor:
+                    fixed.append(f)
             for b in sorted(set(self.bbox[axis])):
                 if all(abs(b - k) >= floor for k in fixed):
                     fixed.append(b)

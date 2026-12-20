@@ -245,6 +245,39 @@ def test_ffdtd_backend_end_to_end(tmp_path):
     assert res.warnings == []
 
 
+def _quarter_turn(g):
+    """The board turned 90 degrees: (x, y) -> (-y, x)."""
+    from dataclasses import replace
+
+    from pyff.model import Polygon
+    turn = {"+x": "+y", "-x": "-y", "+y": "-x", "-y": "+x"}
+    return replace(
+        g,
+        copper=tuple(replace(c, polygons=tuple(
+            Polygon(outline=tuple((-y, x) for x, y in q.outline))
+            for q in c.polygons)) for c in g.copper),
+        ports=tuple(replace(p, x_nm=-p.y_nm, y_nm=p.x_nm,
+                            direction=turn[p.direction]) for p in g.ports))
+
+
+@pytest.mark.gpu
+def test_ffdtd_line_along_y_equals_line_along_x(tmp_path):
+    """Ports along y had the wrong mesh lines pinned: the same line gave
+    S 0.004 off when turned. 3e-5 now."""
+    ok, reason = available_backends()["ffdtd"]
+    if not ok:
+        pytest.skip(reason)
+    s = []
+    for tag, g in (("x", microstrip_board()),
+                   ("y", _quarter_turn(microstrip_board()))):
+        res = run(RunRequest(backend="ffdtd", nets=("SIG",), f_max_hz=6e9,
+                             name=tag, out_dir=tmp_path / tag),
+                  g, progress=lambda m: None)
+        assert res.warnings == []
+        s.append(np.asarray(res.s)[np.asarray(res.freq_hz) > 1.2e9])
+    assert np.max(np.abs(s[0] - s[1])) < 5e-4
+
+
 @pytest.mark.gpu
 def test_ffdtd_says_so_when_a_port_has_no_room(tmp_path):
     ok, reason = available_backends()["ffdtd"]
