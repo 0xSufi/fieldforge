@@ -39,7 +39,8 @@ Shipped so far (each with tests + a committed validation report):
 ## SI plots
 
 Mixed-mode SDD parameters and the corresponding Smith chart for a real
-bridge3090 differential pair (12 solved points, 0.2–6 GHz):
+bridge3090 differential pair, via to via on an inner layer (24 points,
+0.2–6 GHz):
 
 ![Mixed-mode SDD parameters and Smith chart for a bridge3090 differential pair](docs/images/bridge3090_pair_sdd.png)
 
@@ -47,9 +48,14 @@ The same SDD loci projected onto the Riemann hemisphere:
 
 ![Bridge3090 SDD loci on the Riemann hemisphere](docs/images/bridge3090_pair_sdd_sphere.png)
 
-An |S(i,j)| heatmap for the NVCLK1_P four-port network at 2 GHz:
+An |S(i,j)| heatmap of the pair's four single-ended ports at 2 GHz:
 
-![NVCLK1_P four-port S-matrix heatmap at 2 GHz](docs/images/bridge3090_nvclk1_heatmap.png)
+![NV12_L0L0 pair four-port S-matrix heatmap at 2 GHz](docs/images/bridge3090_pair_heatmap.png)
+
+These were re-solved on 2026-12-20. The figures shown here before came from a
+model with pads on layers they are not on and extra ports on them (SDD21 read
+−4 to −5 dB; it is −0.1 to −1.3 dB) — `docs/quality-plan.md`, "Results from
+before the pad fix".
 
 Generate these views with `mom.plot`: `--mm` for mixed-mode labels and
 `--sphere` for the hemisphere projection. The solver also writes the underlying
@@ -97,7 +103,10 @@ auto-synthesized openEMS ports are not calibrated (power-sum ≈ 7, flagged). Th
 GPU FDTD needs a few board heights of straight line at each port to measure clear
 of the feed; a port without it is named in the warnings (a few % error, up to
 ~6 ps of extra delay). Very fine meshes mean very small time steps: the run says
-how many steps its source pulse needs before it starts. The MoM models a shielded box, so box resonances inside the band are real for the model and are
+how many steps its source pulse needs before it starts. Where a net has no
+straight run at an end (short nets between component pads), the automatic FDTD
+port there is wrong and the result comes back flagged non-passive (HackRF
+marzipan: σ 1.4); the MoM solves the same net cleanly. The MoM models a shielded box, so box resonances inside the band are real for the model and are
 listed.
 
 Headless smoke run of the real panel (what `tests/test_gui_panel.py` does):

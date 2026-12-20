@@ -827,3 +827,73 @@ a trace width to each side, and the openEMS and GPU routes refuse a port that ha
   dense board with a trustworthy answer.
 - The refusal tests the copper at the port only, not whether the plane is
   connected to the other ports' plane.
+
+## Results from before the pad fix (2026-12-20)
+
+Every result banked from an extracted board until 2026-12-17 was solved with
+SMD pads drawn on all copper layers. Checked against the pad layers written
+in the board files, on the 13 public-board nets and 3 bridge3090 nets: 202
+pads on layers they are not on before, 0 now, none missing (counted on
+2026-12-17); signal copper overlapping ground on 15 of the 16, on none now.
+
+**MoM, same nets, same 2 GHz, old code and geometry against new**
+(`validation/gen_p45_board_rerun.py` -> `reports/p45_board_rerun.json`, run
+on the server, CPU):
+
+| net | before | now |
+|---|---|---|
+| jetson_csi_clk, jetson_csi_d0 | In5: only the phantom pads, \|S11\| 0.99 | the routing on F.Cu / B.Cu, 4 ports |
+| hackrf_lna_c1, hackrf_lna_bridged | In2: only the phantom pads, \|S21\| 0.001 | the trace on F.Cu, \|S21\| 0.999 |
+| bridge_p (NV12_L0L0_P_A) | 4 ports, \|S21\| 0.62 | 2 ports, 0.95 |
+| bridge_clk (NVCLK1_P) | 4 ports (one on a pad that is not there), 0.63 | 2 ports, 0.96 |
+| cp_main_cv_a | 4 ports | 3 ports, same layer |
+| cp_main_pitch, hackrf_cake_c10, hackrf_marzipan, hackrf_neapolitan | | identical (max dS 0.0000) |
+
+jetson_can is not re-run yet (hours of CPU). All 11 are passive and
+reciprocal; nothing here says S is accurate.
+
+So the four gauntlet rows that looked like clean solves of Jetson CSI and
+LNA915 were solves of pads. Three more bugs in the MoM bridge had been hidden
+by those pads and are fixed (commit e047e75): a layer without the net could
+be picked, a trace end could get two ports, a via ending on an empty layer
+sat at z = 0.
+
+**bridge3090 NV12_L0L0 pair.** 8 ports -> 4 (the vias). Zdiff is unchanged:
+135.89 ohm, +2.96 % against Cohn, on 4310 unknowns instead of 6709 - the
+recipe had already opened the taps. What changes is the mixed-mode file and
+everything drawn from it: SDD21 -0.1 to -1.3 dB to 6 GHz, where the README
+showed -3.5 to -5 dB of a line with 100 ohm hung across each end. README
+figures redrawn; the NVCLK1_P heatmap, whose "isolated pad" port was a
+phantom, is replaced by one of the pair. `reduce_with_loads` returned ports
+in file order when nothing was dropped, which made this proof read 19 to
+306 ohm on the new 4-port; fixed.
+
+The bridge3090 copy under `test-boards/3090-NVLink-adapter` (July) fails
+KiCad's DRC with real shorts, among them a GND track across NVCLK1_P. These
+runs use the August file, which passes with 0 errors.
+
+**MoM on the server** (cupy 14.1, RTX 3090): MoM tier 103 passed with the
+GPU path, 100 + 3 GPU skips without. On the dev box cupy has no kernel for
+the RTX 5070 Ti, so the GPU path cannot run there at all.
+
+**GPU FDTD, same boards.**
+
+- A port along y had the mesh lines of a port along x (commit 1893070): S
+  0.004 off for the same line turned 90 degrees, 3e-5 now. Meshes with
+  ports along x only did not change, so p42 to p44 stand.
+- hackrf_marzipan, hackrf_neapolitan: sv 1.42 / 1.38, recip 0.72 / 0.66
+  (1.17 / 0.33 with the old geometry). Each net is 3.7 mm of pads with no
+  straight run; the port at one end points across the pad, along the last
+  35 um of track. Extraction says "calibration unreliable" and the run is
+  flagged non-passive; p20 lists both as converged. The MoM gives \|S21\|
+  0.989 on both.
+- bridge3090 pair: ports still at -8 dB after 400000 steps. Stopped; no
+  result.
+
+**Not re-run, and not to be read as results for these boards:** p03 (pad
+counts and pictures), p12_cal, p12_dod and the dod_* folders, p20_gauntlet,
+p32_ml, p33, p34, p35, p38 gauntlet_v5, p39 `wideband.nvhs_wide`,
+`validation/p40_product.json` (the pair to 50 GHz). What they say about the
+solvers themselves - GPU against CPU, convergence, passivity - does not
+depend on the pads. The synthetic and coupon reports are not affected.
+

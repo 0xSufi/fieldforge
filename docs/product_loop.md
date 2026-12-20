@@ -68,8 +68,9 @@ diagnostics, passivity/reciprocity, wall time).
   exact coupled-stripline odd/even impedances to <1% (p39_diff
   `diff_pair`). `mom.plot --mm` renders SDD/SCC-style labels.
 - `--level-pick {deepest,area}` — sandwich layer-group choice;
-  `area` picks the group with the most signal copper (needed on
-  pad-stack boards; `deepest` = banked M3.3 default).
+  `area` picks the group with the most signal copper (`deepest` =
+  banked M3.3 default). A group without any copper of the net is
+  never picked.
 - `--edge` — BLOCKED: the M3.8 edge basis does not compose with
   interior via ports (convicted with numbers in p39_diff
   `edge_product`); the flag exits with the pointer.
