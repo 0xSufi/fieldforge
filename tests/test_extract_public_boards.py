@@ -133,3 +133,6 @@ def test_raw_only_net_keeps_ports():
     ports = ports_from_geometry(g, ref_layer=None, nets=[net],
                                 max_ports_per_net=2)
     assert len(ports) == 2
+    # the net runs along y and ends in a 36 um jog onto its pad; the
+    # port there used to point along the jog (+x)
+    assert {p.direction for p in ports} == {"+y", "-y"}

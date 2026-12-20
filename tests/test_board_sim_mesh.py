@@ -234,3 +234,32 @@ def test_a_diagonal_is_drawn_about_as_wide_as_it_is():
     area = float((pec * np.diff(x)[:, None] * np.diff(y)[None, :])[sel].sum())
     # the fixture's ribbon is W wide measured along x
     assert area / 4.0 == pytest.approx(W, rel=0.12)
+
+
+class TestCurrentLoopSpansTheConductor:
+    """The GPU port's current loop: all of the copper under the port."""
+
+    LINES = np.arange(0.0, 2.01, 0.1)            # 20 cells of 0.1 mm
+
+    def _span(self, lo, hi, centre, w=0.4):
+        from pyff.ffdtd_solver import _conductor_span
+        pec = np.zeros(20, bool)
+        pec[lo:hi] = True
+        nominal = np.where((self.LINES >= centre - w / 2 - 1e-9)
+                           & (self.LINES <= centre + w / 2 + 1e-9))[0]
+        return _conductor_span(pec, self.LINES, centre, int(nominal[0]),
+                               int(nominal[-1]), w), (int(nominal[0]),
+                                                      int(nominal[-1]))
+
+    def test_track_of_the_nominal_width_is_unchanged(self):
+        got, nominal = self._span(8, 12, 1.0)
+        assert got == nominal == (8, 12)
+
+    def test_pad_wider_than_the_track_and_off_centre(self):
+        got, nominal = self._span(7, 14, 1.0)
+        assert nominal == (8, 12) and got == (7, 14)
+
+    def test_pour_or_port_off_the_copper_keeps_the_nominal_span(self):
+        assert self._span(0, 20, 1.0)[0] == (8, 12)      # > 3 widths
+        assert self._span(14, 18, 1.0)[0] == (8, 12)     # centre bare
+

@@ -279,6 +279,29 @@ def test_ffdtd_line_along_y_equals_line_along_x(tmp_path):
 
 
 @pytest.mark.gpu
+def test_ffdtd_port_on_a_pad_wider_than_its_track(tmp_path):
+    """The current loop was as wide as the track; on a pad it missed the
+    edges, where the current is: |S21| 0.80 against |S12| 1.20 here,
+    0.89 / 1.10 on HackRF marzipan. It spans the conductor now. What is
+    left is the feed's near field, and that is warned about."""
+    from dataclasses import replace
+    ok, reason = available_backends()["ffdtd"]
+    if not ok:
+        pytest.skip(reason)
+    g = microstrip_board()
+    pad = CopperLayerGeometry("F.Cu", (_rect(16.0, -1.8, 20.0, 2.6),),
+                              net="SIG")
+    res = run(RunRequest(backend="ffdtd", nets=("SIG",), f_max_hz=6e9,
+                         name="pad", out_dir=tmp_path),
+              replace(g, copper=g.copper + (pad,)), progress=lambda m: None)
+    s = _at(res, 2e9)
+    assert abs(abs(s[1, 0]) - abs(s[0, 1])) < 0.03
+    assert abs(s[1, 0]) > 0.97
+    assert any(w.startswith("port(s) 2: no straight line long")
+               for w in res.warnings)
+
+
+@pytest.mark.gpu
 def test_ffdtd_says_so_when_a_port_has_no_room(tmp_path):
     ok, reason = available_backends()["ffdtd"]
     if not ok:

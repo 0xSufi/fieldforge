@@ -126,6 +126,31 @@ class TestPadsByLayer:
         assert self._names(Refuses()) == self.WANT
 
 
+class TestRawSiteDirection:
+    """HackRF marzipan / neapolitan / LNA915: tracks end in a jog onto
+    the pad, and the port left at that end pointed along the jog."""
+
+    def _dir(self, segs, at, into, w=W):
+        from pyff.extract import raw_site_direction
+        return raw_site_direction(segs, at, into, w, TOL)
+
+    def test_jog_at_the_end_does_not_set_the_direction(self):
+        # 36 um diagonal jog, then 2 mm down
+        segs = [seg(0, 0, 25_000, -25_000),
+                seg(25_000, -25_000, 25_000, -2_000_000)]
+        assert self._dir(segs, (0, 0), (25_000, -25_000)) == "-y"
+        # from the other end the long segment itself decides
+        assert self._dir(segs, (25_000, -2_000_000), (0, 1)) == "+y"
+
+    def test_looks_three_widths_in_not_further(self):
+        # 0.7 mm along x (3 w = 0.6), then a long run along y
+        segs = [seg(0, 0, 700_000, 0), seg(700_000, 0, 700_000, 9_000_000)]
+        assert self._dir(segs, (0, 0), (1, 0)) == "+x"
+
+    def test_lone_endpoint_keeps_its_segment_direction(self):
+        assert self._dir([], (0, 0), (0, -5)) == "-y"
+
+
 class TestSlideStaysOnTheTrace:
     def test_port_on_a_diagonal_is_not_slid_off_it(self):
         """StickHub P2: 0.9 mm beside the copper after 'refinement'."""

@@ -511,6 +511,41 @@ def _walk(segs, start_xy, tol_nm, max_hops=MAX_HOPS):
     return None
 
 
+def raw_site_direction(segs, start_xy, into, width_nm, tol_nm):
+    """Direction of a port left at a raw track end: where the track has
+    got to after 3 widths (0.5 mm at least), not where its last segment
+    points. Tracks end in jogs onto their pads - 36 um on HackRF
+    marzipan - and a port along the jog points across the net."""
+    import math
+
+    def near(ax, ay, bx, by):
+        return abs(ax - bx) <= tol_nm and abs(ay - by) <= tol_nm
+
+    reach = max(3.0 * width_nm, 500_000.0)
+    cur, prev, walked = start_xy, None, 0.0
+    while walked < reach:
+        seg = next((s for s in segs if s is not prev and (
+            near(s.sx, s.sy, *cur) or near(s.ex, s.ey, *cur))), None)
+        if seg is None:
+            break
+        far = (seg.ex, seg.ey) if near(seg.sx, seg.sy, *cur) \
+            else (seg.sx, seg.sy)
+        step = math.hypot(far[0] - cur[0], far[1] - cur[1])
+        if walked + step > reach and step > 0:      # stop at the reach
+            t = (reach - walked) / step
+            far = (cur[0] + t * (far[0] - cur[0]),
+                   cur[1] + t * (far[1] - cur[1]))
+            step = reach - walked
+        walked += step
+        prev, cur = seg, far
+    dx, dy = cur[0] - start_xy[0], cur[1] - start_xy[1]
+    if dx == 0 and dy == 0:
+        dx, dy = into
+    if abs(dx) >= abs(dy):
+        return "+x" if dx >= 0 else "-x"
+    return "+y" if dy >= 0 else "-y"
+
+
 def extract_bridges(board, nets, stackup, report=None):
     """2-pad passives touching the selected nets -> Bridge records
     (P2 component bridging v0). Layer resolution v0: the first copper
@@ -603,11 +638,8 @@ def find_net_endpoints(board, net: str, stackup: Stackup,
                 layer_name=name, net=net, direction=direction, width_nm=w,
                 site_kind="trace_end"))
         else:
-            dx, dy = into
-            if abs(dx) >= abs(dy):
-                direction = "+x" if dx >= 0 else "-x"
-            else:
-                direction = "+y" if dy >= 0 else "-y"
+            direction = raw_site_direction(
+                segs_by_layer[lid], (x, y), into, width, tol_nm)
             if warnings is not None:
                 warnings.append(
                     f"{net}: no straight run near endpoint ({x},{y}); "

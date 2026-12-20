@@ -425,6 +425,33 @@ def rasterize_materials(geometry: BoardGeometry, t: GridTables,
     return g.mat, eps, kap
 
 
+def _conductor_span(pec, lines, centre, p0, p1, width_mm):
+    """Lines p0..p1 the current loop of a port spans: the whole conductor
+    under the port at its measuring plane, not the nominal track width.
+    Where a track ends in a pad the copper is wider than the track and
+    off its centre line; a loop of the track's width then misses the
+    edges, where the current is (HackRF marzipan: |S21| 0.89 against
+    |S12| 1.10). pec: the trace sheet's cells across the port.
+
+    Falls back to the given span when the port centre is not on copper
+    or the copper runs on past 3 track widths (a pour, a T)."""
+    c = int(np.clip(np.searchsorted(lines, centre, side="right") - 1,
+                    0, len(pec) - 1))
+    if not pec[c] and c > 0 and pec[c - 1] \
+            and abs(lines[c] - centre) < 1e-9:
+        c -= 1
+    if not pec[c]:
+        return p0, p1
+    lo = hi = c
+    while lo > 0 and pec[lo - 1]:
+        lo -= 1
+    while hi < len(pec) - 1 and pec[hi + 1]:
+        hi += 1
+    if lines[hi + 1] - lines[lo] > 3.0 * width_mm:
+        return p0, p1
+    return lo, hi + 1
+
+
 class FfdtdBoardSolver:
     """One single-excitation GPU solve; mirrors run_openems's result shape."""
 
@@ -511,6 +538,10 @@ class FfdtdBoardSolver:
             w2 = gp.width_mm / 2
             pidx = np.where((perp >= pc - w2) & (perp <= pc + w2))[0]
             p0, p1 = int(pidx[0]), int(pidx[-1])
+            p0, p1 = _conductor_span(
+                np.asarray(eps)[mat[a_loop, :, k_trace] if axis == 0
+                                else mat[:, a_loop, k_trace]] < 0,
+                perp, pc, p0, p1, gp.width_mm)
             # flux weights for the exact Ampere identity: eps * dual-area
             # per enclosed longitudinal-E edge, 0 on PEC edges, so
             # I_sheet = circulation - jw * sum(w * E) (see yee3d_ports.cu)
