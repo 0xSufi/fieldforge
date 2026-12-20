@@ -236,6 +236,16 @@ class TestPortsHaveAReturn:
             assert got is None
             assert any("no site with reference" in w for w in warnings)
 
+    def test_a_plane_net_gets_one_warning_not_one_per_stub(self):
+        from dataclasses import replace
+
+        from pyff.extract import ExtractionReport, refine_port_sites
+        g, rep = self._board(("S", -5, 25, -5, 5)), ExtractionReport()
+        many = [replace(g.ports[0], name=f"P{q}", x_nm=(1 + q) * self.MM)
+                for q in range(12)]
+        refine_port_sites(many, g.copper, g.stackup, rep)
+        assert len(rep.warnings) == 1 and "12 port sites" in rep.warnings[0]
+
     def test_a_via_clearance_beside_the_port_does_not_move_it(self):
         from dataclasses import replace
 

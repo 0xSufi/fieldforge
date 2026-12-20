@@ -653,6 +653,7 @@ def refine_port_sites(ports: list, copper, stackup: Stackup,
     coppers = stackup.copper_layers()
     dirs = {"+x": (1, 0), "-x": (-1, 0), "+y": (0, 1), "-y": (0, -1)}
     relief: dict = collections.defaultdict(list)
+    unsited: dict = collections.defaultdict(list)
 
     out = []
     for p in ports:
@@ -740,13 +741,25 @@ def refine_port_sites(ports: list, copper, stackup: Stackup,
                 chosen = (int(round(sx)), int(round(sy)), ref)
                 break
         if chosen is None:
-            report.warnings.append(
-                f"{p.net} {p.name}: no site with reference coverage within "
-                f"{max_slide_widths}w slide - port calibration unreliable")
+            unsited[p.net].append(p.name)
             out.append(p)
         else:
             out.append(_replace(p, x_nm=chosen[0], y_nm=chosen[1],
                                 ref_layer=chosen[2]))
+
+    for net, names in unsited.items():
+        # a plane net is its own reference and has a stub end at every
+        # pad: one line for it, not one per stub (Jetson GND: 587)
+        if len(names) > 4:
+            report.warnings.append(
+                f"{net}: {len(names)} port sites have no site with "
+                f"reference coverage within {max_slide_widths}w slide - "
+                "not usable as ports")
+            continue
+        report.warnings.extend(
+            f"{net} {name}: no site with reference coverage within "
+            f"{max_slide_widths}w slide - port calibration unreliable"
+            for name in names)
 
     if any(relief.values()):
         from shapely.ops import unary_union
