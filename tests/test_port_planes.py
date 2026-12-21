@@ -105,8 +105,11 @@ def test_recovers_exact_s_at_the_reference_plane(coupled):
     if not coupled:
         assert info[1]["line_z0_ohm"] == pytest.approx(50.0, abs=0.1)
         assert info[1]["line_eps_eff"] == pytest.approx(3.4, abs=0.01)
+        assert "pair_zdiff_ohm" not in info[1]
     else:
         assert info[1]["coupled_with"] == [2]
+        # 2 * 50 * sqrt((1 - 0.15) / (1 + 0.09))
+        assert info[1]["pair_zdiff_ohm"] == pytest.approx(88.31, abs=0.1)
 
 
 def test_a_pair_treated_as_two_lone_lines_is_wrong():

@@ -256,6 +256,12 @@ def s_matrix_at_ports(results, planes, dt_s, fit_band_hz):
         v0[:, rows], i0[:, rows] = back[:, :len(grp)], back[:, len(grp):]
         z0 = np.sqrt(np.diag(lm).real / np.diag(cm).real) * 376.730313668
         eeff = np.diag(lm @ cm).real * 299.792458e9 ** 2
+        zdiff = None
+        if len(grp) == 2:
+            # odd mode of the two lines: L11 - L12 over C11 - C12
+            lo = (lm[0, 0] + lm[1, 1] - lm[0, 1] - lm[1, 0]).real / 2
+            co = (cm[0, 0] + cm[1, 1] - cm[0, 1] - cm[1, 0]).real / 2
+            zdiff = round(2 * float(np.sqrt(lo / co)) * 376.730313668, 2)
         for q, m in enumerate(grp):
             info[m] = {"plane_mm": round(by[m].d_mm[1], 3),
                        "plane2_mm": round(by[m].d_mm[2], 3),
@@ -265,6 +271,8 @@ def s_matrix_at_ports(results, planes, dt_s, fit_band_hz):
                        "line_z0_ohm": round(float(z0[q]), 2),
                        "line_eps_eff": round(float(eeff[q]), 3),
                        "coupled_with": [x for x in grp if x != m]}
+            if zdiff is not None:
+                info[m]["pair_zdiff_ohm"] = zdiff
     r = np.array([results[0]["ports"][n]["r_ohm"]
                   for n in nums])[None, :, None] / 376.730313668
     a = (v0 + i0 * r) / (2 * np.sqrt(r))
