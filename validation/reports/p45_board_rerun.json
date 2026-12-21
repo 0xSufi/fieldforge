@@ -109,14 +109,14 @@
     ],
     "n_ports": 6,
     "n_dofs": 7660,
-    "abs_s11": 0.5996,
-    "abs_s21": 0.3819
+    "abs_s11": 0.6032,
+    "abs_s21": 0.3938
    },
    "signal_mm2_modeled": 7.993,
    "signal_mm2_total": 7.993,
-   "passivity_sv": 0.99981879,
-   "recip": 9.033825204362944e-10,
-   "wall_s": 81.1,
+   "passivity_sv": 0.9997406,
+   "recip": 7.810250002293258e-10,
+   "wall_s": 83.0,
    "ok": true,
    "before": {
     "levels": [
@@ -127,7 +127,7 @@
     "abs_s11": 0.5996,
     "abs_s21": 0.3819
    },
-   "max_ds": 0.0
+   "max_ds": 0.0333
   },
   {
    "net": "hackrf_lna_c1",
@@ -177,9 +177,9 @@
    },
    "signal_mm2_modeled": 1.086,
    "signal_mm2_total": 1.086,
-   "passivity_sv": 0.99943066,
-   "recip": 4.13980060023979e-11,
-   "wall_s": 14.5,
+   "passivity_sv": 0.99943065,
+   "recip": 4.910001629223822e-11,
+   "wall_s": 14.4,
    "ok": true,
    "before": {
     "levels": [
@@ -303,7 +303,7 @@
    "signal_mm2_total": 4.289,
    "passivity_sv": 0.97060697,
    "recip": 0.0,
-   "wall_s": 113.0,
+   "wall_s": 110.1,
    "ok": true,
    "before": {
     "levels": [
@@ -334,7 +334,7 @@
    "signal_mm2_total": 7.408,
    "passivity_sv": 0.96773578,
    "recip": 0.0,
-   "wall_s": 137.2,
+   "wall_s": 137.6,
    "ok": true,
    "before": {
     "levels": [
@@ -351,6 +351,9 @@
  "not_run": [
   "jetson_can"
  ],
+ "not_run_note": {
+  "jetson_can": "not re-solved: on CPU the solve was stopped by a memory guard at 250 GB after 2 h 13 min (default level pick) and at 200 GB after 20 min (--level-pick area), server, 2026-12-20. 36.4 mm2 of the net's copper is on B.Cu; the default pick models In2-In5, which hold 4.8 mm2 of it. The result banked 2026-08-01 modeled 11.9 mm2 there, 7.1 mm2 of that pads drawn on layers they are not on."
+ },
  "max_ds_note": "null = other layer or port count than before: the two results are not the same network",
  "gate": true
 }

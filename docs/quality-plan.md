@@ -654,7 +654,7 @@ old path looked passive and was more wrong, not less.
 - The board path adds lambda/12 of air and the 10 absorber cells *outside*
   the board mesh. They used to be taken from inside it, starting 0.12 mm
   from the trace.
-- Runs end when the ports have rung down to -70 dB (cap 600000 steps).
+- Runs end when the ports have rung down to -70 dB (cap 600000 steps; 1000000 since 2026-12-21).
   `nsteps` is now that cap; a run that hits it carries a warning.
 
 **Numbers** (`validation/gen_p42_fdtd_open.py`, `p42_fdtd_open.json`;
@@ -847,10 +847,15 @@ on the server, CPU):
 | bridge_p (NV12_L0L0_P_A) | 4 ports, \|S21\| 0.62 | 2 ports, 0.95 |
 | bridge_clk (NVCLK1_P) | 4 ports (one on a pad that is not there), 0.63 | 2 ports, 0.96 |
 | cp_main_cv_a | 4 ports | 3 ports, same layer |
-| cp_main_pitch, hackrf_cake_c10, hackrf_marzipan, hackrf_neapolitan | | identical (max dS 0.0000) |
+| hackrf_cake_c10, hackrf_marzipan, hackrf_neapolitan | | identical (max dS 0.0000) |
+| cp_main_pitch | | max dS 0.033: three of its six ports now sit off their pads (below) |
 
-jetson_can is not re-run yet (hours of CPU). All 11 are passive and
-reciprocal; nothing here says S is accurate.
+jetson_can has no new result. On CPU the solve was stopped by a memory
+guard at 250 GB after 2 h 13 min, and with `--level-pick area` at 200 GB
+after 20 min (server, 2026-12-20). 36.4 mm2 of the net's copper is on
+B.Cu; the default pick models In2-In5, which hold 4.8 mm2 of it. The
+August result modeled 11.9 mm2 there, 7.1 mm2 of that phantom pads. The
+other 11 are passive and reciprocal; nothing here says S is accurate.
 
 So the four gauntlet rows that looked like clean solves of Jetson CSI and
 LNA915 were solves of pads. Three more bugs in the MoM bridge had been hidden
@@ -899,7 +904,7 @@ the RTX 5070 Ti, so the GPU path cannot run there at all.
   digit. A synthetic pad 1.5 track widths wide still shows the feed's near
   field: recip 0.008 at 2 GHz, 0.09 at 6 GHz, with the warning.
 - bridge3090 pair: ports still at -8 dB after 400000 steps. Stopped; no
-  result.
+  result. Since solved; see the next section.
 
 **Not re-run, and not to be read as results for these boards:** p03 (pad
 counts and pictures), p12_cal, p12_dod and the dod_* folders, p20_gauntlet,
@@ -907,4 +912,70 @@ p32_ml, p33, p34, p35, p38 gauntlet_v5, p39 `wideband.nvhs_wide`,
 `validation/p40_product.json` (the pair to 50 GHz). What they say about the
 solvers themselves - GPU against CPU, convergence, passivity - does not
 depend on the pads. The synthetic and coupon reports are not affected.
+
+## Copper sheets, and the bridge3090 pair in the GPU FDTD (2026-12-21)
+
+The pair would not ring down. Four causes, each fixed with tests:
+
+- **Cut planes rang.** The 3 mm cutout left 7.4 mm strips of each ground
+  plane. Planes cut by the cutout now go on to the grid edge
+  (`BoardGeometry.cutout`, schema v6).
+- **A via welded both traces to the planes.** Via copper now carries its
+  net, and the solver refuses a grid in which two nets are one piece of
+  metal.
+- **Ports on capacitor pads.** A port now slides off its own net's pad
+  onto the track when the track has room (`refine_port_sites`). Nine
+  ports on six nets moved by one to five track widths; the MoM re-solve
+  of the four nets that touches is in `reports/p45_board_rerun.json`
+  (cp_main_pitch max dS 0.033, the others unchanged).
+- **Copper was a cell thick to E and not to H** (solver core). A copper
+  cell was PEC, and a cell owns the three E edges leaving its lower node:
+  Ez in the cell beyond each sheet was pinned, the far row of in-plane
+  edges was not, and inner copper layers were 35 um of air across the
+  whole board. C up, L not: 3 % of a 1.6 mm core, 23 % of bridge3090's
+  0.19 mm layers. Sheets now pin both in-plane edges of every copper cell
+  and no Ez (per-component tables in `core/src/yee3d.cu`, no ABI
+  change), inner layers are filled with the adjacent prepreg, and the
+  layers round a port's trace are meshed from w/6 at its sheet.
+- **Ports between two planes** fed against one launched a wave between
+  the planes. The planes are now joined behind such a feed
+  (`ffdtd_solver._tie_planes`, listed in the report as `plane_ties`).
+
+Striplines against Cohn (`reports/p47_sheets.json`, 35 um copper):
+
+| line | eps_eff (4.5) before / now | Z0 image, now vs Cohn |
+|---|---|---|
+| w 0.11, h 0.19 | 5.13 / 4.498 | 61.0 vs 63.8 (-4.4 %) |
+| w 0.2, h 0.19 | / 4.497 | 45.6 vs 47.8 (-4.6 %) |
+| w 0.5, h 0.19 | / 4.505 | 25.6 vs 26.6 (-3.6 %) |
+| w 0.5, h 0.8 | / 4.467 | 59.0 vs 60.5 (-2.5 %) |
+
+What is left is the mesh across the strip: its edges sit on mesh lines,
+and a PEC edge on a line acts about a third of a cell wider. Not
+corrected; it would move every result again.
+
+Microstrip (p43): eps_eff from two lengths 3.567 -> 3.341 against a
+static 3.26 (dispersion accounts for the rest), port-plane Z0 51.6-52.3
+for Hammerstad-Jensen 51.1, near-plane reciprocity 0.0085 -> 0.001.
+The GPU gate that measured Z0 two cells from the feed within 2 % had
+passed because the sheet error cancelled the feed's near field; it is 4 %
+now, with a 2 % gate added on the line impedance measured clear of the
+feed. p42, p44, p46 regenerated, all gates pass; p44's 150 um line reads
+68.1 ohm (62.3 before) for 71.8 formula. Every GPU FDTD number on a thin
+stackup from before this change is off by the amounts above.
+
+**bridge3090 NV12_L0L0 pair** (`reports/p48_pair_fdtd.json`): rings
+down by itself in 677k steps (-72 dB), passive (sv 0.987), Zdiff at the
+port planes 127.7 ohm for Cohn 132.0 (-3.2 %). Not reciprocal: 0.061
+against the 0.02 gate (0.128 before). The two ports on F.Cu are
+microstrip over In1 at the connector end and are not tied; that end is
+the likely remainder. SDD21 against the MoM: -0.9 / -0.94 / -0.84 dB at
+1.5 / 2 / 3 GHz for -0.61 / -0.46 / -0.74; above 3 GHz the FDTD loses
+more (-3.3 dB at 6 GHz for -1.3). So the two solvers agree to about
+0.5 dB to 3 GHz and not above it; which is right there is not settled.
+
+Not done: the Debye path gives sheet cells the static eps (lossy runs with
+dispersion on); the dual-GPU path shares the changed core but was not
+re-run (workstation3's GPU0 is faulted). The step cap per excitation is
+raised from 600000 to 1000000, since this pair needs 677k.
 

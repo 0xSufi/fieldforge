@@ -46,6 +46,15 @@ SKIP = {"cp_exp_pulse", "cp_exp_ramp", "cp_hubble_adc"}
 BRIDGE_NETS = [("bridge_p", ["NV12_L0L0_P_A"]),
                ("bridge_clk", ["NVCLK1_P"])]
 DROP = {"jetson_can", "cp_main_cv_a", "cp_main_pitch"}   # as banked
+# why a net named in --skip has no row
+NOT_RUN = {
+    "jetson_can":
+        "not re-solved: on CPU the solve was stopped by a memory guard at "
+        "250 GB after 2 h 13 min (default level pick) and at 200 GB after "
+        "20 min (--level-pick area), server, 2026-12-20. 36.4 mm2 of the "
+        "net's copper is on B.Cu; the default pick models In2-In5, which "
+        "hold 4.8 mm2 of it. The result banked 2026-08-01 modeled 11.9 mm2 "
+        "there, 7.1 mm2 of that pads drawn on layers they are not on."}
 
 
 def cases(bridge):
@@ -163,6 +172,8 @@ def main():
     rep = {"id": "p45_board_rerun", "f_ghz": 2.0,
            "date": time.strftime("%Y-%m-%d"), "nets": rows,
            "not_run": sorted(args.skip),
+           "not_run_note": {n: NOT_RUN[n] for n in sorted(args.skip)
+                            if n in NOT_RUN},
            "max_ds_note": "null = other layer or port count than before: "
                           "the two results are not the same network",
            "gate": all(r["ok"] for r in rows)}

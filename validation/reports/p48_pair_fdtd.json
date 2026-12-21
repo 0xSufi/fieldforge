@@ -1,0 +1,188 @@
+{
+ "id": "p48_pair_fdtd",
+ "date": "2026-12-21",
+ "before": {
+  "steps": 400000,
+  "end_db": [
+   -8,
+   -9
+  ],
+  "note": "commit 1cdcd24: not rung down, no S"
+ },
+ "cells": 5257656,
+ "ports": [
+  {
+   "number": 1,
+   "net": "NV12_L0L0_P_A",
+   "layer": "F.Cu",
+   "x_mm": 19.556,
+   "y_mm": 14.535,
+   "direction": "-y"
+  },
+  {
+   "number": 2,
+   "net": "NV12_L0L0_P_A",
+   "layer": "In2.Cu",
+   "x_mm": 19.556,
+   "y_mm": -15.915,
+   "direction": "+y"
+  },
+  {
+   "number": 3,
+   "net": "NV12_L0L0_N_A",
+   "layer": "In2.Cu",
+   "x_mm": 18.656,
+   "y_mm": -15.915,
+   "direction": "+y"
+  },
+  {
+   "number": 4,
+   "net": "NV12_L0L0_N_A",
+   "layer": "F.Cu",
+   "x_mm": 18.656,
+   "y_mm": 14.535,
+   "direction": "-y"
+  }
+ ],
+ "ring_down": {
+  "steps": [
+   676736,
+   676736,
+   676736,
+   676736
+  ],
+  "end_db": [
+   -71.9,
+   -71.2,
+   -71.1,
+   -72.3
+  ],
+  "rung_down": true,
+  "source_done": true
+ },
+ "passivity_sv": 0.98711,
+ "recip": 0.06089,
+ "port_planes": {
+  "1": {
+   "plane_mm": 0.277,
+   "plane2_mm": 0.383,
+   "plane_heights": 1.49,
+   "uniform_mm": 0.5377,
+   "moved": true,
+   "line_z0_ohm": 85.35,
+   "line_eps_eff": 3.435,
+   "coupled_with": []
+  },
+  "2": {
+   "plane_mm": 0.488,
+   "plane2_mm": 0.961,
+   "plane_heights": 2.21,
+   "uniform_mm": 17.1128,
+   "moved": true,
+   "line_z0_ohm": 63.65,
+   "line_eps_eff": 4.699,
+   "coupled_with": [
+    3
+   ],
+   "pair_zdiff_ohm": 127.73
+  },
+  "3": {
+   "plane_mm": 0.488,
+   "plane2_mm": 0.961,
+   "plane_heights": 2.21,
+   "uniform_mm": 17.1128,
+   "moved": true,
+   "line_z0_ohm": 63.74,
+   "line_eps_eff": 4.725,
+   "coupled_with": [
+    2
+   ],
+   "pair_zdiff_ohm": 127.73
+  },
+  "4": {
+   "plane_mm": 0.277,
+   "plane2_mm": 0.383,
+   "plane_heights": 1.49,
+   "uniform_mm": 0.5377,
+   "moved": true,
+   "line_z0_ohm": 85.35,
+   "line_eps_eff": 3.434,
+   "coupled_with": []
+  }
+ },
+ "cross_section": {
+  "w_mm": 0.10999999999999943,
+  "pitch_mm": 0.8999999999999986,
+  "b_mm": 0.441428,
+  "er": 4.5
+ },
+ "zdiff_cohn_ohm": 131.98,
+ "zdiff_port_planes_ohm": 127.73,
+ "zdiff_image": [
+  {
+   "f_ghz": 2.99,
+   "z_ohm": 83.8,
+   "n": 24
+  },
+  {
+   "f_ghz": 5.21,
+   "z_ohm": 55.6,
+   "n": 17
+  }
+ ],
+ "mom_zdiff_ohm": 135.89,
+ "dd": [
+  {
+   "f_ghz": 1.496,
+   "sdd21_db": -0.9,
+   "sdd11_db": -9.6,
+   "mom_f_ghz": 1.461,
+   "mom_sdd21_db": -0.61
+  },
+  {
+   "f_ghz": 2.005,
+   "sdd21_db": -0.94,
+   "sdd11_db": -9.8,
+   "mom_f_ghz": 1.965,
+   "mom_sdd21_db": -0.46
+  },
+  {
+   "f_ghz": 2.993,
+   "sdd21_db": -0.84,
+   "sdd11_db": -10.7,
+   "mom_f_ghz": 2.974,
+   "mom_sdd21_db": -0.74
+  },
+  {
+   "f_ghz": 3.995,
+   "sdd21_db": -2.1,
+   "sdd11_db": -5.2,
+   "mom_f_ghz": 3.983,
+   "mom_sdd21_db": -0.89
+  },
+  {
+   "f_ghz": 4.998,
+   "sdd21_db": -1.8,
+   "sdd11_db": -6.4,
+   "mom_f_ghz": 4.991,
+   "mom_sdd21_db": -0.89
+  },
+  {
+   "f_ghz": 6.0,
+   "sdd21_db": -3.34,
+   "sdd11_db": -3.4,
+   "mom_f_ghz": 6.0,
+   "mom_sdd21_db": -1.26
+  }
+ ],
+ "mom_listed": true,
+ "wall_s": 2035.4,
+ "zdiff_err_pct": -3.22,
+ "gates": {
+  "rung_down": true,
+  "passive": true,
+  "reciprocal": false,
+  "zdiff_vs_cohn": true
+ },
+ "gate": false
+}
