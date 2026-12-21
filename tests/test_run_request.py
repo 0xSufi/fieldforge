@@ -243,6 +243,11 @@ def test_ffdtd_backend_end_to_end(tmp_path):
     assert res.quality["reciprocal"], res.quality["recip"]
     assert all(p["moved"] for p in res.quality["port_planes"].values())
     assert res.warnings == []
+    # the line the two planes of each port see, against Hammerstad-Jensen
+    from pyff.analytic import microstrip_z0
+    for p in res.quality["port_planes"].values():
+        assert p["line_z0_ohm"] == pytest.approx(
+            microstrip_z0(3.0 / 1.6, 4.3), rel=0.02)
 
 
 def _quarter_turn(g):
@@ -318,13 +323,23 @@ def test_ffdtd_says_so_when_cut_off_mid_ring(tmp_path):
     ok, reason = available_backends()["ffdtd"]
     if not ok:
         pytest.skip(reason)
+    # the whole board, a 32 x 18 mm ground plane: still ringing at 24000
     res = run(RunRequest(backend="ffdtd", nets=("SIG",), f_max_hz=6e9,
-                         name="msl", out_dir=tmp_path, nsteps=24000),
+                         name="msl", out_dir=tmp_path, nsteps=24000,
+                         margin_mm=None),
               microstrip_board(), progress=lambda m: None)
     rd = res.quality["ring_down"]
     assert rd["source_done"] and not rd["rung_down"]
     assert rd["steps"] == [24000, 24000]
     assert any("still ringing" in w for w in res.warnings)
+    # cut out of a larger board, the plane goes on past the cutout and
+    # the same run is over by then (bridge3090 pair: strips of plane
+    # 3 mm either side of the nets rang for good)
+    res = run(RunRequest(backend="ffdtd", nets=("SIG",), f_max_hz=6e9,
+                         name="msl", out_dir=tmp_path, nsteps=24000),
+              microstrip_board(), progress=lambda m: None)
+    assert res.quality["ring_down"]["rung_down"]
+    assert not any("still ringing" in w for w in res.warnings)
     # the pulse itself takes ~22500 steps here
     res = run(RunRequest(backend="ffdtd", nets=("SIG",), f_max_hz=6e9,
                          name="msl", out_dir=tmp_path, nsteps=15000),
@@ -351,3 +366,67 @@ def test_openems_backend_end_to_end(tmp_path):
     s = _at(res, 2e9)
     assert abs(s[1, 0]) > 0.93 and abs(s[0, 0]) < 0.12
     assert res.quality["passivity_sv"] < 1.35
+
+
+def stripline_board(length=20.0, w=0.2, h=0.185714, er=4.5):
+    """A stripline on thin layers, as in an 8-layer board: 35 um copper,
+    planes h above and below, cut out of a larger board."""
+    layers = []
+    for q, (name, kl) in enumerate((("In1.Cu", 4), ("In2.Cu", 6),
+                                    ("In3.Cu", 8))):
+        if q:
+            layers.append(StackupLayer(
+                f"d{q}", LayerRole.DIELECTRIC_CORE, int(h * NM),
+                epsilon_r=er, loss_tangent=0.0))
+        layers.append(StackupLayer(name, LayerRole.COPPER, 35_000,
+                                   kicad_layer=kl))
+    box = (-3.0, -3.5, length + 3.0, 3.5)
+    return BoardGeometry(
+        source="synthetic://stripline", stackup=Stackup(layers=tuple(layers)),
+        copper=(CopperLayerGeometry("In1.Cu", (_rect(*box),), net="GND"),
+                CopperLayerGeometry("In3.Cu", (_rect(*box),), net="GND"),
+                CopperLayerGeometry(
+                    "In2.Cu", (_rect(0, -w / 2, length, w / 2),), net="SIG")),
+        ports=tuple(PortSpec(n, int(x * NM), 0, "In2.Cu", "SIG",
+                             direction=d, width_nm=int(w * NM),
+                             ref_layer="In1.Cu", site_kind="trace_end")
+                    for n, x, d in (("P1", 0.0, "+x"), ("P2", length, "-x"))),
+        nets=("SIG", "GND"),
+        cutout=tuple(int(v * NM) for v in box))
+
+
+@pytest.mark.gpu
+def test_ffdtd_stripline_on_thin_layers(tmp_path):
+    """Between two planes in one dielectric a wave travels at
+    c / sqrt(er), whatever the mesh - if the copper is the same conductor
+    to the electric field as to the magnetic one. As PEC cells it was a
+    cell thicker to E: this line read eps_eff 5.1 and 12 % low in
+    impedance (validation/reports/p47_sheets.json)."""
+    from scipy.special import ellipk
+
+    from pyff.run_board_ffdtd import solve_geometry_ffdtd
+    ok, reason = available_backends()["ffdtd"]
+    if not ok:
+        pytest.skip(reason)
+    delay, z0 = {}, []
+    for length in (20.0, 30.0):
+        out = solve_geometry_ffdtd(stripline_board(length), ["SIG"],
+                                   tmp_path, 6e9, "strip",
+                                   progress=lambda m: None)
+        f, s = out["freq"], out["s"]
+        band = (f > 1e9) & (f < 6e9)
+        delay[length] = -np.polyfit(
+            2 * np.pi * f[band], np.unwrap(np.angle(s[:, 1, 0]))[band], 1)[0]
+        z0 += [p["line_z0_ohm"] for p in out["meta"]["port_planes"].values()]
+        assert out["meta"]["ring_down"]["rung_down"]
+        # each port is fed against both of its planes
+        assert sorted(out["meta"]["plane_ties"]) == ["1", "2"]
+    eps_eff = ((delay[30.0] - delay[20.0]) * 299.792458e9 / 10.0) ** 2
+    assert eps_eff == pytest.approx(4.5, rel=0.02)
+    # Cohn, zero thickness, planes b apart sheet to sheet
+    b = 2 * 0.185714 + 0.035
+    k = 1.0 / np.cosh(np.pi * 0.2 / (2 * b))
+    cohn = 30 * np.pi / np.sqrt(4.5) * ellipk(k * k) / ellipk(1 - k * k)
+    assert cohn == pytest.approx(47.79, abs=0.05)
+    # low by the third of a cell a PEC edge on a mesh line adds: 46.4
+    assert all(0.955 * cohn < z < cohn for z in z0), z0

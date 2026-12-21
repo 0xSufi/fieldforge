@@ -58,7 +58,7 @@ class RunRequest:
     threads: int = 8
     # ffdtd: cap on steps per excitation; a run ends by itself once the
     # ports have rung down (run_board_ffdtd.END_DB)
-    nsteps: int = 600_000
+    nsteps: int = 1_000_000
     # MoM
     points: int = 12               # adaptive solve budget
     diff_pair: Optional[tuple] = None   # (NETP, NETN) -> mixed-mode file

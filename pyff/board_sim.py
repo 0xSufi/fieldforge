@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import numpy as np
+
 from .mesh import GridBuilder, GridSpec, smooth_mesh_lines
 from .model import BoardGeometry, LayerRole
 from .simspec import LumpedPort, MslPort, SimSpec
@@ -229,7 +231,8 @@ def clip_geometry(geometry: BoardGeometry, nets: list[str],
     ports = tuple(p for p in geometry.ports
                   if x0 <= p.x_nm <= x1 and y0 <= p.y_nm <= y1)
     return replace(geometry, copper=tuple(clipped), vias=vias,
-                   ports=ports)
+                   ports=ports,
+                   cutout=tuple(int(round(v)) for v in (x0, y0, x1, y1)))
 
 
 def _refine_xy(gb: GridBuilder, geometry: BoardGeometry, metal_res: float,
@@ -322,8 +325,95 @@ def _fix_port_lines(gb: GridBuilder, ports: list[BoardPort]) -> None:
                      at[across] + p.width_mm / 2)
 
 
+MIN_GAP_CELLS = 8   # between a port's trace and its return plane
+Z_GRADE = 1.3       # growth of the z cells away from a trace
+
+
+def _toward(a: float, b: float, c0: float, cmax: float, ratio: float):
+    """Lines inside the layer from a to b (either order): cells of c0 at
+    a growing by ratio to cmax, stretched to end on b. Returns the lines
+    and the size of the cell that touches b."""
+    span = abs(b - a)
+    cells, c, tot = [], c0, 0.0
+    while tot + c < span - 1e-12:
+        cells.append(c)
+        tot += c
+        c = min(c * ratio, cmax)
+    if not cells:
+        return [], span
+    if span - tot > 0.6 * c:
+        cells.append(span - tot)
+    cells = np.asarray(cells) * span / sum(cells)
+    at = a + np.sign(b - a) * np.cumsum(cells)[:-1]
+    return [round(float(v), 9) for v in at], float(cells[-1])
+
+
+def _gap_lines(geometry: BoardGeometry, ports, z_planes, stack_lines,
+               cells_per_w: float, ratio: float):
+    """Stack z lines with the layers around each port's trace meshed for
+    the trace: cells of w / cells_per_w at its sheet, as across it,
+    growing to an eighth of its height above the return plane; the same
+    on the other side of the trace (a stripline's second plane).
+    Returns (lines, floor): floor is 0 when nothing was added.
+
+    The stack is otherwise meshed at an eighth of the BOARD's thickness,
+    graded from the copper layers: 44 um cells next to a 0.11 mm trace,
+    and 4 of them down to the plane on bridge3090's 0.19 mm layers. Such
+    a stripline read 7.7 % low in impedance; 3.4 % with 18 um cells at
+    the sheet, the wave speed right both times
+    (validation/reports/p47_sheets.json). A trace that already has the
+    cells gets no line from this."""
+    st = geometry.stackup
+    zs = sorted(set(z_planes))
+    lines = np.asarray(sorted(stack_lines))
+    grade = min(Z_GRADE, ratio)
+    made: dict[tuple[float, float], list[float]] = {}
+    cmaxes = []
+    for p in ports:
+        if not getattr(p, "ref_layer", None):
+            continue
+        z_t = st.copper_sheet_z_nm(p.layer) / NM
+        z_r = st.copper_sheet_z_nm(p.ref_layer) / NM
+        h = abs(z_t - z_r)
+        if h <= 0:
+            continue
+        cmax = h / MIN_GAP_CELLS
+        c0 = min(cmax, p.width_mm / cells_per_w)
+        at = int(np.argmin(np.abs(lines - z_t)))
+        beside = [lines[at + 1] - lines[at]] if at + 1 < len(lines) else []
+        if at > 0:
+            beside.append(lines[at] - lines[at - 1])
+        between = (lines > min(z_t, z_r) + 1e-9) & (lines < max(z_t, z_r) - 1e-9)
+        if int(between.sum()) + 1 >= MIN_GAP_CELLS \
+                and max(beside) <= 1.05 * c0:
+            continue
+        cmaxes.append(cmax)
+        q = zs.index(min(zs, key=lambda v: abs(v - z_t)))
+        for step in (-1, 1):
+            c, n = c0, q
+            while 0 <= n + step < len(zs):
+                a, b = zs[n], zs[n + step]
+                lo, hi = min(a, b), max(a, b)
+                # layers that lie mostly within h of the trace
+                if min(hi, z_t + h) - max(lo, z_t - h) <= 0.5 * (hi - lo):
+                    break
+                new, last = _toward(a, b, c, cmax, grade)
+                if len(new) > len(made.get((lo, hi), [])) \
+                        or (lo, hi) not in made:
+                    made[(lo, hi)] = new
+                c = min(last * grade, cmax)
+                n += step
+    if not made:
+        return list(stack_lines), 0.0
+    keep = [float(v) for v in lines
+            if not any(lo + 1e-9 < v < hi - 1e-9 for lo, hi in made)]
+    out = sorted(set(keep) | {v for new in made.values() for v in new})
+    return out, 0.8 * min(cmaxes)
+
+
 def _z_lines(gb: GridBuilder, geometry: BoardGeometry, spec: GridSpec,
-             air_factor: float) -> list[float]:
+             air_factor: float, ports=(),
+             cells_per_w: float = 6.0) -> list[float]:
     """z: every stackup interface fixed; fine inside the stack,
     geometrically graded out into the air margins above and below."""
     thick = geometry.stackup.board_thickness_nm() / NM
@@ -339,8 +429,13 @@ def _z_lines(gb: GridBuilder, geometry: BoardGeometry, spec: GridSpec,
         gb.add_fixed(2, z)
     z_res = min(thick / 8.0, spec.max_res)
     stack_lines = smooth_mesh_lines(z_planes, max_res=z_res, ratio=spec.ratio)
+    # floor: the cells made around a trace are not to be halved again to
+    # grade them against a 35 um copper layer next door
+    stack_lines, floor = _gap_lines(geometry, ports, z_planes, stack_lines,
+                                    cells_per_w, spec.ratio)
     return list(smooth_mesh_lines(list(stack_lines) + [z_min, z_max],
-                                  max_res=spec.max_res, ratio=spec.ratio))
+                                  max_res=spec.max_res, ratio=spec.ratio,
+                                  floor=floor))
 
 
 def _sim_ports(geometry: BoardGeometry, ports: list[BoardPort],
@@ -398,7 +493,8 @@ def build_board_simspec(
     gb.add_fixed(0, x0, x1)
     gb.add_fixed(1, y0, y1)
     _fix_port_lines(gb, ports)
-    gz = _z_lines(gb, geometry, spec, air_factor)
+    gz = _z_lines(gb, geometry, spec, air_factor, ports,
+                  metal_cells_per_w)
     gx = list(gb.bake_axis(0))
     gy = list(gb.bake_axis(1))
 

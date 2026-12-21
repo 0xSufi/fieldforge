@@ -3,19 +3,19 @@
  "f_max_ghz": 6.0,
  "ideal_line": {
   "z0_ohm": 51.14,
-  "eps_eff_l2l": 3.567
+  "eps_eff_l2l": 3.341
  },
  "lines": {
   "line_10mm": {
    "near": {
-    "recip": 0.00846,
+    "recip": 0.00092,
     "ds_max": 0.2274,
-    "delay_error_ps": 10.18
+    "delay_error_ps": 10.21
    },
    "product": {
     "recip": 0.00209,
-    "ds_max": 0.0289,
-    "delay_error_ps": 1.24
+    "ds_max": 0.0311,
+    "delay_error_ps": 1.36
    },
    "port_planes": {
     "1": {
@@ -24,8 +24,8 @@
      "plane_heights": 2.42,
      "uniform_mm": 9.8333,
      "moved": true,
-     "line_z0_ohm": 51.9,
-     "line_eps_eff": 3.851,
+     "line_z0_ohm": 52.19,
+     "line_eps_eff": 3.625,
      "coupled_with": []
     },
     "2": {
@@ -34,22 +34,22 @@
      "plane_heights": 2.62,
      "uniform_mm": 9.8333,
      "moved": true,
-     "line_z0_ohm": 51.98,
-     "line_eps_eff": 3.863,
+     "line_z0_ohm": 52.28,
+     "line_eps_eff": 3.638,
      "coupled_with": []
     }
    }
   },
   "line_20mm": {
    "near": {
-    "recip": 0.00871,
-    "ds_max": 0.2365,
-    "delay_error_ps": 10.93
+    "recip": 0.00104,
+    "ds_max": 0.24,
+    "delay_error_ps": 11.0
    },
    "product": {
-    "recip": 0.00298,
-    "ds_max": 0.0213,
-    "delay_error_ps": 0.67
+    "recip": 0.0027,
+    "ds_max": 0.0225,
+    "delay_error_ps": 0.77
    },
    "port_planes": {
     "1": {
@@ -58,8 +58,8 @@
      "plane_heights": 2.53,
      "uniform_mm": 19.8333,
      "moved": true,
-     "line_z0_ohm": 51.4,
-     "line_eps_eff": 3.675,
+     "line_z0_ohm": 51.65,
+     "line_eps_eff": 3.451,
      "coupled_with": []
     },
     "2": {
@@ -68,22 +68,22 @@
      "plane_heights": 2.42,
      "uniform_mm": 19.8333,
      "moved": true,
-     "line_z0_ohm": 51.38,
-     "line_eps_eff": 3.69,
+     "line_z0_ohm": 51.63,
+     "line_eps_eff": 3.464,
      "coupled_with": []
     }
    }
   },
   "line_40mm": {
    "near": {
-    "recip": 0.00822,
-    "ds_max": 0.2691,
-    "delay_error_ps": 11.04
+    "recip": 0.00093,
+    "ds_max": 0.268,
+    "delay_error_ps": 11.01
    },
    "product": {
-    "recip": 0.00254,
-    "ds_max": 0.0459,
-    "delay_error_ps": 1.26
+    "recip": 0.00234,
+    "ds_max": 0.0447,
+    "delay_error_ps": 1.28
    },
    "port_planes": {
     "1": {
@@ -92,8 +92,8 @@
      "plane_heights": 2.51,
      "uniform_mm": 39.8333,
      "moved": true,
-     "line_z0_ohm": 51.72,
-     "line_eps_eff": 3.724,
+     "line_z0_ohm": 51.96,
+     "line_eps_eff": 3.495,
      "coupled_with": []
     },
     "2": {
@@ -102,17 +102,17 @@
      "plane_heights": 2.41,
      "uniform_mm": 39.8333,
      "moved": true,
-     "line_z0_ohm": 51.7,
-     "line_eps_eff": 3.739,
+     "line_z0_ohm": 51.94,
+     "line_eps_eff": 3.509,
      "coupled_with": []
     }
    }
   }
  },
  "pair": {
-  "near_recip": 0.00577,
-  "product_recip": 0.00023,
-  "other_planes_ds": 0.0148,
+  "near_recip": 0.00359,
+  "product_recip": 0.0002,
+  "other_planes_ds": 0.0146,
   "port_planes": {
    "1": {
     "plane_mm": 2.029,
@@ -120,11 +120,12 @@
     "plane_heights": 2.54,
     "uniform_mm": 29.9167,
     "moved": true,
-    "line_z0_ohm": 48.41,
-    "line_eps_eff": 3.803,
+    "line_z0_ohm": 49.51,
+    "line_eps_eff": 3.406,
     "coupled_with": [
      3
-    ]
+    ],
+    "pair_zdiff_ohm": 80.7
    },
    "3": {
     "plane_mm": 2.029,
@@ -132,11 +133,12 @@
     "plane_heights": 2.54,
     "uniform_mm": 29.9167,
     "moved": true,
-    "line_z0_ohm": 48.5,
-    "line_eps_eff": 3.812,
+    "line_z0_ohm": 49.55,
+    "line_eps_eff": 3.41,
     "coupled_with": [
      1
-    ]
+    ],
+    "pair_zdiff_ohm": 80.7
    },
    "2": {
     "plane_mm": 1.946,
@@ -144,11 +146,12 @@
     "plane_heights": 2.43,
     "uniform_mm": 29.9167,
     "moved": true,
-    "line_z0_ohm": 48.42,
-    "line_eps_eff": 3.821,
+    "line_z0_ohm": 49.52,
+    "line_eps_eff": 3.422,
     "coupled_with": [
      4
-    ]
+    ],
+    "pair_zdiff_ohm": 80.77
    },
    "4": {
     "plane_mm": 1.946,
@@ -156,11 +159,12 @@
     "plane_heights": 2.43,
     "uniform_mm": 29.9167,
     "moved": true,
-    "line_z0_ohm": 48.5,
-    "line_eps_eff": 3.832,
+    "line_z0_ohm": 49.55,
+    "line_eps_eff": 3.428,
     "coupled_with": [
      2
-    ]
+    ],
+    "pair_zdiff_ohm": 80.77
    }
   }
  },
@@ -186,5 +190,5 @@
   }
  },
  "gate": true,
- "wall_s": 81.3
+ "wall_s": 79.8
 }

@@ -23,7 +23,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Optional
 
-SCHEMA_VERSION = 5  # v5: BoardGeometry.bridges; v4: site_kind; v3: ref_layer
+SCHEMA_VERSION = 6  # v6: BoardGeometry.cutout; v5: bridges; v4: site_kind; v3: ref_layer
 
 NM_PER_MM = 1_000_000
 
@@ -211,6 +211,9 @@ class BoardGeometry:
     ports: tuple[PortSpec, ...] = ()
     nets: tuple[str, ...] = ()     # nets included in `copper`/`vias`
     outline: Optional[Polygon] = None    # board edge (Edge.Cuts), if extracted
+    # (x0, y0, x1, y1): the window clip_geometry cut the copper to. Copper
+    # that reaches one of its sides was cut there and goes on in the board.
+    cutout: Optional[tuple[int, int, int, int]] = None
 
     # ---------- serialization ----------
 
@@ -228,7 +231,7 @@ class BoardGeometry:
     @staticmethod
     def from_dict(d: dict) -> "BoardGeometry":
         version = d.get("schema_version")
-        if version not in (1, 2, 3, 4, SCHEMA_VERSION):
+        if version not in (1, 2, 3, 4, 5, SCHEMA_VERSION):
             raise ValueError(
                 f"unsupported schema_version {version!r} (reader supports 1..{SCHEMA_VERSION})"
             )
@@ -274,6 +277,7 @@ class BoardGeometry:
             ports=ports,
             nets=tuple(d.get("nets", ())),
             outline=outline,
+            cutout=tuple(d["cutout"]) if d.get("cutout") else None,
         )
 
     @staticmethod

@@ -87,6 +87,7 @@ class _MatGrid:
     base: np.ndarray = None        # dielectric-only (clearance restore)
     net_idx: dict = None           # net name -> small int (0 = none)
     net_id: dict = None            # plane k -> per-cell net owner
+    solid: np.ndarray = None       # PEC through the cell's height: barrels
 
     @property
     def shape(self):
@@ -143,15 +144,35 @@ class _MatGrid:
         return ii, jj, d
 
 
+def _resin_of(layers, q):
+    """Index in layers of the dielectric that fills the gaps of inner
+    copper layer q: a prepreg next to it if there is one (its resin is
+    what flows there), else the dielectric on the side of its sheet."""
+    diel = (LayerRole.DIELECTRIC_CORE, LayerRole.DIELECTRIC_PREPREG)
+    near = [n for n in (q - 1, q + 1)
+            if 0 <= n < len(layers) and layers[n].role in diel
+            and layers[n].thickness_nm > 0]
+    if len(near) < 2:
+        return None                 # an outer layer: air or mask beside it
+    pre = [n for n in near if layers[n].role is LayerRole.DIELECTRIC_PREPREG]
+    return (pre or near)[0]
+
+
 def _paint_dielectrics(geometry, t, g, loss_f0_hz):
-    """Dielectric slabs by z-span -> (eps, kap) tables; mat 0 = air."""
+    """Dielectric slabs by z-span -> (eps, kap) tables; mat 0 = air.
+
+    The thickness of an inner copper layer is dielectric too, wherever
+    there is no copper: left as air it was a 35 um air gap through the
+    whole board at the level of every inner trace."""
     eps: list[float] = [1.0]
     kap: list[float] = [0.0]
-    for layer in geometry.stackup.layers:
+    layers = list(geometry.stackup.layers)
+    index = {}
+    for q, layer in enumerate(layers):
         if layer.role in (LayerRole.DIELECTRIC_CORE, LayerRole.DIELECTRIC_PREPREG) \
                 and layer.thickness_nm > 0:
             zt, zb = (v / _NM for v in geometry.stackup.z_span_nm(layer.name))
-            idx = len(eps)
+            idx = index[q] = len(eps)
             eps.append(layer.epsilon_r or 1.0)
             tand = layer.loss_tangent or 0.0
             if loss_f0_hz and tand > 0.0:
@@ -161,10 +182,55 @@ def _paint_dielectrics(geometry, t, g, loss_f0_hz):
                 kap.append(0.0)
             kmask = (g.cz >= min(zt, zb)) & (g.cz < max(zt, zb))
             g.mat[:, :, :-1][:, :, kmask] = idx
+    for q, layer in enumerate(layers):
+        if layer.role is not LayerRole.COPPER or layer.thickness_nm <= 0:
+            continue
+        n = _resin_of(layers, q)
+        if n is None:
+            continue
+        zt, zb = (v / _NM for v in geometry.stackup.z_span_nm(layer.name))
+        kmask = (g.cz >= min(zt, zb)) & (g.cz < max(zt, zb))
+        g.mat[:, :, :-1][:, :, kmask] = index[n]
     return eps, kap
 
 
-def _stamp_polygon(g, poly, k, nid):
+CUT_TOL_MM = 1e-5      # clip_geometry rounds the window to whole nm
+
+
+def _past_the_cutout(shape, pts, ii, jj, inside, cutout_mm):
+    """(ii, jj, inside) with a cut polygon carried on to the edge of the
+    grid: where it reaches a side of the cutout, its row of cells along
+    that side is repeated outward, corners included.
+
+    clip_geometry cuts every pour 3 mm from the nets. In the board the
+    planes go on; ending them there leaves strips of plane that ring
+    against each other as open-edged resonators, with nothing but the
+    dielectric loss to stop them (the bridge3090 pair: -8 dB after
+    400 000 steps). Carried into the absorber they are the planes of a
+    large board, which is also what the dielectric already is and what
+    the MoM assumes."""
+    nx, ny, _nz = shape
+    x0, y0, x1, y1 = cutout_mm
+    if pts[:, 0].min() <= x0 + CUT_TOL_MM and ii[0] > 0:
+        n = int(ii[0])
+        inside = np.vstack([np.repeat(inside[:1], n, axis=0), inside])
+        ii = np.concatenate([np.arange(n), ii])
+    if pts[:, 0].max() >= x1 - CUT_TOL_MM and ii[-1] < nx - 2:
+        new = np.arange(ii[-1] + 1, nx - 1)
+        inside = np.vstack([inside, np.repeat(inside[-1:], len(new), axis=0)])
+        ii = np.concatenate([ii, new])
+    if pts[:, 1].min() <= y0 + CUT_TOL_MM and jj[0] > 0:
+        n = int(jj[0])
+        inside = np.hstack([np.repeat(inside[:, :1], n, axis=1), inside])
+        jj = np.concatenate([np.arange(n), jj])
+    if pts[:, 1].max() >= y1 - CUT_TOL_MM and jj[-1] < ny - 2:
+        new = np.arange(jj[-1] + 1, ny - 1)
+        inside = np.hstack([inside, np.repeat(inside[:, -1:], len(new), axis=1)])
+        jj = np.concatenate([jj, new])
+    return ii, jj, inside
+
+
+def _stamp_polygon(g, poly, k, nid, cutout_mm=None):
     from matplotlib.path import Path as MplPath
 
     nx, ny, _nz = g.shape
@@ -205,6 +271,9 @@ def _stamp_polygon(g, poly, k, nid):
     for h in poly.holes:
         hp = MplPath(np.array([(v[0] / _NM, v[1] / _NM) for v in h]))
         inside &= ~hp.contains_points(pts_flat).reshape(gx.shape)
+    if cutout_mm is not None:
+        ii, jj, inside = _past_the_cutout(g.shape, pts, ii, jj, inside,
+                                          cutout_mm)
     g.stamp_pec(ii, jj, k, inside, nid)
 
 
@@ -229,13 +298,15 @@ def _paint_copper(geometry, g):
         return tot
     order = sorted(geometry.copper,
                    key=lambda c: -_net_area(c.net))
+    cutout = (tuple(v / _NM for v in geometry.cutout)
+              if geometry.cutout else None)
     for c in order:
         k = g.sheet_k(geometry.stackup, c.layer_name)
         nid = g.net_idx.setdefault(c.net, len(g.net_idx))
         if k not in g.net_id:
             g.net_id[k] = np.zeros((nx, ny), np.int16)
         for poly in c.polygons:
-            _stamp_polygon(g, poly, k, nid)
+            _stamp_polygon(g, poly, k, nid, cutout)
 
 
 def _enforce_clearance(g):
@@ -306,6 +377,10 @@ def _paint_bridges(geometry, g):
         if na != nb:
             for nid_plane in g.net_id.values():
                 nid_plane[nid_plane == nb] = na
+            # ... and by name, for the vias painted after this
+            for net, nid in g.net_idx.items():
+                if nid == nb:
+                    g.net_idx[net] = na
         x0, y0 = br.x0_nm / _NM, br.y0_nm / _NM
         x1, y1 = br.x1_nm / _NM, br.y1_nm / _NM
         # thin rect between pads, width 0.3 mm, supersampled stamp
@@ -373,12 +448,26 @@ def _paint_vias(geometry, g):
             sub = g.mat[np.ix_(ai, aj, [k])]
             nsub = g.net_id[k][np.ix_(ai, aj)]
             cut = (sub[:, :, 0] == g.pec_idx) & ad & (nsub != vnid)
-            sub[cut[:, :, None] & (sub == g.pec_idx)] = 0
+            sub[cut[:, :, None]] = g.base[np.ix_(ai, aj, [k])][
+                cut[:, :, None]]
             g.mat[np.ix_(ai, aj, [k])] = sub
-        # barrel through the interior planes
+            nsub[cut] = 0
+            g.net_id[k][np.ix_(ai, aj)] = nsub
+        # barrel through the interior planes. On a copper sheet its cells
+        # are the via's net: left unowned, the clearance pass below could
+        # not tell them from the plane they cross, and where the cells
+        # are larger than the clearance ring the two stayed welded
+        # (bridge3090 NV12 pair: both traces shorted to every plane at
+        # one via, 0.13 mm of ring in 0.2 mm cells).
         ii, jj, disk = g.disk(xv, yv, r)
         for k in range(k_a, k_b + 1):
-            g.stamp_pec(ii, jj, k, disk)
+            g.stamp_pec(ii, jj, k, disk, vnid if k in g.net_id else None)
+            if k < k_b:
+                # the barrel runs up through this cell; cell k_b is its
+                # last sheet, which it only touches
+                sol = g.solid[np.ix_(ii, jj, [k])]
+                sol[disk[:, :, None]] = True
+                g.solid[np.ix_(ii, jj, [k])] = sol
         # endpoint pads: guarantee lateral overlap with the trace fill
         for k in (k_a, k_b):
             pi, pj, pd = g.disk(xv, yv, pad_r)
@@ -403,6 +492,12 @@ def rasterize_materials(geometry: BoardGeometry, t: GridTables,
     clearance -> component bridges -> via barrels/antipads/pads ->
     clearance again (via pads make new adjacencies).
     """
+    g, eps, kap = _rasterize(geometry, t, lx, ly, lz, loss_f0_hz)
+    return g.mat, eps, kap
+
+
+def _rasterize(geometry, t, lx, ly, lz, loss_f0_hz=None):
+    """rasterize_materials with its working state: (_MatGrid, eps, kap)."""
     nx, ny, nz = len(lx), len(ly), len(lz)
     # cell (i,j,k) for i<nx-1 etc.; grid arrays are node-sized - pad last
     g = _MatGrid(
@@ -415,6 +510,7 @@ def rasterize_materials(geometry: BoardGeometry, t: GridTables,
     eps.append(-1.0)   # PEC marker
     kap.append(0.0)
     g.base = g.mat.copy()
+    g.solid = np.zeros(g.mat.shape, bool)
     g.net_idx = {"": 0}
     g.net_id = {}
     _paint_copper(geometry, g)
@@ -422,7 +518,186 @@ def rasterize_materials(geometry: BoardGeometry, t: GridTables,
     _paint_bridges(geometry, g)
     _paint_vias(geometry, g)
     _enforce_clearance(g)
-    return g.mat, eps, kap
+    return g, eps, kap
+
+
+def sheet_eps(kind: int, eps_free: float) -> float:
+    """eps marker of a sheet cell for ff_yee3d_set_materials: kind 0 pins
+    Ex and Ey, 1 Ex alone, 2 Ey alone; what is not pinned sees eps_free."""
+    return -(1.0 + eps_free + 1000.0 * kind)
+
+
+def _sheets(g, mat, eps, kap, feeds=()):
+    """Copper on the sheet planes becomes sheet material; in place.
+
+    A cell owns the three edges that leave its lower node: Ex, Ey on its
+    node plane and Ez up through it. A copper cell as PEC pinned those
+    three, which is a different conductor to E than to H:
+     - Ez pinned makes the sheet a cell thick to the electric field,
+       and on the far side only;
+     - the far two of the cell's four in-plane edges belong to its
+       neighbours, so the sheet's last row of nodes was conductor across
+       the strip (Ey) and not along it (Ex).
+    C up, L not. On a 1.6 mm board the cell is 3 % of the dielectric; on
+    bridge3090's 0.19 mm layers it is 23 %, and a 0.11 mm stripline there
+    read 56.4 ohm for 63.8 and eps_eff 5.1 for 4.5
+    (validation/reports/p47_sheets.json).
+
+    Now every in-plane edge of a copper cell is pinned, by the cell that
+    owns it, and no Ez. Via barrels stay PEC through the cell.
+    feeds: (i, j, k, kappa) of port columns that start on a sheet: Ez of
+    that sheet cell is the port's resistor."""
+    made = {}
+
+    def material(kind, e, kp):
+        key = (kind, float(e), float(kp))
+        if key not in made:
+            made[key] = len(eps)
+            eps.append(sheet_eps(kind, e))
+            kap.append(kp)
+        return made[key]
+
+    for k in g.net_id:
+        plane = mat[:, :, k]
+        solid = g.solid[:, :, k]
+        cu = (plane == g.pec_idx) & ~solid
+        if not cu.any():
+            continue
+        px, py = cu.copy(), cu.copy()
+        px[:, 1:] |= cu[:, :-1]             # Ex(i, j) is also an edge of
+        py[1:, :] |= cu[:-1, :]             # cell (i, j-1); Ey of (i-1, j)
+        kind = np.where(px & py, 0, np.where(px, 1, 2))
+        todo = (px | py) & ~((plane == g.pec_idx) & solid)
+        # what the free components see: the dielectric that was there, or
+        # whatever is there now when that is not copper (a port column)
+        free = np.where(plane == g.pec_idx, g.base[:, :, k], plane)
+        new = plane.copy()
+        for kd, b in {(int(a), int(c)) for a, c in
+                      zip(kind[todo].tolist(), free[todo].tolist())}:
+            if eps[b] < 0:
+                continue                    # already metal of some kind
+            new[todo & (kind == kd) & (free == b)] = material(
+                kd, eps[b], kap[b])
+        mat[:, :, k] = new
+    for i, j, k, kp in feeds:
+        if eps[mat[i, j, k]] <= -2.0:
+            mat[i, j, k] = material(0, 1.0, kp)
+
+
+TIE_CLEAR_MM = 0.1             # a plane tie keeps this far from other copper
+TIE_REACH_MM = 3.0             # ... and this near its port (the cleared stub)
+
+
+def _tie_planes(g, cell, k_tr, k_ref, axis, back, width_mm):
+    """Join the two planes a port's trace runs between, just behind its
+    feed; in place. -> where, or None when the port has no second plane
+    or there is no room.
+
+    A port feeds its trace against one plane. Between two planes of one
+    net that is half a stripline port: the other half of the return
+    current has to find its way round, and what the feed launches as
+    well is a wave between the planes. With the planes 0.19 mm from the
+    trace that is little; with 0.8 mm it took 1.2 % of the power and the
+    line read eps_eff 4.41 for 4.5. On bridge3090's pair, where the
+    planes meet at one via, it was S12 off S21 by 0.13
+    (validation/reports/p47_sheets.json, p48_pair_fdtd.json).
+
+    The tie is a wall of the port's width from plane to plane, as far
+    behind the feed as the trace is from its plane, in the corridor
+    _prepare has cleared of the trace. cell: the feed's (i, j); k_tr,
+    k_ref: sheet planes of the trace and its reference; back: -1 or +1,
+    the way out of the network along axis."""
+    i, j = cell
+    mat, pec = g.mat, g.pec_idx
+    ref = g.net_id.get(k_ref)
+    if ref is None or mat[i, j, k_ref] != pec or not ref[i, j]:
+        return None
+    nid = int(ref[i, j])
+    side = 1 if k_tr > k_ref else -1
+    k_o = None
+    for k in range(k_tr + side, mat.shape[2] if side > 0 else -1, side):
+        if k in g.net_id and mat[i, j, k] == pec:
+            k_o = k if int(g.net_id[k][i, j]) == nid else None
+            break
+    if k_o is None:
+        return None
+    k0, k1 = sorted((k_ref, k_o))
+    ca, cb = (g.cx, g.cy) if axis == 0 else (g.cy, g.cx)
+    a0, b0 = (i, j) if axis == 0 else (j, i)
+    lz = np.asarray(g.lz)
+    h = abs(float(lz[k_tr] - lz[k_ref]))
+    wall_b = np.where(np.abs(cb - cb[b0]) <= width_mm / 2)[0]
+    if not len(wall_b):
+        wall_b = np.array([b0])
+    near_b = np.where((cb >= cb[wall_b[0]] - TIE_CLEAR_MM - 1e-9)
+                      & (cb <= cb[wall_b[-1]] + TIE_CLEAR_MM + 1e-9))[0]
+    near_b = np.arange(max(near_b[0] - 1, 0),
+                       min(near_b[-1] + 2, len(cb)))
+
+    def box(aa, bb, kk=None):
+        ii, jj = (aa, bb) if axis == 0 else (bb, aa)
+        return np.ix_(ii, jj) if kk is None else np.ix_(ii, jj, kk)
+
+    cand = [a for a in range(a0 + 2 * back, len(ca) if back > 0 else -1,
+                             back)
+            if abs(ca[a] - ca[a0]) <= TIE_REACH_MM]
+    for a in sorted(cand, key=lambda a: abs(abs(ca[a] - ca[a0]) - h)):
+        near_a = np.where(np.abs(ca - ca[a]) <= TIE_CLEAR_MM + 1e-9)[0]
+        near_a = np.arange(max(near_a[0] - 1, 0),
+                           min(near_a[-1] + 2, len(ca)))
+        here = np.array([a])
+        # nothing between the planes near the wall ...
+        if (mat[box(near_a, near_b, np.arange(k0 + 1, k1))] == pec).any():
+            continue
+        # ... and both planes there, of this net and no other
+        ok = True
+        for k in (k0, k1):
+            cu, own = mat[:, :, k] == pec, g.net_id[k] == nid
+            ok &= bool((own | ~cu)[box(near_a, near_b)].all()
+                       and (cu & own)[box(here, wall_b)].all())
+        if not ok:
+            continue
+        mat[box(here, wall_b, np.arange(k0, k1))] = pec
+        g.solid[box(here, wall_b, np.arange(k0, k1))] = True
+        for k in range(k0 + 1, k1):
+            if k in g.net_id:
+                g.net_id[k][box(here, wall_b)] = nid
+        xy = (ca[a], cb[b0]) if axis == 0 else (cb[b0], ca[a])
+        return {"x_mm": round(float(xy[0]), 4), "y_mm": round(float(xy[1]), 4),
+                "behind_mm": round(abs(float(ca[a] - ca[a0])), 4),
+                "z_mm": [round(float(lz[k0]), 4), round(float(lz[k1]), 4)]}
+    return None
+
+
+def joined_nets(g) -> list[tuple[str, ...]]:
+    """Nets that came out of the rasterizer as one piece of metal, as
+    groups of names. Nets joined by a bridged part count as one net.
+
+    Whatever a solve returns for such a grid is the S-matrix of a short.
+    It has happened three ways so far (pads on every layer, a capacitor
+    strip across a trace, a via welded to the plane it crosses), each
+    time found weeks later in results that looked like a bad port."""
+    from scipy import ndimage
+
+    pec = g.mat == g.pec_idx
+    # copper cells that share a corner on a sheet share a node: one metal
+    link = np.zeros((3, 3, 3), int)
+    link[:, :, 1] = 1
+    link[1, 1, :] = 1
+    lab, _n = ndimage.label(pec, structure=link)
+    owners: dict[int, set[int]] = {}
+    for k, plane in g.net_id.items():
+        m = (plane > 0) & pec[:, :, k]
+        if not m.any():
+            continue
+        pairs = np.unique(np.stack([lab[:, :, k][m], plane[m]]), axis=1)
+        for comp, nid in pairs.T.tolist():
+            owners.setdefault(comp, set()).add(nid)
+    name = {}
+    for net, nid in g.net_idx.items():
+        name.setdefault(nid, net)
+    return sorted(tuple(sorted(name[n] for n in ids))
+                  for ids in owners.values() if len(ids) > 1)
 
 
 def _conductor_span(pec, lines, centre, p0, p1, width_mm):
@@ -455,6 +730,8 @@ def _conductor_span(pec, lines, centre, p0, p1, width_mm):
 class FfdtdBoardSolver:
     """One single-excitation GPU solve; mirrors run_openems's result shape."""
 
+    TIE_PLANES = True       # a port between two planes is fed against both
+
     def __init__(self, geometry: BoardGeometry, lx, ly, lz,
                  ports: list[GpuPort], fmax_hz: float,
                  courant: float = 0.9, cpml_depth: int = 10,
@@ -477,11 +754,19 @@ class FfdtdBoardSolver:
         ctx-independent (shared by single- and dual-GPU paths)."""
         t = self.t
         # materials + port resistor columns
-        mat, eps, kap = rasterize_materials(self.geometry, t,
-                                            self.lx, self.ly, self.lz,
-                                            loss_f0_hz=self.loss_f0_hz)
+        g, eps, kap = _rasterize(self.geometry, t, self.lx, self.ly,
+                                 self.lz, loss_f0_hz=self.loss_f0_hz)
+        joined = joined_nets(g)
+        if joined:
+            raise RuntimeError(
+                "in the solver's grid "
+                + "; ".join(" and ".join(j) for j in joined)
+                + " are one piece of metal, so the result would be that "
+                "of a short. Copper of different nets closer together "
+                "than a mesh cell that the rasterizer did not separate")
+        mat = g.mat
         scale = t.scale_mm
-        port_cells = []
+        port_cells, feeds, fed = [], [], []
         for gp in self.ports:
             i = int(np.argmin(np.abs(self.lx - gp.x_mm)))
             j = int(np.argmin(np.abs(self.ly - gp.y_mm)))
@@ -498,9 +783,9 @@ class FfdtdBoardSolver:
                 j -= 1
             k_a = int(np.argmin(np.abs(self.lz - min(gp.z_lo_mm, gp.z_hi_mm))))
             k_b = int(np.argmin(np.abs(self.lz - max(gp.z_lo_mm, gp.z_hi_mm))))
-            # the sheet CELLS at k_a and k_b are conductor - the port column
-            # occupies the Ez edges strictly between them
-            k_lo, k_hi = k_a + 1, k_b
+            # the sheets are the node planes k_a and k_b: the port column
+            # is every Ez edge between them, cells k_a .. k_b - 1
+            k_lo, k_hi = k_a, k_b
             gap = k_hi - k_lo
             assert gap >= 2, f"port {gp.number}: gap {gap} cells too thin"
             r_norm = gp.r_ohm / ETA0
@@ -513,9 +798,16 @@ class FfdtdBoardSolver:
             dA = (np.diff(self.lx)[i] / scale) * (np.diff(self.ly)[j] / scale)
             sig_cells = dz_cells * gap / (r_norm * dA)
             if not gp.probe:
+                kcol = float(np.mean(sig_cells)) * t.dt_norm / 2.0
                 eps.append(1.0)
-                kap.append(float(np.mean(sig_cells)) * t.dt_norm / 2.0)
-                mat[i, j, k_lo:k_hi] = midx
+                kap.append(kcol)
+                mat[i, j, k_lo + 1:k_hi] = midx
+                # its first cell is also a cell of the lower sheet: the
+                # copper stays, Ez there is the resistor (_sheets)
+                if mat[i, j, k_lo] == g.pec_idx:
+                    feeds.append((i, j, k_lo, kcol))
+                else:
+                    mat[i, j, k_lo] = midx
 
             # measurement plane: plane_cells (default 2) toward the interior from the feed;
             # H-loop encloses the TRACE sheet cell there. The feed shunt +
@@ -560,6 +852,8 @@ class FfdtdBoardSolver:
                                flux_w, axis, a_loop, p0, p1, k0, k1, sign))
             if gp.probe:
                 continue
+            fed.append((gp, (i, j), k_trace, int(np.argmin(np.abs(
+                self.lz - gp.z_hi_mm))), axis, -1 if sign > 0 else 1))
 
             # STUB TRUNCATION (P2-trust p23): the walk-back leaves open
             # copper BEHIND the feed plane (pad + 1.5w of trace); the
@@ -581,8 +875,8 @@ class FfdtdBoardSolver:
                 sel_i = sel_i[(sel_i - i) * step_b > 0]
                 jlo, jhi = max(0, j - wc), min(len(self.ly) - 1, j + wc)
                 if len(sel_i):
-                    mat[np.ix_(sel_i, np.arange(jlo, jhi + 1),
-                               [k_tr])] = 0
+                    cut = np.ix_(sel_i, np.arange(jlo, jhi + 1), [k_tr])
+                    mat[cut] = g.base[cut]
             else:
                 step_b = -1 if d in ("+y",) else 1
                 jb = j + step_b
@@ -592,8 +886,18 @@ class FfdtdBoardSolver:
                 sel_j = sel_j[(sel_j - j) * step_b > 0]
                 ilo, ihi = max(0, i - wc), min(len(self.lx) - 1, i + wc)
                 if len(sel_j):
-                    mat[np.ix_(np.arange(ilo, ihi + 1), sel_j,
-                               [k_tr])] = 0
+                    cut = np.ix_(np.arange(ilo, ihi + 1), sel_j, [k_tr])
+                    mat[cut] = g.base[cut]
+        # once every port has cleared its stub: a neighbour's is in the way
+        self.plane_ties = {}
+        for gp, cell, k_tr, k_ref, axis, back in fed if self.TIE_PLANES \
+                else ():
+            at = _tie_planes(g, cell, k_tr, k_ref, axis, back, gp.width_mm)
+            if at:
+                self.plane_ties[gp.number] = at
+        if self.plane_ties:
+            assert not joined_nets(g), joined_nets(g)
+        _sheets(g, mat, eps, kap, feeds)
         return mat, eps, kap, port_cells
 
     def _attach_ports(self, lib, ctx, port_cells, excite, keep,
@@ -880,7 +1184,7 @@ class FfdtdBoardSolver:
         from .sibc import fit_sibc
         t = self.t
         m3 = np.asarray(mat)
-        pecv = int(np.where(np.asarray(eps) < 0)[0][0])
+        metal = np.asarray(eps) < 0         # PEC and sheet materials
         NM = 1e6
         sheet_ks = sorted({
             min(int(np.argmin(np.abs(self.lz -
@@ -889,7 +1193,7 @@ class FfdtdBoardSolver:
             for c in self.geometry.copper})
         mask = np.zeros(m3.shape, bool)
         for k in sheet_ks:
-            mask[:, :, k] = m3[:, :, k] == pecv
+            mask[:, :, k] = metal[m3[:, :, k]]
         sim = SimpleNamespace(lib=self.lib, ctx=ctx, nx=m3.shape[0],
                               ny=m3.shape[1], nz=m3.shape[2])
         fit = fit_sibc(sigma, 5e8, 3e10, t.scale_mm, 8)

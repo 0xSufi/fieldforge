@@ -93,10 +93,10 @@ def endfed_microstrip(w=3.0, h=1.6, er=4.3, L=14.0, fmax_hz=6e9, tand=0.0):
 def endfed_stripline(w=0.6, gap=0.6, er=4.3, L=20.0, fmax_hz=6e9):
     """Symmetric stripline, 5 um strip so Cohn's t=0 solution applies.
 
-    Painted one-cell sheets extend one z line UP from the sheet z, so the
-    fixed lines are placed to yield exactly symmetric clear gaps:
-      F.Cu cell [t, 2t] / strip [gap+t, gap+2t] / B.Cu [2 gap + t + 2t, ..]
-    -> clear gap (gap - t) on both sides. Returns (solver, w_over_b).
+    The sheets are node planes at t, gap + t and 2 gap + t: gap on both
+    sides of the strip. (Written when a copper cell was PEC through its
+    height, hence the 5 um layers; it holds either way.) Returns
+    (solver, w_over_b, t_over_b).
 
     The port drives the strip against ONE plane, so the planes are tied
     by a via fence (else it also launches a wave between them, which
@@ -218,14 +218,24 @@ class TestGpuPorts:
         assert 0.97 < float(np.median(p)) < 1.03, \
             "lossless 2-port power sum off unity - instrument not trustworthy"
 
-    def test_microstrip_z0_within_2pct_on_gpu(self, msl):
+    def test_microstrip_z0_at_the_near_planes(self, msl):
+        """Within 4 % two cells from the feed: 52.9 ohm for 51.1.
+
+        This read within 2 % while a copper cell was PEC. The first
+        0.1 mm of dielectric under the trace then had no vertical field
+        (-3.5 % on a 1.6 mm board), which hid what these planes read of
+        the feed's near field. Measured clear of the feed the same line
+        is 51.65 ohm (test_ffdtd_backend_end_to_end), and its eps_eff
+        from two lengths went from 3.57 to 3.34 for a static 3.26
+        (validation/reports/p43_port_planes.json)."""
         from pyff.analytic import microstrip_z0
 
         _, freq, s = msl
         z0_med = _z0_from_s(freq, s)
         ref = microstrip_z0(3.0 / 1.6, 4.3)
-        assert z0_med == pytest.approx(ref, rel=0.02), \
+        assert z0_med == pytest.approx(ref, rel=0.04), \
             f"GPU microstrip Z0 {z0_med:.2f} vs analytic {ref:.2f}"
+        assert z0_med > ref
 
     def test_transmission_is_sane(self, msl):
         _, freq, s = msl

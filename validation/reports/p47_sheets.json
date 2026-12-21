@@ -1,0 +1,306 @@
+{
+ "id": "p47_sheets",
+ "date": "2026-12-21",
+ "eps_r": 4.5,
+ "f_max_ghz": 6.0,
+ "lengths_mm": [
+  20.0,
+  30.0
+ ],
+ "before": {
+  "w0.11_h0.19": {
+   "eps_eff": 5.13,
+   "z0_image_ohm": 56.41,
+   "z0_planes_ohm": 58.11
+  },
+  "note": "with 2 um copper in place of 35 um the same code read eps_eff 4.72 and 60.72 ohm for Cohn's 61.50"
+ },
+ "cases": {
+  "w0.11_h0.19": {
+   "w_mm": 0.11,
+   "h_mm": 0.185714,
+   "b_mm": 0.4064,
+   "cells": 1095920,
+   "eps_eff": 4.498,
+   "z0_cohn_ohm": 63.82,
+   "z0_image_ohm": 61.03,
+   "z0_image_err_pct": -4.37,
+   "z0_planes_ohm": [
+    61.95,
+    61.87,
+    61.9,
+    61.82
+   ],
+   "z0_planes_err_pct": -3.03,
+   "plane_ties": [
+    {
+     "1": {
+      "x_mm": -0.1627,
+      "y_mm": 0.0,
+      "behind_mm": 0.1657,
+      "z_mm": [
+       0.035,
+       0.4414
+      ]
+     },
+     "2": {
+      "x_mm": 20.1627,
+      "y_mm": 0.0,
+      "behind_mm": 0.1657,
+      "z_mm": [
+       0.035,
+       0.4414
+      ]
+     }
+    },
+    {
+     "1": {
+      "x_mm": -0.1627,
+      "y_mm": 0.0,
+      "behind_mm": 0.1657,
+      "z_mm": [
+       0.035,
+       0.4414
+      ]
+     },
+     "2": {
+      "x_mm": 30.1627,
+      "y_mm": 0.0,
+      "behind_mm": 0.1657,
+      "z_mm": [
+       0.035,
+       0.4414
+      ]
+     }
+    }
+   ],
+   "passivity_sv": 1.00012,
+   "recip": 0.00058,
+   "rung_down": true,
+   "gates": {
+    "eps_eff": true,
+    "z0_image": true,
+    "z0_planes": true,
+    "tied": true,
+    "passive": true,
+    "reciprocal": true,
+    "rung_down": true
+   }
+  },
+  "w0.2_h0.19": {
+   "w_mm": 0.2,
+   "h_mm": 0.185714,
+   "b_mm": 0.4064,
+   "cells": 942678,
+   "eps_eff": 4.497,
+   "z0_cohn_ohm": 47.79,
+   "z0_image_ohm": 45.57,
+   "z0_image_err_pct": -4.64,
+   "z0_planes_ohm": [
+    46.4,
+    46.34,
+    46.36,
+    46.3
+   ],
+   "z0_planes_err_pct": -3.01,
+   "plane_ties": [
+    {
+     "1": {
+      "x_mm": -0.2015,
+      "y_mm": 0.0,
+      "behind_mm": 0.2071,
+      "z_mm": [
+       0.035,
+       0.4414
+      ]
+     },
+     "2": {
+      "x_mm": 20.2015,
+      "y_mm": 0.0,
+      "behind_mm": 0.2071,
+      "z_mm": [
+       0.035,
+       0.4414
+      ]
+     }
+    },
+    {
+     "1": {
+      "x_mm": -0.2015,
+      "y_mm": 0.0,
+      "behind_mm": 0.2071,
+      "z_mm": [
+       0.035,
+       0.4414
+      ]
+     },
+     "2": {
+      "x_mm": 30.2015,
+      "y_mm": 0.0,
+      "behind_mm": 0.2071,
+      "z_mm": [
+       0.035,
+       0.4414
+      ]
+     }
+    }
+   ],
+   "passivity_sv": 1.00013,
+   "recip": 0.00088,
+   "rung_down": true,
+   "gates": {
+    "eps_eff": true,
+    "z0_image": true,
+    "z0_planes": true,
+    "tied": true,
+    "passive": true,
+    "reciprocal": true,
+    "rung_down": true
+   }
+  },
+  "w0.5_h0.19": {
+   "w_mm": 0.5,
+   "h_mm": 0.185714,
+   "b_mm": 0.4064,
+   "cells": 756378,
+   "eps_eff": 4.505,
+   "z0_cohn_ohm": 26.58,
+   "z0_image_ohm": 25.62,
+   "z0_image_err_pct": -3.6,
+   "z0_planes_ohm": [
+    26.17,
+    26.16,
+    26.34,
+    26.34
+   ],
+   "z0_planes_err_pct": -1.23,
+   "plane_ties": [
+    {
+     "1": {
+      "x_mm": -0.1592,
+      "y_mm": 0.0,
+      "behind_mm": 0.1731,
+      "z_mm": [
+       0.035,
+       0.4414
+      ]
+     },
+     "2": {
+      "x_mm": 20.1592,
+      "y_mm": 0.0,
+      "behind_mm": 0.1731,
+      "z_mm": [
+       0.035,
+       0.4414
+      ]
+     }
+    },
+    {
+     "1": {
+      "x_mm": -0.1592,
+      "y_mm": 0.0,
+      "behind_mm": 0.1731,
+      "z_mm": [
+       0.035,
+       0.4414
+      ]
+     },
+     "2": {
+      "x_mm": 30.1592,
+      "y_mm": 0.0,
+      "behind_mm": 0.1731,
+      "z_mm": [
+       0.035,
+       0.4414
+      ]
+     }
+    }
+   ],
+   "passivity_sv": 1.00017,
+   "recip": 0.00111,
+   "rung_down": true,
+   "gates": {
+    "eps_eff": true,
+    "z0_image": true,
+    "z0_planes": true,
+    "tied": true,
+    "passive": true,
+    "reciprocal": true,
+    "rung_down": true
+   }
+  },
+  "w0.5_h0.8": {
+   "w_mm": 0.5,
+   "h_mm": 0.8,
+   "b_mm": 1.635,
+   "cells": 778302,
+   "eps_eff": 4.467,
+   "z0_cohn_ohm": 60.47,
+   "z0_image_ohm": 58.98,
+   "z0_image_err_pct": -2.47,
+   "z0_planes_ohm": [
+    59.62,
+    59.53,
+    59.5,
+    59.38
+   ],
+   "z0_planes_err_pct": -1.6,
+   "plane_ties": [
+    {
+     "1": {
+      "x_mm": -0.784,
+      "y_mm": 0.0,
+      "behind_mm": 0.7979,
+      "z_mm": [
+       0.035,
+       1.67
+      ]
+     },
+     "2": {
+      "x_mm": 20.784,
+      "y_mm": 0.0,
+      "behind_mm": 0.7979,
+      "z_mm": [
+       0.035,
+       1.67
+      ]
+     }
+    },
+    {
+     "1": {
+      "x_mm": -0.784,
+      "y_mm": 0.0,
+      "behind_mm": 0.7979,
+      "z_mm": [
+       0.035,
+       1.67
+      ]
+     },
+     "2": {
+      "x_mm": 30.784,
+      "y_mm": 0.0,
+      "behind_mm": 0.7979,
+      "z_mm": [
+       0.035,
+       1.67
+      ]
+     }
+    }
+   ],
+   "passivity_sv": 1.00113,
+   "recip": 0.00757,
+   "rung_down": true,
+   "gates": {
+    "eps_eff": true,
+    "z0_image": true,
+    "z0_planes": true,
+    "tied": true,
+    "passive": true,
+    "reciprocal": true,
+    "rung_down": true
+   }
+  }
+ },
+ "gate": true,
+ "wall_s": 216.9
+}

@@ -54,7 +54,11 @@ struct Grid3D {
     // uniform dt/1). e_*: dual spacings for E updates; h_*: primal for H.
     float *e_x, *e_y, *e_z, *h_x, *h_y, *h_z;
     unsigned char* mat;                   // per-cell material index (null = vacuum)
-    float *ca_tab, *cb_tab;               // E-update coefficient tables
+    float *ca_tab, *cb_tab;               // E-update coefficient tables: Ex
+    // the same for Ey and for Ez. They differ only for the cells of a
+    // copper SHEET, which pin some components and leave the others to
+    // the dielectric (see ff_yee3d_set_materials)
+    float *cay_tab, *cby_tab, *caz_tab, *cbz_tab;
     int px, py, pz;                       // periodic flags
     // CPML (Roden&Gedney, kappa folded into e_/h_ tables by the driver):
     // per-axis b/c coefficient tables (full axis length, zero outside PML;
@@ -137,11 +141,15 @@ __global__ void update_e(Grid3D g) {
         float cy = g.e_y ? g.e_y[j] : g.dt;
         float cz = g.e_z ? g.e_z[k] : g.dt;
 
-        float ca = 1.f, cb = 1.f;
+        float ca = 1.f, cb = 1.f, cay = 1.f, cby = 1.f, caz = 1.f, cbz = 1.f;
         if (g.mat) {
             unsigned char m = g.mat[c];
             ca = g.ca_tab[m];
             cb = g.cb_tab[m];
+            cay = g.cay_tab[m];
+            cby = g.cby_tab[m];
+            caz = g.caz_tab[m];
+            cbz = g.cbz_tab[m];
         }
 
         float hx0 = g.hx[c], hy0 = g.hy[c], hz0 = g.hz[c];
@@ -156,13 +164,13 @@ __global__ void update_e(Grid3D g) {
         if (ok_im && ok_km && !top_x && !top_z && !(j == g.ny - 1 && !g.py)) {
             float v = (hx0 - g.hx[idx3(i, j, km, g.nx, g.ny)]) * cz
                     - (hz0 - g.hz[idx3(im, j, k, g.nx, g.ny)]) * cx;
-            g.ey[c] = ca * g.ey[c] + cb * v;
+            g.ey[c] = cay * g.ey[c] + cby * v;
         }
         // Ez: tangential to x/y walls
         if (ok_im && ok_jm && !top_x && !top_y && !(k == g.nz - 1 && !g.pz)) {
             float v = (hy0 - g.hy[idx3(im, j, k, g.nx, g.ny)]) * cx
                     - (hx0 - g.hx[idx3(i, jm, k, g.nx, g.ny)]) * cy;
-            g.ez[c] = ca * g.ez[c] + cb * v;
+            g.ez[c] = caz * g.ez[c] + cbz * v;
         }
     }
 }
@@ -225,19 +233,19 @@ __global__ void cpml_x_e(Grid3D g, CpmlSlab s) {
         bool top_y = (j == g.ny - 1) && !g.py;
         bool top_z = (k == g.nz - 1) && !g.pz;
         float be = g.be_x[i], ce = g.ce_x[i];
-        float cb = 1.f;
-        if (g.mat) cb = g.cb_tab[g.mat[c]];
+        float cby = 1.f, cbz = 1.f;
+        if (g.mat) { cby = g.cby_tab[g.mat[c]]; cbz = g.cbz_tab[g.mat[c]]; }
         if (ok_im && ok_km && !top_x && !top_z && !(j == g.ny - 1 && !g.py)) {
             // Ey: -dHz/dx
             float p = be * s.pe1[t] + ce * (g.hz[c] - g.hz[idx3(im, j, k, g.nx, g.ny)]);
             s.pe1[t] = p;
-            g.ey[c] -= cb * p;
+            g.ey[c] -= cby * p;
         }
         if (ok_im && ok_jm && !top_x && !top_y && !(k == g.nz - 1 && !g.pz)) {
             // Ez: +dHy/dx
             float p = be * s.pe2[t] + ce * (g.hy[c] - g.hy[idx3(im, j, k, g.nx, g.ny)]);
             s.pe2[t] = p;
-            g.ez[c] += cb * p;
+            g.ez[c] += cbz * p;
         }
     }
 }
@@ -290,8 +298,8 @@ __global__ void cpml_y_e(Grid3D g, CpmlSlab s) {
         bool top_y = (j == g.ny - 1) && !g.py;
         bool top_z = (k == g.nz - 1) && !g.pz;
         float be = g.be_y[j], ce = g.ce_y[j];
-        float cb = 1.f;
-        if (g.mat) cb = g.cb_tab[g.mat[c]];
+        float cb = 1.f, cbz = 1.f;
+        if (g.mat) { cb = g.cb_tab[g.mat[c]]; cbz = g.cbz_tab[g.mat[c]]; }
         if (ok_jm && ok_km && !top_y && !top_z && !(i == g.nx - 1 && !g.px)) {
             // Ex: +dHz/dy
             float p = be * s.pe1[t] + ce * (g.hz[c] - g.hz[idx3(i, jm, k, g.nx, g.ny)]);
@@ -302,7 +310,7 @@ __global__ void cpml_y_e(Grid3D g, CpmlSlab s) {
             // Ez: -dHx/dy
             float p = be * s.pe2[t] + ce * (g.hx[c] - g.hx[idx3(i, jm, k, g.nx, g.ny)]);
             s.pe2[t] = p;
-            g.ez[c] -= cb * p;
+            g.ez[c] -= cbz * p;
         }
     }
 }
@@ -355,8 +363,8 @@ __global__ void cpml_z_e(Grid3D g, CpmlSlab s) {
         bool top_y = (j == g.ny - 1) && !g.py;
         bool top_z = (k == g.nz - 1) && !g.pz;
         float be = g.be_z[k], ce = g.ce_z[k];
-        float cb = 1.f;
-        if (g.mat) cb = g.cb_tab[g.mat[c]];
+        float cb = 1.f, cby = 1.f;
+        if (g.mat) { cb = g.cb_tab[g.mat[c]]; cby = g.cby_tab[g.mat[c]]; }
         if (ok_jm && ok_km && !top_y && !top_z && !(i == g.nx - 1 && !g.px)) {
             // Ex: -dHy/dz
             float p = be * s.pe1[t] + ce * (g.hy[c] - g.hy[idx3(i, j, km, g.nx, g.ny)]);
@@ -367,7 +375,7 @@ __global__ void cpml_z_e(Grid3D g, CpmlSlab s) {
             // Ey: +dHx/dz
             float p = be * s.pe2[t] + ce * (g.hx[c] - g.hx[idx3(i, j, km, g.nx, g.ny)]);
             s.pe2[t] = p;
-            g.ey[c] += cb * p;
+            g.ey[c] += cby * p;
         }
     }
 }
@@ -431,23 +439,53 @@ int ff_yee3d_set_materials(ff3d_ctx* g, const unsigned char* mat,
                            const float* eps_r, const float* kappa_norm,
                            int n_mats) {
     if (!mat || !eps_r || n_mats < 1 || n_mats > 256) return -1;
-    FF_CHECK(cudaMalloc(&g->mat, (size_t)g->n));
+    if (g->mat == nullptr) FF_CHECK(cudaMalloc(&g->mat, (size_t)g->n));
     FF_CHECK(cudaMemcpy(g->mat, mat, (size_t)g->n, cudaMemcpyHostToDevice));
-    float ca[256] = {0}, cb[256] = {0};
+    // eps_r[m] >= 0: a dielectric. -2 < eps_r[m] < 0 (-1 by convention):
+    // PEC, all three components of the cell pinned. eps_r[m] <= -2: a
+    // cell of a copper SHEET on its lower node plane. With
+    // v = -eps_r[m] - 1 = 1000 * kind + e: Ex and Ey pinned (kind 0), Ex
+    // alone (1) or Ey alone (2); every other component, Ez always, is
+    // free in a medium of eps e and kappa_norm[m].
+    //
+    // A cell owns the three edges that leave its lower node. Pinning all
+    // three for sheet copper gave the sheet (a) a cell of thickness to
+    // the electric field and none to the magnetic field, and (b) no pin
+    // on the far two of each cell's four in-plane edges, so its last
+    // row of nodes was conductor across the strip and not along it. C up,
+    // L not: a 0.11 mm stripline 0.19 mm from its planes read 56.4 ohm
+    // for 63.8 and eps_eff 5.1 for 4.5. The rasterizer now hands every
+    // edge of a copper cell to the cell that owns it.
+    float ca[3][256] = {{0}}, cb[3][256] = {{0}};
     for (int m = 0; m < n_mats; ++m) {
-        if (eps_r[m] < 0.f) {  // PEC marker: E pinned to zero inside
-            ca[m] = 0.f;
-            cb[m] = 0.f;
-            continue;
-        }
         float k = kappa_norm ? kappa_norm[m] : 0.f;
-        ca[m] = (1.f - k) / (1.f + k);
-        cb[m] = 1.f / (eps_r[m] * (1.f + k));
+        float e = eps_r[m];
+        bool pin[3] = {false, false, false};
+        if (e < 0.f && e > -2.f) {
+            pin[0] = pin[1] = pin[2] = true;
+        } else if (e <= -2.f) {
+            float v = -e - 1.f;
+            int kind = (int)(v / 1000.f);
+            e = v - 1000.f * (float)kind;
+            pin[0] = kind != 2;
+            pin[1] = kind != 1;
+        }
+        for (int a = 0; a < 3; ++a) {
+            if (pin[a]) continue;
+            ca[a][m] = (1.f - k) / (1.f + k);
+            cb[a][m] = 1.f / (e * (1.f + k));
+        }
     }
-    FF_CHECK(cudaMalloc(&g->ca_tab, 256 * sizeof(float)));
-    FF_CHECK(cudaMalloc(&g->cb_tab, 256 * sizeof(float)));
-    FF_CHECK(cudaMemcpy(g->ca_tab, ca, sizeof(ca), cudaMemcpyHostToDevice));
-    FF_CHECK(cudaMemcpy(g->cb_tab, cb, sizeof(cb), cudaMemcpyHostToDevice));
+    struct { float** dst; const float* src; } tabs[6] = {
+        {&g->ca_tab, ca[0]}, {&g->cb_tab, cb[0]},
+        {&g->cay_tab, ca[1]}, {&g->cby_tab, cb[1]},
+        {&g->caz_tab, ca[2]}, {&g->cbz_tab, cb[2]}};
+    for (auto& t : tabs) {
+        if (*t.dst == nullptr)
+            FF_CHECK(cudaMalloc(t.dst, 256 * sizeof(float)));
+        FF_CHECK(cudaMemcpy(*t.dst, t.src, 256 * sizeof(float),
+                            cudaMemcpyHostToDevice));
+    }
     return 0;
 }
 
@@ -642,7 +680,8 @@ void ff_yee3d_destroy(ff3d_ctx* g) {
     if (!g) return;
     float* ptrs[] = {g->ex, g->ey, g->ez, g->hx, g->hy, g->hz,
                      g->e_x, g->e_y, g->e_z, g->h_x, g->h_y, g->h_z,
-                     g->ca_tab, g->cb_tab,
+                     g->ca_tab, g->cb_tab, g->cay_tab, g->cby_tab,
+                     g->caz_tab, g->cbz_tab,
                      g->be_x, g->ce_x, g->bh_x, g->ch_x,
                      g->be_y, g->ce_y, g->bh_y, g->ch_y,
                      g->be_z, g->ce_z, g->bh_z, g->ch_z};

@@ -48,7 +48,7 @@ def gpu_ports_from_spec(spec):
 AIR_WAVELENGTHS = 1.0 / 12.0
 ABSORBER_CELLS = 10
 END_DB = -70.0            # ring-down that ends a run
-MAX_STEPS = 600_000       # cap per excitation
+MAX_STEPS = 1_000_000     # cap per excitation (bridge3090 pair: 677k)
 
 
 def open_grid(spec, air_wavelengths=AIR_WAVELENGTHS,
@@ -144,6 +144,11 @@ def solve_geometry_ffdtd(geometry, nets: list[str], out_dir: Path,
     meta = {"nets": nets, "fmax_hz": fmax_hz,
             "engine": "ffdtd", "cells": cells, "nsteps": nsteps,
             "ring_down": _ring_down(results), "port_planes": at,
+            # ports between two planes of one net: where the planes are
+            # joined behind the feed (ffdtd_solver._tie_planes)
+            "plane_ties": {str(k): v for k, v in getattr(
+                getattr(solver, "helper", solver), "plane_ties",
+                {}).items()},
             "ports": len(bports), "wallclock_s": round(wall, 1),
             "touchstone": ts.name}
     progress(f"ffdtd total {wall:.0f}s -> {ts.name}")

@@ -21,6 +21,7 @@ GOLDEN_V2 = Path(__file__).parent.parent / "validation" / "golden" / "geometry_v
 GOLDEN_V3 = Path(__file__).parent.parent / "validation" / "golden" / "geometry_v3.json"
 GOLDEN_V4 = Path(__file__).parent.parent / "validation" / "golden" / "geometry_v4.json"
 GOLDEN_V5 = Path(__file__).parent.parent / "validation" / "golden" / "geometry_v5.json"
+GOLDEN_V6 = Path(__file__).parent.parent / "validation" / "golden" / "geometry_v6.json"
 
 
 def four_layer_stackup() -> Stackup:
@@ -137,10 +138,20 @@ class TestSerialization:
         g = BoardGeometry.from_json(GOLDEN_V4.read_text())
         assert g == sample_geometry()
 
-    def test_golden_v5_matches_current_writer(self):
+    def test_golden_v5_still_reads_via_migration(self):
+        """v5 predates BoardGeometry.cutout (defaults to None)."""
+        g = BoardGeometry.from_json(GOLDEN_V5.read_text())
+        assert g == sample_geometry()
+
+    def test_golden_v6_matches_current_writer(self):
         """Writer output for the sample must be byte-identical to the current
         golden (sorted keys make this deterministic)."""
-        assert sample_geometry().to_json() + "\n" == GOLDEN_V5.read_text()
+        assert sample_geometry().to_json() + "\n" == GOLDEN_V6.read_text()
+
+    def test_cutout_round_trips(self):
+        from dataclasses import replace
+        g = replace(sample_geometry(), cutout=(-1, 2, 3_000_000, 4_000_000))
+        assert BoardGeometry.from_json(g.to_json()) == g
 
 
 class TestViaRasterization:
