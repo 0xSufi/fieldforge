@@ -287,3 +287,35 @@ class TestPortsHaveAReturn:
             list(g.ports), (g.copper[0], back), g.stackup,
             ExtractionReport())
         assert (out[0].x_nm, out[0].ref_layer) == (g.ports[0].x_nm, "B.Cu")
+
+    def _with_pad(self, x1):
+        """The board with a 1 mm wide pad of the net from x = 0 to x1."""
+        from dataclasses import replace
+
+        from pyff.extract import ExtractionReport, refine_port_sites
+        from pyff.model import CopperLayerGeometry, Polygon
+        g = self._board(("GND", -5, 25, -5, 5))
+        mm = self.MM
+        pad = Polygon(outline=tuple(
+            (int(x * mm), int(y * mm)) for x, y in
+            ((0, -.5), (x1, -.5), (x1, .5), (0, .5))))
+        copper = (replace(g.copper[0],
+                          polygons=g.copper[0].polygons + (pad,)),
+                  g.copper[1])
+        assert isinstance(copper[0], CopperLayerGeometry)
+        out, _copper = refine_port_sites(list(g.ports), copper, g.stackup,
+                                         ExtractionReport())
+        return [(p.x_nm / mm, p.ref_layer) for p in out]
+
+    def test_a_port_on_its_own_pad_moves_onto_the_track(self):
+        """bridge3090 NV12 pair: ports on 0.5 mm capacitor pads read
+        |S21| 1.11 one way and 0.71 the other. The site is the first
+        one whose footprint has a track width of bare board to each
+        side: 1.5 mm, a width past the pad's end at 1.3 mm."""
+        import pytest
+        got = self._with_pad(1.3)
+        assert got[0] == (pytest.approx(1.6), "B.Cu")
+        assert got[1] == (19.0, "B.Cu")          # the other end: no pad
+
+    def test_a_pad_longer_than_the_slide_keeps_the_first_site(self):
+        assert self._with_pad(4.0)[0] == (1.0, "B.Cu")

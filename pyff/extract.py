@@ -719,7 +719,14 @@ def refine_port_sites(ports: list, copper, stackup: Stackup,
                                 for net, poly in per_layer.get(name, []))),
                         None)
 
-        chosen = None
+        def off_the_pad(foot):
+            # a bare track fills a third of the strip a width to each
+            # side of the footprint; a pad, a T or a pour fills more
+            strip = foot.buffer(w, join_style=2)
+            mine = sum(poly.intersection(strip).area for poly in own)
+            return mine <= 1.15 * strip.area / 3.0
+
+        chosen = on_pad = None
         for k in range(max_slide_widths + 1):
             sx = p.x_nm + ux * k * w
             sy = p.y_nm + uy * k * w
@@ -740,9 +747,19 @@ def refine_port_sites(ports: list, copper, stackup: Stackup,
             if foreign or not on_trace(foot):
                 continue
             ref = return_under(foot)
-            if ref is not None:
-                chosen = (int(round(sx)), int(round(sy)), ref)
+            if ref is None:
+                continue
+            here = (int(round(sx)), int(round(sy)), ref)
+            # the first site clear of the net's own pad, when the slide
+            # reaches one: on the pad there is no line to measure on
+            # (bridge3090 NV12 pair, ports on 0.5 mm capacitor pads:
+            # |S21| 1.11 one way, 0.71 the other). Otherwise the first
+            # site, as before.
+            if off_the_pad(foot):
+                chosen = here
                 break
+            on_pad = on_pad or here
+        chosen = chosen or on_pad
         if chosen is None:
             # No clearance anywhere (CPW-like trace between pour): fall back
             # to any slide position with verified REFERENCE coverage and
