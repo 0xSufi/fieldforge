@@ -234,6 +234,11 @@ class GridSpec:
     # smallest cell wanted, as a fraction of metal_res; 0 = no floor.
     # Only add_fixed lines may still force a smaller one.
     floor_factor: float = 0.0
+    # a line on every copper edge (openEMS: its ports and metal want the
+    # box on the grid), or, False, none on an edge that gets its
+    # 1/3-2/3 pair (GPU FDTD, where a line there undoes the pair: see
+    # GridBuilder.bake_axis)
+    pin_edges: bool = True
 
 
 @dataclass
@@ -249,6 +254,14 @@ class GridBuilder:
         default_factory=lambda: ([], [], []))
     bbox: tuple[list[float], list[float], list[float]] = field(
         default_factory=lambda: ([], [], []))
+
+    edge_lines: tuple[list[float], list[float], list[float]] = field(
+        default_factory=lambda: ([], [], []))
+
+    def add_edge_line(self, axis: int, *coords: float) -> None:
+        """Fixed lines on a copper edge (a port's sides). Without
+        spec.pin_edges, left out where the edge gets its 1/3-2/3 pair."""
+        self.edge_lines[axis].extend(coords)
 
     def add_fixed(self, axis: int, *coords: float) -> None:
         self.fixed[axis].extend(coords)
@@ -281,21 +294,30 @@ class GridBuilder:
         floor of another); derived 1/3-2/3 lines are merged away
         when they fall within min_res of a fixed line or of each other."""
         floor = self.spec.metal_res * self.spec.floor_factor
+        # Without pin_edges: a line on an edge that has its 1/3-2/3 pair
+        # puts the copper's last row of nodes on the edge, where a PEC
+        # edge acts a third of a cell wider. GPU FDTD striplines read 2.5
+        # to 4.6 % low with it, -1.8 to +0.2 % without (p47_sheets.json)
+        paired = set() if self.spec.pin_edges else {
+            round(e.coord, 9) for e in self.edges[axis]}
+        bbox = [b for b in self.bbox[axis] if round(b, 9) not in paired]
+        pinned = list(self.fixed[axis]) + [
+            b for b in self.edge_lines[axis] if round(b, 9) not in paired]
         if floor > 0:
             # two ports a few um out of line share a line: 2.5 um between
             # one port's feed plane and another's centre set the time
             # step of a whole HackRF board. The later line gives way, by
             # less than the floor
             fixed = []
-            for f in sorted(set(self.fixed[axis])):
+            for f in sorted(set(pinned)):
                 if not fixed or f - fixed[-1] >= floor:
                     fixed.append(f)
-            for b in sorted(set(self.bbox[axis])):
+            for b in sorted(set(bbox)):
                 if all(abs(b - k) >= floor for k in fixed):
                     fixed.append(b)
             fixed.sort()
         else:
-            fixed = sorted(set(self.fixed[axis]) | set(self.bbox[axis]))
+            fixed = sorted(set(pinned) | set(bbox))
         derived = sorted(one_third_two_third(self.edges[axis], self.spec.metal_res))
         if not fixed and not derived:
             return np.asarray([])

@@ -313,16 +313,17 @@ def _refine_xy(gb: GridBuilder, geometry: BoardGeometry, metal_res: float,
 
 
 def _fix_port_lines(gb: GridBuilder, ports: list[BoardPort]) -> None:
-    """The port box of _msl_port on grid lines: feed plane, far end and
-    both edges. (Until 2026-12 a port along y got its centre line, and
-    two lines w apart on the wrong axis, instead.)"""
+    """The port box of _msl_port on grid lines: feed plane and far end
+    always, both edges unless the trace's edges get their 1/3-2/3 lines
+    (GridBuilder.add_edge_line). (Until 2026-12 a port along y got its
+    centre line, and two lines w apart on the wrong axis, instead.)"""
     for p in ports:
         along, across = (0, 1) if p.direction[1] == "x" else (1, 0)
         at = (p.x_mm, p.y_mm)
         sign = 1 if p.direction[0] == "+" else -1
         gb.add_fixed(along, at[along], at[along] + sign * p.length_mm)
-        gb.add_fixed(across, at[across] - p.width_mm / 2,
-                     at[across] + p.width_mm / 2)
+        gb.add_edge_line(across, at[across] - p.width_mm / 2,
+                         at[across] + p.width_mm / 2)
 
 
 MIN_GAP_CELLS = 8   # between a port's trace and its return plane
@@ -475,14 +476,17 @@ def build_board_simspec(
     max_polygon_edges: int = 2000,
     refine_nets: list[str] | None = None,
     terminate_only: set[int] | None = None,
+    pin_edges: bool = True,
 ) -> SimSpec:
-    """One single-excitation SimSpec. Call once per port for full S-params."""
+    """One single-excitation SimSpec. Call once per port for full S-params.
+    pin_edges: GridSpec.pin_edges - False for the GPU FDTD."""
     eps_max = max((l.epsilon_r or 1.0) for l in geometry.stackup.layers
                   if l.role in (LayerRole.DIELECTRIC_CORE, LayerRole.DIELECTRIC_PREPREG))
     lam_min = C0_MM / (fmax_hz * eps_max ** 0.5)
     min_w = min(p.width_mm for p in ports)
     spec = GridSpec(metal_res=min_w / metal_cells_per_w,
-                    max_res=lam_min / lambda_cells, floor_factor=0.33)
+                    max_res=lam_min / lambda_cells, floor_factor=0.33,
+                    pin_edges=pin_edges)
     gb = GridBuilder(spec)
 
     xs_all, ys_all = _refine_xy(gb, geometry, spec.metal_res, min_w,

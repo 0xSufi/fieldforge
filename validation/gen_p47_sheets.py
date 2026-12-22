@@ -34,13 +34,13 @@ the image impedance of the 20 mm line near its quarter-wave points and
 as the line constants its port planes fit. Reference: Cohn's exact
 zero-thickness stripline, planes b apart sheet to sheet.
 
-What is left is the mesh across the strip. Its edges are mesh lines,
-cells w / 6, and a PEC edge on a mesh line acts about a third of a cell
-wider: impedance comes out 1 to 5 % low, most on the narrow strips, by
-both measures. Not corrected.
+Until 2026-12-22 the strip's edges were mesh lines as well as getting
+their 1/3-2/3 pair, and a PEC edge on a mesh line acts about a third of
+a cell wider: impedance read 2.5 to 4.6 % low (`before_edges`). The GPU
+FDTD now leaves those edges between lines (GridSpec.pin_edges).
 
-Gates: eps_eff within 1 % of er; both impedances within 5 % of Cohn and
-not above it; passive, reciprocal. NVIDIA GPU, about five minutes.
+Gates: eps_eff within 1 % of er; both impedances within 3 % of Cohn;
+passive, reciprocal. NVIDIA GPU, about five minutes.
 
   python validation/gen_p47_sheets.py
 """
@@ -79,6 +79,9 @@ BEFORE = {"w0.11_h0.19": {"eps_eff": 5.13, "z0_image_ohm": 56.41,
                           "z0_planes_ohm": 58.11},
           "note": "with 2 um copper in place of 35 um the same code read "
                   "eps_eff 4.72 and 60.72 ohm for Cohn's 61.50"}
+# image Z0, error vs Cohn, with a mesh line on each edge (commit 26a25d7)
+BEFORE_EDGES = {"w0.11_h0.19": -4.4, "w0.2_h0.19": -4.6,
+                "w0.5_h0.19": -3.6, "w0.5_h0.8": -2.5}
 
 
 def image_z0(f, s):
@@ -128,9 +131,8 @@ def case(w, h):
                          for n in LENGTHS)}
     out["gates"] = {
         "eps_eff": bool(abs(out["eps_eff"] / ER - 1) <= 0.01),
-        "z0_image": bool(-5.0 <= out["z0_image_err_pct"] <= 0.0),
-        "z0_planes": bool(all(-0.05 <= v / cohn - 1 <= 0.0
-                              for v in planes)),
+        "z0_image": bool(abs(out["z0_image_err_pct"]) <= 3.0),
+        "z0_planes": bool(all(abs(v / cohn - 1) <= 0.03 for v in planes)),
         "tied": bool(all(len(t) == 2 for t in out["plane_ties"])),
         "passive": bool(out["passivity_sv"] <= 1.005),
         "reciprocal": bool(out["recip"] <= 0.02),
@@ -148,7 +150,8 @@ def main():
             "passivity_sv", "recip", "gates")}), flush=True)
     rep = {"id": "p47_sheets", "date": time.strftime("%Y-%m-%d"),
            "eps_r": ER, "f_max_ghz": FMAX / 1e9, "lengths_mm": LENGTHS,
-           "before": BEFORE, "cases": cases,
+           "before": BEFORE, "before_edges_image_err_pct": BEFORE_EDGES,
+           "cases": cases,
            "gate": all(v for c in cases.values()
                        for v in c["gates"].values()),
            "wall_s": round(time.time() - t0, 1)}

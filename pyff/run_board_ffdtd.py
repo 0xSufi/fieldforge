@@ -136,7 +136,7 @@ def solve_geometry_ffdtd(geometry, nets: list[str], out_dir: Path,
     require_port_returns(geometry, bports, nets)
     spec = build_board_simspec(geometry, bports, excite_port=bports[0].number,
                                fmax_hz=fmax_hz, name=name,
-                               refine_nets=nets)
+                               refine_nets=nets, pin_edges=False)
     lx, ly, lz = open_grid(spec)
     cells = (len(lx) - 1) * (len(ly) - 1) * (len(lz) - 1)
     progress(f"mesh: {len(lx)}x{len(ly)}x{len(lz)} = "

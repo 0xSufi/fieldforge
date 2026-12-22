@@ -244,10 +244,14 @@ def test_ffdtd_backend_end_to_end(tmp_path):
     assert all(p["moved"] for p in res.quality["port_planes"].values())
     assert res.warnings == []
     # the line the two planes of each port see, against Hammerstad-Jensen
-    from pyff.analytic import microstrip_z0
+    # at the eps_eff they fit (the band is 1.2-6 GHz: 3.44 against a
+    # static 3.26). Read against the static Z0 it was 1 % high until the
+    # strip edges got their own lines: the edge bias, 4 % low, had hidden
+    # the dispersion
+    from pyff.analytic import microstrip_z0_dispersed
     for p in res.quality["port_planes"].values():
-        assert p["line_z0_ohm"] == pytest.approx(
-            microstrip_z0(3.0 / 1.6, 4.3), rel=0.02)
+        assert p["line_z0_ohm"] == pytest.approx(microstrip_z0_dispersed(
+            3.0 / 1.6, 4.3, p["line_eps_eff"]), rel=0.02)
 
 
 def _quarter_turn(g):
@@ -428,15 +432,16 @@ def test_ffdtd_stripline_on_thin_layers(tmp_path):
     k = 1.0 / np.cosh(np.pi * 0.2 / (2 * b))
     cohn = 30 * np.pi / np.sqrt(4.5) * ellipk(k * k) / ellipk(1 - k * k)
     assert cohn == pytest.approx(47.79, abs=0.05)
-    # low by the third of a cell a PEC edge on a mesh line adds: 46.4
-    assert all(0.955 * cohn < z < cohn for z in z0), z0
+    # 46.4 (-3 %) while a line sat on each edge of the strip, which acts a
+    # third of a cell wider; 47.9 (+0.3 %) with the edges between lines
+    assert all(z == pytest.approx(cohn, rel=0.02) for z in z0), z0
 
 
 @pytest.mark.gpu
 def test_ffdtd_line_probes_read_the_line_the_ports_read(tmp_path):
     """Two passive planes in the middle of a line give its Z0 and
-    eps_eff without a port there: what the bridge3090 pair is gated on
-    now that its ports sit on F.Cu, past a via at each end."""
+    eps_eff without a port there: for a line whose ports sit past vias,
+    as the bridge3090 pair's do on F.Cu."""
     from pyff.run_board_ffdtd import line_probe, solve_geometry_ffdtd
     ok, reason = available_backends()["ffdtd"]
     if not ok:
@@ -449,8 +454,7 @@ def test_ffdtd_line_probes_read_the_line_the_ports_read(tmp_path):
     at = out["meta"]["line_probes"]["101"]
     ports = [p["line_z0_ohm"] for p in out["meta"]["port_planes"].values()]
     assert at["line_eps_eff"] == pytest.approx(4.5, rel=0.02)
-    # mid-line the cells are 0.5-0.6 mm, by the ports 0.1-0.2: the edge
-    # bias of the strip (p47) is a little larger there - 45.6 vs 46.4
+    # mid-line the cells are 0.5-0.6 mm, by the ports 0.1-0.2
     assert at["line_z0_ohm"] == pytest.approx(np.mean(ports), rel=0.02)
-    assert 0.94 * 47.79 < at["line_z0_ohm"] < 47.79        # Cohn
+    assert at["line_z0_ohm"] == pytest.approx(47.79, rel=0.03)   # Cohn
     assert "pair_zdiff_ohm" not in at

@@ -109,10 +109,11 @@ def _guide_heavy_board():
 
 
 class TestGuideLinesDoNotPileUp:
-    def _spec(self):
+    def _spec(self, pin_edges=True):
         g, ports = _guide_heavy_board()
         return build_board_simspec(g, ports, excite_port=1, fmax_hz=6e9,
-                                   name="fan", refine_nets=["SIG"])
+                                   name="fan", refine_nets=["SIG"],
+                                   pin_edges=pin_edges)
 
     def test_no_cell_below_a_twentieth_of_the_trace(self):
         """StickHub reached W / 60, which made 36 M cells and 5 fs."""
@@ -144,6 +145,28 @@ class TestGuideLinesDoNotPileUp:
             assert p.x_mm in spec.grid_x
             assert p.y_mm - W / 2 in spec.grid_y
             assert p.y_mm + W / 2 in spec.grid_y
+
+    def test_unpinned_edges_keep_their_one_third_pair(self):
+        """GPU FDTD (pin_edges=False): the feed plane is a line. A side of
+        the port is a line, or, if the trace's edge there gets the 1/3-2/3
+        pair, not: a line on the edge would undo the pair (p47). Port 1's
+        trace has both edges, port 2's only the upper one."""
+        g, ports = _guide_heavy_board()
+        spec = self._spec(pin_edges=False)
+        gy = np.asarray(spec.grid_y)
+        res = W / 6
+
+        def on(v):
+            return np.abs(gy - v).min() < 1e-6
+        paired = []
+        for p in ports:
+            assert p.x_mm in spec.grid_x
+            for edge, inside in ((p.y_mm - W / 2, 1), (p.y_mm + W / 2, -1)):
+                pair = (on(edge + inside * res / 3)
+                        and on(edge - inside * 2 * res / 3))
+                assert on(edge) != pair, (p.number, edge)
+                paired.append(pair)
+        assert paired == [True, True, False, True]
 
     def test_port_along_y_gets_its_box_on_the_grid(self):
         g, ports = _guide_heavy_board()
