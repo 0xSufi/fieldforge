@@ -39,7 +39,7 @@ Gates: rung down, passive (sv <= 1.005), reciprocal (<= 0.02). Zdiff
 from the line probes is listed against Cohn, not gated since
 2026-12-22: with no port on In2 nothing ties In1 to In3 near the line
 (one GND via in the cutout, far off), and the probes, which read V
-against In1, give 122.9 (-6.9 %) with eps_eff right (4.49); the same
+against In1, give 125.1 (-5.3 %) with eps_eff right (4.49); the same
 probes on a synthetic pair whose planes are tied at its ports read -3.9 %,
 the strip-edge bias of p47. The pair's Zdiff is gated in p39 (MoM) and
 thin-layer striplines in p47. Needs KiCad, the bridge3090

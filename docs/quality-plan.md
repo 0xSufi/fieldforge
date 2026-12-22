@@ -951,8 +951,8 @@ Striplines against Cohn (`reports/p47_sheets.json`, 35 um copper):
 | w 0.5, h 0.8 | / 4.467 | 59.0 vs 60.5 (-2.5 %) |
 
 What is left is the mesh across the strip: its edges sit on mesh lines,
-and a PEC edge on a line acts about a third of a cell wider. Not
-corrected; it would move every result again.
+and a PEC edge on a line acts about a third of a cell wider. Corrected
+on 2026-12-22 (below).
 
 Microstrip (p43): eps_eff from two lengths 3.567 -> 3.341 against a
 static 3.26 (dispersion accounts for the rest), port-plane Z0 51.6-52.3
@@ -1039,3 +1039,51 @@ The design itself: no GND via within 4 mm of any of the pair's four
 signal vias (the nearest at the connector end is 7 mm away, then 21 mm),
 so at each layer change the return current has no short path between
 the planes. Worth knowing whatever the solver says.
+
+## Strip edges between mesh lines (2026-12-22)
+
+Every GPU FDTD impedance read 2.5 to 4.6 % low. The mesher gave each
+axis-aligned edge of a signal trace its 1/3-2/3 pair (a line a third of
+a cell inside, one two thirds outside), and then also a line on the edge
+itself: the polygon's bounding line and the port's side lines, both
+pinned. The copper's last row of nodes then sat on the edge, which in
+FDTD acts a third of a cell wider, and the pair did nothing.
+
+`GridSpec.pin_edges=False` (the GPU FDTD board path) leaves out a
+bounding or port-side line wherever the edge has its pair; the feed
+plane stays a line. openEMS keeps `pin_edges=True` - its ports and metal
+want the box on the grid (its stripline went +3.8 % and its port
+mismatched without), and every banked simspec is bitwise unchanged.
+
+Striplines against Cohn (`reports/p47_sheets.json`, gates now two-sided,
+3 %):
+
+| line | image Z0 before / now | port-plane Z0 now |
+|---|---|---|
+| w 0.11, h 0.19 | -4.4 / -1.8 % | -0.5 % |
+| w 0.2, h 0.19 | -4.6 / -1.3 % | +0.3 % |
+| w 0.5, h 0.19 | -3.6 / +0.2 % | +2.5 % |
+| w 0.5, h 0.8 | -2.5 / -0.1 % | +0.8 % |
+
+eps_eff, passivity and reciprocity unchanged. The meshes are smaller:
+without a line on the edge the grading around it goes too (the 3 mm
+microstrip of the end-to-end test: 651k cells to 413k).
+
+The microstrip end-to-end test had passed against Hammerstad-Jensen's
+static Z0 (51.1) at 51.6. Its planes fit over 1.2-6 GHz, where eps_eff
+is 3.44 against a static 3.26; carried there by the power-current model
+(`analytic.microstrip_z0_dispersed`) the reference is 53.9, and the old
+mesh read 4.3 % low - the edge bias had hidden the dispersion. Now 53.2,
+-1.2 %; the test gates on the dispersed value.
+
+Not re-run on the new mesh: validation drivers that build their own
+simspec (p42, p43, p44) keep `pin_edges=True` and their banked numbers;
+the older GPU board reports were already stale (see above).
+
+**bridge3090 pair on the new mesh** (`reports/p48_pair_fdtd.json`): 2.41
+Mcells for 4.76, 522 s for 2170. Reciprocal 0.0006, passive (sv 0.980).
+Line-probe Zdiff 125.1 (-5.3 % vs Cohn; 122.9 before), still listed,
+not gated. The connector-end F.Cu stub is 0.16 mm of uniform line on
+this mesh (0.54 before), too short for a second plane: those ports, like
+the capacitor-end ones, are measured at their near plane. SDD21 moves by
+at most 0.3 dB.

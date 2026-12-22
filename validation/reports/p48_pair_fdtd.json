@@ -14,7 +14,7 @@
   "passivity_sv": 0.98711,
   "note": "commit f51abb9: capacitor-end ports on In2, 0.39 mm past their vias"
  },
- "cells": 4757340,
+ "cells": 2411288,
  "ports": [
   {
    "number": 1,
@@ -51,54 +51,46 @@
  ],
  "ring_down": {
   "steps": [
-   796160,
-   756352,
-   756352,
-   756352
+   432000,
+   388800,
+   388800,
+   388800
   ],
   "end_db": [
-   -75.8,
-   -72.2,
-   -72.9,
-   -75.3
+   -76.1,
+   -71.8,
+   -72.5,
+   -72.2
   ],
   "rung_down": true,
   "source_done": true
  },
- "passivity_sv": 0.98092,
- "recip": 0.00104,
+ "passivity_sv": 0.98012,
+ "recip": 0.00056,
  "port_planes": {
   "1": {
-   "plane_mm": 0.277,
-   "plane2_mm": 0.383,
-   "plane_heights": 1.49,
-   "uniform_mm": 0.5377,
-   "moved": true,
-   "line_z0_ohm": 85.39,
-   "line_eps_eff": 3.438,
-   "coupled_with": []
+   "plane_mm": 0.158,
+   "plane_heights": 0.85,
+   "uniform_mm": 0.1584,
+   "moved": false
   },
   "2": {
    "plane_mm": 0.041,
    "plane_heights": 0.22,
-   "uniform_mm": 0.0409,
+   "uniform_mm": 0.0,
    "moved": false
   },
   "3": {
    "plane_mm": 0.041,
    "plane_heights": 0.22,
-   "uniform_mm": 0.0409,
+   "uniform_mm": 0.0,
    "moved": false
   },
   "4": {
-   "plane_mm": 0.277,
-   "plane2_mm": 0.383,
-   "plane_heights": 1.49,
-   "uniform_mm": 0.5377,
-   "moved": true,
-   "line_z0_ohm": 85.38,
-   "line_eps_eff": 3.437,
-   "coupled_with": []
+   "plane_mm": 0.158,
+   "plane_heights": 0.85,
+   "uniform_mm": 0.1584,
+   "moved": false
   }
  },
  "line_probes": {
@@ -106,27 +98,27 @@
    "plane_mm": 1.302,
    "plane2_mm": 2.906,
    "plane_heights": 5.9,
-   "uniform_mm": 15.4272,
+   "uniform_mm": 27.0169,
    "moved": true,
-   "line_z0_ohm": 61.51,
-   "line_eps_eff": 4.494,
+   "line_z0_ohm": 62.59,
+   "line_eps_eff": 4.49,
    "coupled_with": [
     102
    ],
-   "pair_zdiff_ohm": 122.9
+   "pair_zdiff_ohm": 125.05
   },
   "102": {
    "plane_mm": 1.302,
    "plane2_mm": 2.906,
    "plane_heights": 5.9,
-   "uniform_mm": 15.4272,
+   "uniform_mm": 27.0169,
    "moved": true,
-   "line_z0_ohm": 61.44,
+   "line_z0_ohm": 62.54,
    "line_eps_eff": 4.493,
    "coupled_with": [
     101
    ],
-   "pair_zdiff_ohm": 122.9
+   "pair_zdiff_ohm": 125.05
   }
  },
  "cross_section": {
@@ -136,67 +128,67 @@
   "er": 4.5
  },
  "zdiff_cohn_ohm": 131.98,
- "zdiff_line_probes_ohm": 122.9,
+ "zdiff_line_probes_ohm": 125.05,
  "zdiff_image": [
   {
    "f_ghz": 2.84,
-   "z_ohm": 76.7,
-   "n": 26
+   "z_ohm": 79.1,
+   "n": 27
   },
   {
-   "f_ghz": 4.86,
-   "z_ohm": 42.2,
-   "n": 23
+   "f_ghz": 4.87,
+   "z_ohm": 44.0,
+   "n": 24
   }
  ],
  "mom_zdiff_ohm": 135.89,
  "dd": [
   {
    "f_ghz": 1.496,
-   "sdd21_db": -0.98,
-   "sdd11_db": -10.0,
+   "sdd21_db": -1.0,
+   "sdd11_db": -9.8,
    "mom_f_ghz": 1.461,
    "mom_sdd21_db": -0.61
   },
   {
    "f_ghz": 2.005,
-   "sdd21_db": -1.41,
-   "sdd11_db": -7.5,
+   "sdd21_db": -1.37,
+   "sdd11_db": -7.7,
    "mom_f_ghz": 1.965,
    "mom_sdd21_db": -0.46
   },
   {
    "f_ghz": 2.993,
-   "sdd21_db": -0.63,
-   "sdd11_db": -16.2,
+   "sdd21_db": -0.58,
+   "sdd11_db": -18.2,
    "mom_f_ghz": 2.974,
    "mom_sdd21_db": -0.74
   },
   {
    "f_ghz": 3.995,
-   "sdd21_db": -3.26,
-   "sdd11_db": -3.6,
+   "sdd21_db": -3.13,
+   "sdd11_db": -3.8,
    "mom_f_ghz": 3.983,
    "mom_sdd21_db": -0.89
   },
   {
    "f_ghz": 4.998,
-   "sdd21_db": -2.67,
-   "sdd11_db": -4.5,
+   "sdd21_db": -2.47,
+   "sdd11_db": -4.8,
    "mom_f_ghz": 4.991,
    "mom_sdd21_db": -0.89
   },
   {
    "f_ghz": 6.0,
-   "sdd21_db": -4.95,
-   "sdd11_db": -2.4,
+   "sdd21_db": -4.67,
+   "sdd11_db": -2.5,
    "mom_f_ghz": 6.0,
    "mom_sdd21_db": -1.26
   }
  ],
  "mom_listed": true,
- "wall_s": 2170.2,
- "zdiff_err_pct": -6.88,
+ "wall_s": 521.8,
+ "zdiff_err_pct": -5.25,
  "gates": {
   "rung_down": true,
   "passive": true,
