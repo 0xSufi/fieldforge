@@ -979,3 +979,63 @@ dispersion on); the dual-GPU path shares the changed core but was not
 re-run (workstation3's GPU0 is faulted). The step cap per excitation is
 raised from 600000 to 1000000, since this pair needs 677k.
 
+
+## A port past a via (2026-12-22)
+
+The bridge3090 pair stayed 6 % non-reciprocal (0.061) after the sheet
+fix. The fields were not the cause: with the voltage read on each feed
+column, the transfer voltages of ports 1 and 2 agree to 0.980 at every
+frequency from 1 to 6 GHz. Ruled out on a synthetic F.Cu-via-In2 board,
+each reciprocal to 0.002-0.006: a short F.Cu segment, 0.11 mm traces,
+lossy dielectric, a coupled pair, connector pads behind the ports, ports
+pointing -x or along y, no stitching vias, eight planes with through
+vias, a via and stub behind the In2 ports. On the real board, adding 16
+GND stitching vias left it at 0.057.
+
+Cut down to its capacitor end, the board was 0.118 non-reciprocal and
+not passive (1.085); without the capacitor vias and F.Cu tracks, 0.026.
+The two capacitor-end ports sat on In2, 0.39 mm past their vias. The
+F.Cu track from pad to via runs at 1 in 12; the port walker wanted 1 in
+20 and went on through the via, so the via, the track and both pads
+(0.25 mm apart, P to N) hung off the feeds, half cleared.
+
+- **The walker stays on its layer** (`extract._walk`): an axis-aligned
+  run there first, then one within 1 in 8 of an axis, and only then
+  through a via, as before.
+- **The slide off a pad follows the track** (`refine_port_sites`): a
+  slide position off the copper is moved back onto the middle of the
+  track, a width at most, where the cut across the copper is a bare
+  track's. It also sites cp_main_pitch P6, which had "no site with
+  reference coverage" (23 um over; its MoM result is unchanged to four
+  places).
+
+Only those ports move in the 16 bundled cases. The MoM model of the
+pair and of bridge_p is unchanged (its ports are on the vias), so p39
+and p45 stand.
+
+**bridge3090 pair, all four ports on F.Cu** (`reports/p48_pair_fdtd.json`):
+reciprocal to 0.001, passive (sv 0.981), rung down in 637-756k steps.
+It is now the network from connector pad to capacitor pad, both layer
+changes included: |SDD11| reaches -2.4 dB at 6 GHz and SDD21 is -0.6 to
+-1.4 dB to 3 GHz, -2.7 to -5.0 dB above. The MoM's SDD21 next to it is
+the In2 corridor between the vias, not the same network.
+
+No port is on In2 now, so the pair's Zdiff is read by **line probes**
+(`run_board_ffdtd.line_probe`, `port_planes.plan_probes`): two passive
+planes on each trace, fitted like port planes, nothing put into the
+board. On the synthetic unstitched pair they read eps_eff 4.487 (4.5)
+and Zdiff 126.9 for Cohn 132.0 (-3.9 %, the strip-edge bias of p47).
+On bridge3090, 0.7 mm from the unstitched capacitor vias they read
+eps_eff 4.69 and Zdiff 122.9. Moved 4 mm on (planes 3.6 and 5.2 mm from
+the vias), eps_eff is right (4.49) but Zdiff is still 122.9 (-6.9 %).
+That is not the strip-edge bias alone: the probes read V against In1,
+and with no port on In2 nothing ties In1 to In3 near the line (one GND
+via, in the cutout, far off), so the two planes carry some of the
+pair's return unequally. Zdiff is listed in p48, not gated; the pair's
+Zdiff is gated in p39 (MoM, +3.0 %) and thin-layer striplines in p47.
+p48 gates reciprocity, passivity and ring-down.
+
+The design itself: no GND via within 4 mm of any of the pair's four
+signal vias (the nearest at the connector end is 7 mm away, then 21 mm),
+so at each layer change the return current has no short path between
+the planes. Worth knowing whatever the solver says.
