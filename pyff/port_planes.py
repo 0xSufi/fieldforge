@@ -153,6 +153,38 @@ def plan(ports, mat, lx, ly, lz):
     return out
 
 
+def plan_probes(probes, mat, lx, ly, lz):
+    """[PortPlane] for line probes: the first plane NEAR cells on from
+    the probe, where uniform_cells starts comparing, the second at least
+    1.5 board heights and two cells further, inside the uniform part.
+    p2 = 0 where the line is not uniform that far. Put probes well clear
+    of vias: 0.7 mm from bridge3090's unstitched through vias the pair
+    read eps_eff 4.69 in a 4.5 dielectric and Zdiff 7 % low."""
+    lx, ly = np.asarray(lx, float), np.asarray(ly, float)
+    groups = _groups(probes, lx, ly)
+    cells = {p.number: uniform_cells(p, mat, lx, ly, np.asarray(lz, float))
+             for p in probes}
+    out = []
+    for p in probes:
+        axis, sign, i = _feed(p, lx, ly)
+        line = lx if axis == 0 else ly
+        h = abs(p.z_hi_mm - p.z_lo_mm)
+        n = min(cells[q] for q in groups[p.number])
+        x = np.abs(line[i + sign * np.arange(max(n, NEAR) + 1)] - line[i])
+        far = [c for c in range(NEAR + 2, n + 1)
+               if x[c] - x[NEAR] >= (D2_H - D1_H) * h]
+        p2 = far[0] if far else 0
+
+        def mid(c):
+            a = i + sign * c
+            return sign * (0.5 * (line[a] + line[a + 1]) - line[i])
+        out.append(PortPlane(p.number, NEAR, p2, round(float(x[-1]), 4),
+                             round(h, 4), groups[p.number],
+                             d_mm=(0.0, float(x[NEAR]), float(x[p2])),
+                             h_mm=(float(mid(NEAR)), float(mid(p2)))))
+    return out
+
+
 def with_planes(ports, planes):
     """GpuPorts measuring at p1, plus a passive probe entry at p2."""
     by = {pl.number: pl for pl in planes}
@@ -209,6 +241,71 @@ def _fit_lc(x1, x2, i1, i2, w, d1, d2, h1, h2):
     return lm, cm
 
 
+def _grab(results, key, group, off=0):
+    """(nf, len(group), excitations) of one port quantity."""
+    return np.stack([np.stack([r["ports"][off + n][key] for r in results],
+                              -1) for n in group], 1)
+
+
+def _fit_group(results, pl, w, half_step, band):
+    """V, I at a group's first planes and the group's (L, C) per mm from
+    its two planes."""
+    grp = pl.group
+    v1 = _grab(results, "V", grp)
+    c1 = _grab(results, "I", grp) * half_step
+    v2 = _grab(results, "V", grp, PROBE)
+    c2 = _grab(results, "I", grp, PROBE) * half_step
+    (_dr, d1, d2), (h1, h2) = pl.d_mm, pl.h_mm
+    lm, cm = _fit_lc(v1[band], v2[band], c1[band], c2[band],
+                     w[band], d1, d2, h1, h2)
+    return v1, c1, lm, cm
+
+
+def _line_info(by, grp, lm, cm):
+    """Per port of a group: the planes used and the line they measured."""
+    z0 = np.sqrt(np.diag(lm).real / np.diag(cm).real) * 376.730313668
+    eeff = np.diag(lm @ cm).real * 299.792458e9 ** 2
+    zdiff = None
+    if len(grp) == 2:
+        # odd mode of the two lines: L11 - L12 over C11 - C12
+        lo = (lm[0, 0] + lm[1, 1] - lm[0, 1] - lm[1, 0]).real / 2
+        co = (cm[0, 0] + cm[1, 1] - cm[0, 1] - cm[1, 0]).real / 2
+        zdiff = round(2 * float(np.sqrt(lo / co)) * 376.730313668, 2)
+    info = {}
+    for q, m in enumerate(grp):
+        info[m] = {"plane_mm": round(by[m].d_mm[1], 3),
+                   "plane2_mm": round(by[m].d_mm[2], 3),
+                   "plane_heights": round(by[m].d_mm[1]
+                                          / by[m].height_mm, 2),
+                   "uniform_mm": by[m].uniform_mm, "moved": True,
+                   "line_z0_ohm": round(float(z0[q]), 2),
+                   "line_eps_eff": round(float(eeff[q]), 3),
+                   "coupled_with": [x for x in grp if x != m]}
+        if zdiff is not None:
+            info[m]["pair_zdiff_ohm"] = zdiff
+    return info
+
+
+def line_constants(results, planes, dt_s, fit_band_hz):
+    """{number: line} from probes alone (with_planes of probe GpuPorts):
+    Z0, eps_eff and, for two lines side by side, Zdiff of the line the
+    planes sit on. Planes with no second plane are left out."""
+    freq = np.asarray(results[0]["freq_hz"], float)
+    w = 2 * np.pi * freq
+    half_step = np.exp(0.5j * w * dt_s)[:, None, None]
+    band = (freq >= fit_band_hz[0]) & (freq <= fit_band_hz[1])
+    by = {pl.number: pl for pl in planes}
+    info, done = {}, set()
+    for pl in planes:
+        if pl.number in done or not pl.p2 or any(
+                not by[m].p2 for m in pl.group):
+            continue
+        done.update(pl.group)
+        _v, _c, lm, cm = _fit_group(results, pl, w, half_step, band)
+        info.update(_line_info(by, pl.group, lm, cm))
+    return info
+
+
 def s_matrix_at_ports(results, planes, dt_s, fit_band_hz):
     """(freq, S, info) from solves of with_planes(...) ports: waves
     measured at the far planes, S = B A^-1 referred to the plane NEAR
@@ -224,11 +321,6 @@ def s_matrix_at_ports(results, planes, dt_s, fit_band_hz):
     v0 = np.zeros((len(freq), len(nums), ne), complex)
     i0 = np.zeros_like(v0)
 
-    def grab(key, group, off=0):
-        return np.stack([np.stack([r["ports"][off + n][key]
-                                   for r in results], -1)
-                         for n in group], 1)
-
     band = (freq >= fit_band_hz[0]) & (freq <= fit_band_hz[1])
     info, done = {}, set()
     for n in nums:
@@ -238,41 +330,20 @@ def s_matrix_at_ports(results, planes, dt_s, fit_band_hz):
         grp = pl.group if pl.p2 else (n,)
         done.update(grp)
         rows = [pos[m] for m in grp]
-        v1, c1 = grab("V", grp), grab("I", grp) * half_step
         if not pl.p2:
-            v0[:, rows], i0[:, rows] = v1, c1
+            v0[:, rows] = _grab(results, "V", grp)
+            i0[:, rows] = _grab(results, "I", grp) * half_step
             info[n] = {"plane_mm": round(pl.d_mm[1], 3),
                        "plane_heights": round(pl.d_mm[1]
                                               / pl.height_mm, 2),
                        "uniform_mm": pl.uniform_mm, "moved": False}
             continue
-        v2 = grab("V", grp, PROBE)
-        c2 = grab("I", grp, PROBE) * half_step
-        (dr, d1, d2), (h1, h2) = pl.d_mm, pl.h_mm
-        lm, cm = _fit_lc(v1[band], v2[band], c1[band], c2[band],
-                         w[band], d1, d2, h1, h2)
+        v1, c1, lm, cm = _fit_group(results, pl, w, half_step, band)
+        (dr, d1, _d2), (h1, _h2) = pl.d_mm, pl.h_mm
         j1 = c1 + 1j * w[:, None, None] * (h1 - d1) * (cm @ v1)
         back = _step(lm, cm, w, d1 - dr) @ np.concatenate([v1, j1], 1)
         v0[:, rows], i0[:, rows] = back[:, :len(grp)], back[:, len(grp):]
-        z0 = np.sqrt(np.diag(lm).real / np.diag(cm).real) * 376.730313668
-        eeff = np.diag(lm @ cm).real * 299.792458e9 ** 2
-        zdiff = None
-        if len(grp) == 2:
-            # odd mode of the two lines: L11 - L12 over C11 - C12
-            lo = (lm[0, 0] + lm[1, 1] - lm[0, 1] - lm[1, 0]).real / 2
-            co = (cm[0, 0] + cm[1, 1] - cm[0, 1] - cm[1, 0]).real / 2
-            zdiff = round(2 * float(np.sqrt(lo / co)) * 376.730313668, 2)
-        for q, m in enumerate(grp):
-            info[m] = {"plane_mm": round(by[m].d_mm[1], 3),
-                       "plane2_mm": round(by[m].d_mm[2], 3),
-                       "plane_heights": round(by[m].d_mm[1]
-                                              / by[m].height_mm, 2),
-                       "uniform_mm": by[m].uniform_mm, "moved": True,
-                       "line_z0_ohm": round(float(z0[q]), 2),
-                       "line_eps_eff": round(float(eeff[q]), 3),
-                       "coupled_with": [x for x in grp if x != m]}
-            if zdiff is not None:
-                info[m]["pair_zdiff_ohm"] = zdiff
+        info.update(_line_info(by, grp, lm, cm))
     r = np.array([results[0]["ports"][n]["r_ohm"]
                   for n in nums])[None, :, None] / 376.730313668
     a = (v0 + i0 * r) / (2 * np.sqrt(r))

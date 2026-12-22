@@ -61,16 +61,36 @@ def open_grid(spec, air_wavelengths=AIR_WAVELENGTHS,
             for ax in (spec.grid_x, spec.grid_y, spec.grid_z)]
 
 
-def _with_planes(geometry, grid, gports, fmax_hz):
-    """(planes, ports to solve with): pyff.port_planes on this board."""
+def line_probe(geometry, number, x_mm, y_mm, layer, ref_layer,
+               direction, width_mm):
+    """A place to measure a line from inside: two passive planes on the
+    trace at (x_mm, y_mm) of layer, toward direction, against ref_layer.
+    Nothing is put into the board. number: above the port numbers and
+    below pyff.port_planes.PROBE."""
+    from .ffdtd_solver import GpuPort
+    z = geometry.stackup.copper_sheet_z_nm
+    return GpuPort(number, x_mm, y_mm, z(layer) / 1e6, z(ref_layer) / 1e6,
+                   direction=direction, width_mm=width_mm, probe=True)
+
+
+def _with_planes(geometry, grid, gports, fmax_hz, probes=()):
+    """(planes, ports to solve with, probe planes): pyff.port_planes on
+    this board; line probes (line_probe) planned the same way, apart."""
     from .ffdtd_driver import grid_tables_from_lines
     from .ffdtd_solver import rasterize_materials
-    from .port_planes import plan, with_planes
+    from .port_planes import (MAX_PORT_ENTRIES, plan, plan_probes,
+                              with_planes)
     mat, _eps, _kap = rasterize_materials(
         geometry, grid_tables_from_lines(*grid), *grid,
         loss_f0_hz=0.5 * fmax_hz)
-    planes = plan(gports, np.asarray(mat), *grid)
-    return planes, with_planes(gports, planes)
+    mat = np.asarray(mat)
+    planes = plan(gports, mat, *grid)
+    pplanes = plan_probes(list(probes), mat, *grid) if probes else []
+    solve = with_planes(gports, planes) + with_planes(list(probes), pplanes)
+    if len(solve) > MAX_PORT_ENTRIES:
+        raise ValueError(f"{len(solve)} measuring planes, the engine "
+                         f"takes {MAX_PORT_ENTRIES}: fewer line probes")
+    return planes, solve, pplanes
 
 
 def _s_at_ports(solver, results, planes, fmax_hz):
@@ -92,7 +112,7 @@ def _ring_down(results):
 def solve_geometry_ffdtd(geometry, nets: list[str], out_dir: Path,
                          fmax_hz: float, name: str, ref_layer=None,
                          nsteps=MAX_STEPS, end_db=END_DB,
-                         progress=print) -> dict:
+                         progress=print, line_probes=()) -> dict:
     """Clipped BoardGeometry -> S-parameters through the GPU engine.
 
     Each excitation runs until the ports have rung down to end_db,
@@ -100,7 +120,11 @@ def solve_geometry_ffdtd(geometry, nets: list[str], out_dir: Path,
 
     The geometry-level entry point (no KiCad): run_ffdtd extracts and
     calls this; pyff.run_request calls it with geometry the panel
-    already extracted. Writes <name>-ffdtd.sNp + report-ffdtd.json."""
+    already extracted. Writes <name>-ffdtd.sNp + report-ffdtd.json.
+
+    line_probes (line_probe): lines measured from inside as well, in
+    meta["line_probes"] - for a line whose ports sit past vias or
+    other discontinuities, where the port planes cannot read it."""
     from .board_sim import (build_board_simspec, ports_from_geometry,
                             require_port_returns)
     from .ffdtd_solver import FfdtdBoardSolver
@@ -118,8 +142,9 @@ def solve_geometry_ffdtd(geometry, nets: list[str], out_dir: Path,
     progress(f"mesh: {len(lx)}x{len(ly)}x{len(lz)} = "
              f"{cells / 1e6:.2f} Mcells (air + absorber outside the "
              f"board included), {len(bports)} ports")
-    planes, gports = _with_planes(geometry, (lx, ly, lz),
-                                  gpu_ports_from_spec(spec), fmax_hz)
+    planes, gports, pplanes = _with_planes(
+        geometry, (lx, ly, lz), gpu_ports_from_spec(spec), fmax_hz,
+        line_probes)
     solver = FfdtdBoardSolver(geometry, lx, ly, lz, gports,
                               fmax_hz=fmax_hz, cpml_depth=ABSORBER_CELLS)
     progress(f"at least {solver.source_steps()} steps per excitation "
@@ -136,6 +161,12 @@ def solve_geometry_ffdtd(geometry, nets: list[str], out_dir: Path,
         results.append(r)
     wall = time.time() - t0
     freq, s, at = _s_at_ports(solver, results, planes, fmax_hz)
+    probed = {}
+    if pplanes:
+        from .port_planes import line_constants
+        probed = line_constants(
+            results, pplanes, getattr(solver, "helper", solver).t.dt_seconds,
+            (0.2 * fmax_hz, fmax_hz))
 
     from mom.touchstone import write_touchstone
     ts = out_dir / f"{name}-ffdtd.s{len(bports)}p"
@@ -149,6 +180,7 @@ def solve_geometry_ffdtd(geometry, nets: list[str], out_dir: Path,
             "plane_ties": {str(k): v for k, v in getattr(
                 getattr(solver, "helper", solver), "plane_ties",
                 {}).items()},
+            "line_probes": {str(k): v for k, v in probed.items()},
             "ports": len(bports), "wallclock_s": round(wall, 1),
             "touchstone": ts.name}
     progress(f"ffdtd total {wall:.0f}s -> {ts.name}")
@@ -224,8 +256,9 @@ def run_from_simspec(spec_path: Path, out_dir: Path, nsteps=None,
     cells = (len(lx) - 1) * (len(ly) - 1) * (len(lz) - 1)
     progress(f"simspec {spec.name}: {cells / 1e6:.2f} Mcells, "
              f"{len(spec.ports)} ports, engine {engine}")
-    planes, gports = _with_planes(spec.geometry, (lx, ly, lz),
-                                  gpu_ports_from_spec(spec), spec.fmax_hz)
+    planes, gports, _ = _with_planes(spec.geometry, (lx, ly, lz),
+                                     gpu_ports_from_spec(spec),
+                                     spec.fmax_hz)
     if engine == "dual":
         from .dual_board import DualBoardSolver
         solver = DualBoardSolver(spec.geometry, lx, ly, lz, gports,

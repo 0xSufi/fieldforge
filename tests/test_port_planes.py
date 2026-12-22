@@ -201,3 +201,18 @@ def test_probes_do_not_touch_the_board():
     assert [p.number for p in ports] == [1, 2, 1001, 1002]
     assert ports[0].plane_cells == a[0].p1
     assert ports[2].plane_cells == a[0].p2
+
+
+def test_line_probes_start_two_cells_in_and_need_room():
+    """Planes start NEAR cells on, where the uniform part is checked
+    from; the second 1.5 heights further, or none."""
+    probe = GpuPort(101, 10.0, 0.0, 0.0, 1.6, "+x", 2.0, probe=True)
+    (a,) = pp.plan_probes([probe], board(), LX, LY, LZ)
+    assert a.p1 == pp.NEAR and a.p2 > a.p1 + 1
+    assert a.d_mm[1] == pytest.approx(0.4)
+    assert a.d_mm[2] - a.d_mm[1] >= 1.5 * 1.6
+    assert all(p.probe for p in pp.with_planes([probe], [a]))
+    m = board()
+    m[60:, :, 4] = 0                         # the trace ends 2 mm on
+    (b,) = pp.plan_probes([probe], m, LX, LY, LZ)
+    assert b.p2 == 0
