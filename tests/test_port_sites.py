@@ -3,7 +3,7 @@
 
 import math
 
-from pyff.extract import _pads_by_layer, _Seg, walk_to_port_site
+from pyff.extract import _pads_by_layer, _Seg, _walk, walk_to_port_site
 
 W = 200_000        # 0.2 mm trace
 TOL = 1_000
@@ -83,6 +83,39 @@ class TestWalker:
         site = walk_to_port_site(segs, (0, 0), TOL)
         assert site is not None and site[2] == "+y"
         assert abs(site[0] - r) <= 1
+
+
+def on(layer, sx, sy, ex, ey, w=110_000):
+    return _Seg(sx, sy, ex, ey, layer=layer, width=w)
+
+
+class TestViaInTheWalk:
+    """bridge3090 NV12_L0L0, capacitor end: pad, 1.1 mm of track at 1 in
+    12 on F.Cu, a via, then 30 mm straight on In2. The strict rule walked
+    through the via and set the port 0.4 mm past it, the via and the
+    F.Cu track hanging off its feed: the pair read 6 % non-reciprocal."""
+
+    def test_near_axis_track_before_a_via_hosts_the_port(self):
+        segs = [on(0, 0, 0, 92_000, 1_125_000),            # 1 in 12
+                on(1, 92_000, 1_125_000, 92_000, 31_000_000)]
+        (x, y, direction, *_), host, walked = _walk(segs, (0, 0), TOL)
+        assert host.layer == 0 and walked == 0
+        assert direction == "+y"
+        assert (x, y) == (0, int(1.5 * 110_000))
+
+    def test_steep_track_before_a_via_still_walks_through(self):
+        segs = [on(0, 0, 0, 600_000, 1_000_000),           # 31 degrees
+                on(1, 600_000, 1_000_000, 600_000, 31_000_000)]
+        (x, y, direction, *_), host, _w = _walk(segs, (0, 0), TOL)
+        assert host.layer == 1 and direction == "+y"
+        assert x == 600_000
+
+    def test_straight_run_on_the_same_layer_beats_a_near_axis_one(self):
+        segs = [on(0, 0, 0, 92_000, 1_125_000),
+                on(0, 92_000, 1_125_000, 92_000, 9_000_000)]
+        (x, y, *_), host, _w = _walk(segs, (0, 0), TOL)
+        assert host is segs[1]
+        assert y == 1_125_000 + int(1.5 * 110_000)
 
 
 class _Id:
@@ -319,3 +352,34 @@ class TestPortsHaveAReturn:
 
     def test_a_pad_longer_than_the_slide_keeps_the_first_site(self):
         assert self._with_pad(4.0)[0] == (1.0, "B.Cu")
+
+    def test_off_the_pad_along_a_track_a_few_degrees_off_the_axis(self):
+        """bridge3090 NV12 capacitor end: the 0.11 mm track leaves the
+        pad's centre at 1 in 12, so by the pad's end it is 0.7 of a width
+        off the slide's axis and no site along it was on the track."""
+        from shapely.geometry import LineString, box
+
+        from pyff.extract import ExtractionReport, refine_port_sites
+        from pyff.model import (CopperLayerGeometry, Polygon, PortSpec)
+        g = self._board(("GND", -5, 25, -5, 5))
+        mm, w = self.MM, 110_000
+
+        def poly(shape):
+            return Polygon(outline=tuple(
+                (int(x), int(y)) for x, y in shape.exterior.coords[:-1]))
+        pad = box(0, -0.175 * mm, 1.4 * mm, 0.175 * mm)
+        track = LineString([(0.7 * mm, 0), (2.52 * mm, 0.152 * mm)]).buffer(
+            w / 2, cap_style=2)
+        port = PortSpec("P1", int(0.7 * mm + 1.5 * w), 0, "F.Cu", "S",
+                        direction="+x", width_nm=w, site_kind="trace_end")
+        rep = ExtractionReport()
+        out, _copper = refine_port_sites(
+            [port], (CopperLayerGeometry("F.Cu", (poly(pad), poly(track)),
+                                         net="S"), g.copper[1]),
+            g.stackup, rep)
+        p = out[0]
+        assert p.ref_layer == "B.Cu" and not rep.warnings
+        assert p.x_nm >= 1.4 * mm                   # off the pad
+        mid = p.x_nm + 0.33 * mm / 2                # footprint middle
+        centre = 0.152 * (mid - 0.7 * mm) / 1.82
+        assert abs(p.y_nm - centre) < 0.1 * w

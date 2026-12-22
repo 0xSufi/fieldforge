@@ -468,9 +468,36 @@ def walk_to_port_site(segs: list, start_xy: tuple, tol_nm: int,
     return found[0] if found else None
 
 
+# A track that runs near an axis without being on it: 1 in 8 is 7 degrees.
+# Accepted only before the walk would go through a via (see _walk).
+NEAR_AXIS_RATIO = 8.0
+
+
 def _walk(segs, start_xy, tol_nm, max_hops=MAX_HOPS):
     """walk_to_port_site's result, the segment that hosts the port and
-    the length walked to reach it; None when there is no site."""
+    the length walked to reach it; None when there is no site.
+
+    A port stays on the layer its track end is on when it can: first an
+    axis-aligned run there, then one within NEAR_AXIS_RATIO of an axis
+    (the port points along the axis). Only with neither does the walk
+    go on through a via. A port past a via has the via and the track
+    behind it hanging off its feed, half cleared: on bridge3090 the
+    capacitor-end ports of NV12_L0L0 sat 0.4 mm past their vias, behind
+    a 1-in-12 track the strict rule refused, and the pair read 6 %
+    non-reciprocal; on that track it is 0.1 % (validation/reports/
+    p48_pair_fdtd.json)."""
+    start = _walk_on(segs, start_xy, tol_nm, max_hops, one_layer=True)
+    if start is None:
+        start = _walk_on(segs, start_xy, tol_nm, max_hops, one_layer=True,
+                         ratio=NEAR_AXIS_RATIO)
+    return start if start is not None else _walk_on(
+        segs, start_xy, tol_nm, max_hops)
+
+
+def _walk_on(segs, start_xy, tol_nm, max_hops, one_layer=False,
+             ratio=20.0):
+    """One walk: through vias unless one_layer, hosting the port on the
+    first segment within ratio of an axis that is long enough."""
     import math
 
     def near(ax, ay, bx, by):
@@ -489,6 +516,8 @@ def _walk(segs, start_xy, tol_nm, max_hops=MAX_HOPS):
                 break
         if seg is None:
             return None
+        if one_layer and prev is not None and seg.layer != prev.layer:
+            return None
         if near(seg.sx, seg.sy, *cur):
             fx, fy = seg.ex, seg.ey
         else:
@@ -498,7 +527,7 @@ def _walk(segs, start_xy, tol_nm, max_hops=MAX_HOPS):
         w = seg.width
         port_len = min(500_000.0, max(3.0 * w, 250_000.0))
         setback = 1.5 * w
-        ad = _axis_dir(dx, dy)
+        ad = _axis_dir(dx, dy, ratio)
         if ad is not None and seg_len >= port_len + 3.0 * w:
             direction, ux, uy = ad
             site = (int(round(cur[0] + ux * setback)),
@@ -726,20 +755,51 @@ def refine_port_sites(ports: list, copper, stackup: Stackup,
             mine = sum(poly.intersection(strip).area for poly in own)
             return mine <= 1.15 * strip.area / 3.0
 
+        def boxes(sx, sy):
+            if ux:  # x-directed
+                return (shp_box(min(sx, sx + ux * plen), sy - w / 2,
+                                max(sx, sx + ux * plen), sy + w / 2),
+                        shp_box(min(sx, sx + ux * plen), sy - 1.5 * w,
+                                max(sx, sx + ux * plen), sy + 1.5 * w))
+            return (shp_box(sx - w / 2, min(sy, sy + uy * plen),
+                            sx + w / 2, max(sy, sy + uy * plen)),
+                    shp_box(sx - 1.5 * w, min(sy, sy + uy * plen),
+                            sx + 1.5 * w, max(sy, sy + uy * plen)))
+
+        def recentred(sx, sy):
+            # a track a few degrees off the axis drifts across a slide
+            # that follows the axis (bridge3090 NV12 capacitor end: 1 in
+            # 12, 0.7 of a width by the time the slide leaves the pad):
+            # back onto the middle of the track - where the cut across
+            # the copper is a bare track's, and a width away at most
+            from shapely.geometry import LineString
+            mx, my = sx + ux * plen / 2, sy + uy * plen / 2
+            span = 4 * w
+            cut = (LineString([(mx, my - span), (mx, my + span)]) if ux
+                   else LineString([(mx - span, my), (mx + span, my)]))
+            for poly in own:
+                piece = poly.intersection(cut)
+                for seg in getattr(piece, "geoms", [piece]):
+                    if seg.is_empty or seg.length > 2 * w:
+                        continue
+                    c = seg.centroid
+                    d = (c.y - my) if ux else (c.x - mx)
+                    if abs(d) <= w and seg.distance(
+                            cut.interpolate(0.5, normalized=True)) <= w:
+                        return (sx, sy + d) if ux else (sx + d, sy)
+            return None
+
         chosen = on_pad = None
         for k in range(max_slide_widths + 1):
             sx = p.x_nm + ux * k * w
             sy = p.y_nm + uy * k * w
-            if ux:  # x-directed
-                foot = shp_box(min(sx, sx + ux * plen), sy - w / 2,
-                               max(sx, sx + ux * plen), sy + w / 2)
-                clear = shp_box(min(sx, sx + ux * plen), sy - 1.5 * w,
-                                max(sx, sx + ux * plen), sy + 1.5 * w)
-            else:
-                foot = shp_box(sx - w / 2, min(sy, sy + uy * plen),
-                               sx + w / 2, max(sy, sy + uy * plen))
-                clear = shp_box(sx - 1.5 * w, min(sy, sy + uy * plen),
-                                sx + 1.5 * w, max(sy, sy + uy * plen))
+            foot, clear = boxes(sx, sy)
+            if not on_trace(foot):
+                moved = recentred(sx, sy)
+                if moved is None:
+                    continue
+                sx, sy = moved
+                foot, clear = boxes(sx, sy)
             foreign = any(
                 poly.intersects(clear)
                 for net, poly in per_layer.get(p.layer_name, [])
