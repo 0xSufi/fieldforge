@@ -540,6 +540,19 @@ class TestSheetsAreSheets:
         assert [_resin_of(layers, q) for q in (0, 2, 4, 6)] == [
             None, 1, 5, None]
 
+    def test_copper_is_the_sheet_not_the_row_past_its_edge(self):
+        """The SIBC masks are copper_cells. All metal was the mask until
+        the cells past each strip edge, which pin one edge, came with
+        sheets: the conductor-loss instruments' strips read a cell wide
+        on two sides (p31 2-6 dB hot)."""
+        from pyff.ffdtd_solver import copper_cells
+        g, mg, mat, eps, x, y, z = self._raster()
+        k = mg.sheet_k(g.stackup, "F.Cu")
+        i, j = self._cell(x, 1.0), self._cell(y, 0.0)
+        cu = copper_cells(mat[i, j - 1:j + 3, k], eps)
+        assert cu.tolist() == [False, True, False, False]
+        assert copper_cells(mat, eps)[mat == mg.pec_idx].all()  # barrels
+
     def test_markers_decode(self):
         from pyff.ffdtd_solver import sheet_eps
         assert sheet_eps(0, 1.0) == -2.0          # PEC stays (-2, 0)

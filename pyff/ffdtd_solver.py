@@ -548,6 +548,15 @@ def sheet_eps(kind: int, eps_free: float) -> float:
     return -(1.0 + eps_free + 1000.0 * kind)
 
 
+def copper_cells(mat, eps) -> np.ndarray:
+    """Cells that are copper: PEC, or sheet material of kind 0. Kind 1
+    and 2 cells are the row and column past a sheet's edge that pin the
+    one edge they share with it (_sheets); they are not copper."""
+    e = np.asarray(eps, np.float64)[np.asarray(mat)]
+    pec = (e < 0.0) & (e > -2.0)
+    return pec | ((e <= -2.0) & ((-e - 1.0) // 1000.0 == 0))
+
+
 def _sheets(g, mat, eps, kap, feeds=()):
     """Copper on the sheet planes becomes sheet material; in place.
 
@@ -1199,13 +1208,18 @@ class FfdtdBoardSolver:
     def _make_sibc(self, ctx, mat, eps, sigma, edge_gamma,
                    edge_mask=None):
         """SIBC contexts over every copper SHEET cell (via barrels are
-        vertical - excluded; the sheet model is z-normal)."""
+        vertical - excluded; the sheet model is z-normal).
+
+        The mask is the copper itself (copper_cells). Until 2026-12-23 it
+        was every metal cell, which since copper became sheet material
+        took in the row and column past each sheet edge as well: the pin
+        then held both edges of cells the sheet holds one of, and the
+        damping ran a cell beyond the copper."""
         from types import SimpleNamespace
         from .ffdtd_sibc import Sibc2GPU, Sibc3GPU, SibcGPU
         from .sibc import fit_sibc
         t = self.t
         m3 = np.asarray(mat)
-        metal = np.asarray(eps) < 0         # PEC and sheet materials
         NM = 1e6
         sheet_ks = sorted({
             min(int(np.argmin(np.abs(self.lz -
@@ -1214,7 +1228,7 @@ class FfdtdBoardSolver:
             for c in self.geometry.copper})
         mask = np.zeros(m3.shape, bool)
         for k in sheet_ks:
-            mask[:, :, k] = metal[m3[:, :, k]]
+            mask[:, :, k] = copper_cells(m3[:, :, k], eps)
         sim = SimpleNamespace(lib=self.lib, ctx=ctx, nx=m3.shape[0],
                               ny=m3.shape[1], nz=m3.shape[2])
         fit = fit_sibc(sigma, 5e8, 3e10, t.scale_mm, 8)
