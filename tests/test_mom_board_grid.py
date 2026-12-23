@@ -135,6 +135,23 @@ def test_aspect_is_refused_when_the_route_is_not_axis_aligned(capsys):
     assert "square cells kept" in capsys.readouterr().out
 
 
+def test_long_cells_keep_the_pad_ports_on_their_traces():
+    """A pad site 0.25 mm in from a trace end whose cell centre falls
+    past the end: before the snap (mom.board._port_cell) all four sites
+    were dropped and the auto end ports landed on ONE of the two
+    traces - a 2-port, silently."""
+    import gen_p39_diff as gd
+    g = gd.coupled_geom(10.0)
+    sq = board_to_mom_ml(g, cells_per_w=4, aspect=1.0)
+    for a in (2.0, 4.0):
+        m = board_to_mom_ml(g, cells_per_w=4, aspect=a)
+        assert m.meta["aspect"]["applied"]
+        ip = m.meta["iports"]
+        assert len(ip) == 4
+        # the same two rows (one per trace) as the square grid
+        assert {p[2] for p in ip} == {p[2] for p in sq.meta["iports"]}
+
+
 def test_fractional_width_is_drawn_two_or_three_cells_wide():
     """0.11 mm on a 0.05 mm grid: where the pair sits decides whether
     each trace is 0.10 or 0.15 mm - a 36% spread in modeled width."""

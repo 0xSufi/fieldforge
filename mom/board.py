@@ -859,6 +859,39 @@ def _via_ends_trace_behind(ps, vias):
     return False
 
 
+def _port_cell(fr, ps, nx, ny, metal):
+    """(ic, jc) for a pad port site: its own cell, or where that cell's
+    centre is off the copper - a site near a trace end, the end in the
+    cell - the nearest cell of the site's net within one cell. Long
+    cells along a route (aspect) make that common: a site 0.25 mm in
+    from a trace end, in a cell whose centre is past the end, was
+    dropped, and with all four of a pair's sites gone the auto end
+    ports landed on one trace. None: no such cell.
+    metal: (ic, jc) -> bool, the mask the port has to land on."""
+    ic, jc = fr.cell_of(ps.x_nm, ps.y_nm, nx, ny)
+    if not (0 <= ic < nx and 0 <= jc < ny):
+        return None
+    if metal(ic, jc):
+        return ic, jc
+    net = getattr(ps, "net", None)
+    polys = [p for cls in fr.by_name.values() for cl in cls
+             if net is not None and cl.net == net for p in cl.polygons]
+    xs, ys = fr.centers(nx, ny)
+    x, y = ps.x_nm / _NM, ps.y_nm / _NM
+    best = None
+    for i in range(max(ic - 1, 0), min(ic + 2, nx)):
+        for j in range(max(jc - 1, 0), min(jc + 2, ny)):
+            if not metal(i, j):
+                continue
+            if polys and not _point_in_polys(
+                    xs[i:i + 1], ys[j:j + 1], polys)[0, 0]:
+                continue                    # another net's copper
+            d = (xs[i] - x) ** 2 + (ys[j] - y) ** 2
+            if best is None or d < best[0]:
+                best = (d, i, j)
+    return None if best is None else best[1:]
+
+
 def _place_pad_ports(fr, plan, ras, iports, pnet):
     """Pad port sites (net-filtered; clip_geometry keeps only in-window
     sites since M3.4), appended to iports / pnet in place. Sandwich mode:
@@ -873,14 +906,18 @@ def _place_pad_ports(fr, plan, ras, iports, pnet):
         if getattr(ps, "net", None) is not None and \
                 ps.net not in fr.sig_nets:
             continue
-        ic, jc = fr.cell_of(ps.x_nm, ps.y_nm, nx, ny)
-        if not (0 <= ic < nx and 0 <= jc < ny):
-            continue
         if plan.mode == "sandwich":
             on = getattr(ps, "layer_name", None)
             if (on is not None and on not in lvl_of) or \
                     _via_ends_trace_behind(ps, cut_vias):
                 continue
+            # _finalize_ports keeps a ground port on level-0 signal
+            # metal only
+            cell = _port_cell(fr, ps, nx, ny,
+                              lambda i, j: bool(ras.msig[0][i, j]))
+            if cell is None:
+                continue
+            ic, jc = cell
             iports.append((0, ic, jc, 'ground'))
             pnet.setdefault(iports[-1], getattr(ps, "net", None))
         else:
@@ -892,6 +929,11 @@ def _place_pad_ports(fr, plan, ras, iports, pnet):
             if q is None:
                 continue
             q -= 1                              # 0-based level idx
+            cell = _port_cell(fr, ps, nx, ny,
+                              lambda i, j: bool(ras.msig[q][i, j]))
+            if cell is None:
+                continue
+            ic, jc = cell
             for r in ([q - 1, q + 1] if q > 0 else [q + 1]):
                 if 0 <= r < len(ras.levels) and \
                         ras.levels[r][1][ic, jc] and \
