@@ -5,85 +5,85 @@
       "L0": {
         "cells_per_w": 6.0,
         "nsteps": 20000,
-        "max_refl": 0.9715,
-        "f_worst_ghz": 0.51
+        "max_refl": 0.0241,
+        "f_worst_ghz": 5.0
       },
       "L1": {
         "cells_per_w": 9.0,
         "nsteps": 35285,
-        "max_refl": 0.1067,
+        "max_refl": 0.0554,
         "f_worst_ghz": 0.51
       },
       "L2": {
         "cells_per_w": 13.5,
         "nsteps": 28488,
-        "max_refl": 0.0832,
+        "max_refl": 0.0843,
         "f_worst_ghz": 0.51
       },
-      "trend": "stable"
+      "trend": "WORSENS"
     },
     "2.0": {
       "L0": {
         "cells_per_w": 6.0,
         "nsteps": 20000,
-        "max_refl": 0.9715,
-        "f_worst_ghz": 0.51
+        "max_refl": 0.0241,
+        "f_worst_ghz": 5.0
       },
       "L1": {
         "cells_per_w": 9.0,
         "nsteps": 35285,
-        "max_refl": 0.1067,
+        "max_refl": 0.0554,
         "f_worst_ghz": 0.51
       },
       "L2": {
         "cells_per_w": 13.5,
         "nsteps": 28488,
-        "max_refl": 0.0832,
+        "max_refl": 0.0843,
         "f_worst_ghz": 0.51
       },
-      "trend": "stable"
+      "trend": "WORSENS"
     },
     "3.0": {
       "L0": {
         "cells_per_w": 6.0,
         "nsteps": 20000,
-        "max_refl": 0.9715,
-        "f_worst_ghz": 0.51
+        "max_refl": 0.0241,
+        "f_worst_ghz": 5.0
       },
       "L1": {
         "cells_per_w": 9.0,
         "nsteps": 35285,
-        "max_refl": 0.1067,
+        "max_refl": 0.0554,
         "f_worst_ghz": 0.51
       },
       "L2": {
         "cells_per_w": 13.5,
         "nsteps": 28488,
-        "max_refl": 0.0832,
+        "max_refl": 0.0843,
         "f_worst_ghz": 0.51
       },
-      "trend": "stable"
+      "trend": "WORSENS"
     },
     "4.0": {
       "L0": {
         "cells_per_w": 6.0,
         "nsteps": 20000,
-        "max_refl": 0.9715,
-        "f_worst_ghz": 0.51
+        "max_refl": 0.0241,
+        "f_worst_ghz": 5.0
       },
       "L1": {
         "cells_per_w": 9.0,
         "nsteps": 35285,
-        "max_refl": 0.1067,
+        "max_refl": 0.0554,
         "f_worst_ghz": 0.51
       },
       "L2": {
         "cells_per_w": 13.5,
         "nsteps": 28488,
-        "max_refl": 0.0832,
+        "max_refl": 0.0843,
         "f_worst_ghz": 0.51
       },
-      "trend": "stable"
+      "trend": "WORSENS"
     }
   },
   "all_pass": true

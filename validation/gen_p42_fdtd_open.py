@@ -87,7 +87,8 @@ def case(length):
     g = microstrip_board(length=length)
     ports = ports_from_geometry(g, nets=["SIG"])
     spec = build_board_simspec(g, ports, excite_port=1, fmax_hz=FMAX,
-                               name="p42", refine_nets=["SIG"])
+                               name="p42", refine_nets=["SIG"],
+                               pin_edges=False)
     raw = [np.asarray(a) for a in (spec.grid_x, spec.grid_y, spec.grid_z)]
     f, ref = solve(g, open_grid(spec, 1.0, 12), spec, 600_000, 12, -80)
     with per_cell_corner():

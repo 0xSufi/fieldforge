@@ -1,6 +1,6 @@
 {
  "id": "p48_pair_fdtd",
- "date": "2026-12-22",
+ "date": "2026-12-23",
  "before": {
   "steps": 400000,
   "end_db": [
@@ -52,27 +52,31 @@
  "ring_down": {
   "steps": [
    432000,
-   388800,
+   410400,
    388800,
    388800
   ],
   "end_db": [
-   -76.1,
-   -71.8,
+   -76.3,
+   -74.1,
    -72.5,
    -72.2
   ],
   "rung_down": true,
   "source_done": true
  },
- "passivity_sv": 0.98012,
- "recip": 0.00056,
+ "passivity_sv": 0.98015,
+ "recip": 0.00078,
  "port_planes": {
   "1": {
-   "plane_mm": 0.158,
-   "plane_heights": 0.85,
-   "uniform_mm": 0.1584,
-   "moved": false
+   "plane_mm": 0.277,
+   "plane2_mm": 0.383,
+   "plane_heights": 1.49,
+   "uniform_mm": 0.5377,
+   "moved": true,
+   "line_z0_ohm": 86.64,
+   "line_eps_eff": 3.424,
+   "coupled_with": []
   },
   "2": {
    "plane_mm": 0.041,
@@ -87,10 +91,14 @@
    "moved": false
   },
   "4": {
-   "plane_mm": 0.158,
-   "plane_heights": 0.85,
-   "uniform_mm": 0.1584,
-   "moved": false
+   "plane_mm": 0.277,
+   "plane2_mm": 0.383,
+   "plane_heights": 1.49,
+   "uniform_mm": 0.5377,
+   "moved": true,
+   "line_z0_ohm": 86.57,
+   "line_eps_eff": 3.423,
+   "coupled_with": []
   }
  },
  "line_probes": {
@@ -131,28 +139,28 @@
  "zdiff_line_probes_ohm": 125.05,
  "zdiff_image": [
   {
-   "f_ghz": 2.84,
-   "z_ohm": 79.1,
-   "n": 27
+   "f_ghz": 2.85,
+   "z_ohm": 79.6,
+   "n": 28
   },
   {
-   "f_ghz": 4.87,
-   "z_ohm": 44.0,
-   "n": 24
+   "f_ghz": 4.88,
+   "z_ohm": 44.3,
+   "n": 25
   }
  ],
  "mom_zdiff_ohm": 135.89,
  "dd": [
   {
    "f_ghz": 1.496,
-   "sdd21_db": -1.0,
-   "sdd11_db": -9.8,
+   "sdd21_db": -0.99,
+   "sdd11_db": -9.9,
    "mom_f_ghz": 1.461,
    "mom_sdd21_db": -0.61
   },
   {
    "f_ghz": 2.005,
-   "sdd21_db": -1.37,
+   "sdd21_db": -1.36,
    "sdd11_db": -7.7,
    "mom_f_ghz": 1.965,
    "mom_sdd21_db": -0.46
@@ -160,13 +168,13 @@
   {
    "f_ghz": 2.993,
    "sdd21_db": -0.58,
-   "sdd11_db": -18.2,
+   "sdd11_db": -18.3,
    "mom_f_ghz": 2.974,
    "mom_sdd21_db": -0.74
   },
   {
    "f_ghz": 3.995,
-   "sdd21_db": -3.13,
+   "sdd21_db": -3.1,
    "sdd11_db": -3.8,
    "mom_f_ghz": 3.983,
    "mom_sdd21_db": -0.89
@@ -180,14 +188,14 @@
   },
   {
    "f_ghz": 6.0,
-   "sdd21_db": -4.67,
+   "sdd21_db": -4.63,
    "sdd11_db": -2.5,
    "mom_f_ghz": 6.0,
    "mom_sdd21_db": -1.26
   }
  ],
  "mom_listed": true,
- "wall_s": 521.8,
+ "wall_s": 515.7,
  "zdiff_err_pct": -5.25,
  "gates": {
   "rung_down": true,

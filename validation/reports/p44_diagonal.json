@@ -4,35 +4,35 @@
  "centreline_mm": 13.657,
  "diagonal_mm": 5.657,
  "diagonal": {
-  "delay_ps": 82.72,
-  "s11_max_db": -11.4,
-  "passivity_sv": 1.00024,
-  "line_z0_ohm": 68.12,
-  "cells": 7298508,
+  "delay_ps": 82.75,
+  "s11_max_db": -11.0,
+  "passivity_sv": 1.00015,
+  "line_z0_ohm": 70.42,
+  "cells": 5969040,
   "steps": [
-   180288,
-   180288
+   147456,
+   147456
   ]
  },
  "straight": {
-  "delay_ps": 81.87,
-  "s11_max_db": -10.6,
-  "passivity_sv": 1.00015,
-  "line_z0_ohm": 68.09,
-  "cells": 1017640,
+  "delay_ps": 81.54,
+  "s11_max_db": -9.9,
+  "passivity_sv": 1.00012,
+  "line_z0_ohm": 70.05,
+  "cells": 602680,
   "steps": [
-   180288,
-   180288
+   140544,
+   140544
   ]
  },
- "diagonal_minus_straight_ps": 0.85,
- "ps_per_mm_of_diagonal": 0.15,
+ "diagonal_minus_straight_ps": 1.21,
+ "ps_per_mm_of_diagonal": 0.214,
  "drawn": {
   "width_um": 153.2,
   "min_cell_um": 8.33,
   "grid": [
    324,
-   236,
+   193,
    29
   ]
  },
@@ -42,5 +42,5 @@
   "min_cell": true
  },
  "gate": true,
- "wall_s": 436.7
+ "wall_s": 273.6
 }

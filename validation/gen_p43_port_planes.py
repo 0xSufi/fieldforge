@@ -71,7 +71,7 @@ def near(g, nets):
     bp = ports_from_geometry(g, nets=nets)
     spec = build_board_simspec(g, bp, excite_port=bp[0].number,
                                fmax_hz=FMAX, name="p43",
-                               refine_nets=nets)
+                               refine_nets=nets, pin_edges=False)
     sv = FfdtdBoardSolver(g, *open_grid(spec), gpu_ports_from_spec(spec),
                           fmax_hz=FMAX)
     f, s = s_matrix([sv.solve(p.number, MAX_STEPS, end_db=END_DB)

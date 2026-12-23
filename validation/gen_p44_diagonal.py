@@ -103,7 +103,8 @@ def solve(g):
 def drawn(g):
     spec = build_board_simspec(
         g, ports_from_geometry(g, nets=["S"]), excite_port=1,
-        fmax_hz=FMAX, name="p44", refine_nets=["S"])
+        fmax_hz=FMAX, name="p44", refine_nets=["S"],
+        pin_edges=False)
     x, y, z = (np.asarray(a) for a in (spec.grid_x, spec.grid_y,
                                        spec.grid_z))
     mat, eps, _ = rasterize_materials(

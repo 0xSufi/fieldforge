@@ -975,7 +975,7 @@ more (-3.3 dB at 6 GHz for -1.3). So the two solvers agree to about
 0.5 dB to 3 GHz and not above it; which is right there is not settled.
 
 Not done: the Debye path gives sheet cells the static eps (lossy runs with
-dispersion on); the dual-GPU path shares the changed core but was not
+dispersion on; the path itself was broken, fixed 2026-12-23); the dual-GPU path shares the changed core but was not
 re-run (workstation3's GPU0 is faulted). The step cap per excitation is
 raised from 600000 to 1000000, since this pair needs 677k.
 
@@ -1087,3 +1087,60 @@ not gated. The connector-end F.Cu stub is 0.16 mm of uniform line on
 this mesh (0.54 before), too short for a second plane: those ports, like
 the capacitor-end ones, are measured at their near plane. SDD21 moves by
 at most 0.3 dB.
+
+## Stale GPU reports re-run, and what that turned up (2026-12-23)
+
+Every GPU report that solves through the board path was re-run on the
+current engine (sheets, absorber, port planes, the edge fix above).
+
+**A thin-trace rule that widened straight runs.** On the diagonal board
+of p44 the port planes found 0.13 mm of uniform line instead of 4 mm,
+and read 90.8 ohm. A trace thinner than its cells is stamped by 4 x 4
+subsamples, so it cannot fall between cell centres; a cell counted as
+coarse when its longer side was, and the cells of a straight run are
+long along it. With an edge between mesh lines, the cell outside it
+holds a third of a cell of trace, and took all of it - only where the
+polygon's bounding box went on past the edge, so on a route drawn as
+one outline, on the side toward its next bend. Subsamples now go only
+along a coarse direction (`_MatGrid.supersample_hits`); the rasterizer
+golden is bitwise unchanged. p44: diagonal 70.4 ohm, straight 70.1
+(68.1 both before the edge fix, Wheeler 71.8); the diagonal costs 0.21
+ps per mm (0.15 on the pinned mesh).
+
+**The Debye path double-counted.** `_make_debye` built the eps_inf,
+zero-kappa tables its poles assume and never pushed them, so the poles
+came on top of the static eps and loss: a 20 mm stripline in tand 0.02
+lost 1.66x the analytic pi f sqrt(er) tand / c. Nothing called it. Now
+pushed, and over the resin of copper layers too; both loss models within
+25 % of analytic and in phase, gated on the GPU. Still static: the free
+component of a sheet cell.
+
+Re-run, gates pass (numbers in the reports):
+
+| report | what moved |
+|---|---|
+| p42 absorber | cells 651k -> 413k; recip 0.0010 -> 0.0009 |
+| p43 port planes | line Z0 52.2 -> 53.2-53.7 (Hammerstad-Jensen dispersed ~53.9) |
+| p44 diagonal | as above |
+| p46 short nets | cells 1.40M -> 0.73M and 1.40M -> 0.91M; |S11| at 2 GHz 0.097 -> 0.081, |S21| within 0.002; the measuring plane 1.04 heights from the feed (0.42) |
+| p47 striplines | as in the section above |
+| p48 bridge pair | recip 0.0008, passive 0.980, probe Zdiff 125.1 |
+| p23 pad ports | max reflection 0.97 / 0.11 / 0.08 -> 0.024 / 0.055 / 0.084 over the three meshes: small, but it now grows with refinement (`trend: WORSENS`); passes |
+| p40 via stub | notch 25.24 -> 27.16 GHz, toward the quarter-wave 30.5: the planes are no longer a cell thick to Ez. The MoM stub-corrected notch is still > 10 GHz above it, so the `--via-stub` decision stands; its test range moves with it |
+
+**Broken, not re-banked:**
+
+- p22 (conductor loss vs Wheeler), p31, p32 (sealed-box MoM twins):
+  their SIBC setup predates copper as sheet material. p31/p32 cleared the
+  floor copper by the PEC index; with that fixed p31 runs but reads 2.3
+  to 6.4 dB above exact TEM where it agreed to 0.9 dB, and p22 sees no
+  conductor loss at all (infinite Q). SIBC is used only by these
+  instruments - no product path sets `conductor_sigma`. Porting SIBC to
+  sheet materials is open work; the banked reports and
+  `docs/shielded_mom.md` describe the engine before 2026-12-21.
+- p24 (GDS spiral): not converged on either engine - L 15.4 -> 8.3 nH
+  between its two meshes now, 3.8 -> 4.4 before; its earlier pass was an
+  unconverged value inside the 20 % band.
+- Not run: p20 (solves on the NVLink rig over ssh), p13 (dual GPU),
+  p12 kernel benchmarks and p15 render demos (own meshes, not the board
+  path).

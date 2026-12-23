@@ -205,7 +205,9 @@ def test_ka_caveat_one_cell_via_port_still_convicts_the_composite():
     ref = json.loads((ROOT / "validation" / "reports"
                       / "p40_fdtd_via.json").read_text())
     f_fdtd = ref["f_ghz"][int(np.argmin(ref["s21_db"]))]
-    assert 24.0 < f_fdtd < 26.5
+    # 25.2 GHz until the copper sheets (2026-12-21) stopped making each
+    # plane a cell thick to Ez; 27.2 since (quarter wave 30.5)
+    assert 26.0 < f_fdtd < 28.5
     fs = np.arange(34e9, 46.1e9, 1e9)
     db = []
     for f in fs:
@@ -218,4 +220,4 @@ def test_ka_caveat_one_cell_via_port_still_convicts_the_composite():
     assert min(db) < -10                          # a real notch
     assert f_mom - f_fdtd > 10, (
         f"stub notch: MoM {f_mom:.1f} GHz vs FDTD {f_fdtd:.1f} GHz - "
-        f"the documented caveat says ~40 vs ~25")
+        f"the documented caveat says ~40 vs ~27")

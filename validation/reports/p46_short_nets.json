@@ -1,6 +1,6 @@
 {
  "id": "p46_short_nets",
- "date": "2026-12-21",
+ "date": "2026-12-23",
  "before": {
   "hackrf_marzipan": {
    "passivity_sv": 1.4219,
@@ -27,17 +27,17 @@
      "width_mm": 0.4572
     }
    ],
-   "cells": 1402380,
+   "cells": 733040,
    "rung_down": true,
    "passivity_sv": 0.99986,
-   "recip": 0.00433,
-   "abs_s21_2ghz": 0.9929,
-   "abs_s12_2ghz": 0.9934,
-   "abs_s11_2ghz": 0.097,
+   "recip": 0.00454,
+   "abs_s21_2ghz": 0.9945,
+   "abs_s12_2ghz": 0.9951,
+   "abs_s11_2ghz": 0.0806,
    "mom_abs_s21_2ghz": 0.9891,
    "mom_abs_s11_2ghz": 0.1306,
    "plane_heights": {
-    "1": 0.42,
+    "1": 1.04,
     "2": 0.26
    },
    "gates": {
@@ -60,18 +60,18 @@
      "width_mm": 0.2413
     }
    ],
-   "cells": 1395324,
+   "cells": 911400,
    "rung_down": true,
-   "passivity_sv": 1.00037,
-   "recip": 0.00533,
-   "abs_s21_2ghz": 0.9937,
-   "abs_s12_2ghz": 0.9931,
-   "abs_s11_2ghz": 0.0957,
+   "passivity_sv": 1.00038,
+   "recip": 0.00468,
+   "abs_s21_2ghz": 0.9953,
+   "abs_s12_2ghz": 0.9948,
+   "abs_s11_2ghz": 0.0792,
    "mom_abs_s21_2ghz": 0.9886,
    "mom_abs_s11_2ghz": 0.133,
    "plane_heights": {
     "1": 0.26,
-    "2": 0.42
+    "2": 1.04
    },
    "gates": {
     "passive": true,
@@ -81,5 +81,5 @@
   }
  ],
  "gate": true,
- "wall_s": 106.5
+ "wall_s": 66.7
 }
