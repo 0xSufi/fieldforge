@@ -9,9 +9,10 @@ plane and becomes the box floor / cover. Geometry rules:
 - Box floor plan = the board extent (outline bbox if extracted, else
   copper bbox). The PEC side walls ARE the board edge - the shielded
   -box caveat in docs/shielded_mom.md applies.
-- Grid: dx = dy = w_min / cells_per_w (>= 8 recommended), where
-  w_min is estimated per routed polygon as 2*Area/Perimeter (exact
-  for long rectangles). nx, ny = round(extent/dx) and dx, dy are
+- Grid: dx = dy = w / cells_per_w (>= 8 recommended), where w is
+  the narrowest routed polygon's width as drawn (_drawn_width_mm),
+  so a trace is a whole number of cells wide. nx, ny =
+  round(extent/dx) and dx, dy are
   re-snapped to divide the extent exactly. Explicit dx_mm overrides.
 - Cell is metal when its CENTER lies inside any routed polygon
   (even-odd, holes subtracted).
@@ -84,19 +85,24 @@ def _drawn_width_mm(polys):
     """Width of the narrowest polygon as DRAWN: the short side of the
     rectangle with its area and perimeter, (P - sqrt(P^2 - 16 A)) / 4.
     Exact for a rectangle of any length, where 2A/P reads w / (1 + w/L)
-    - 2% low for a trace 50 widths long. Used for reporting only: the
-    grid pitch stays on _est_min_width_mm."""
-    best = None
+    - 2% low for a trace 50 widths long, a fraction of a cell at 4
+    cells per width - drawn one cell narrower or wider depending on
+    where it sits. The grid pitch comes from this width (since
+    2026-12-23; 2A/P before)."""
+    ws = []
     for poly in polys:
         v = np.asarray(poly.outline, float) / 1e6
         x, y = v[:, 0], v[:, 1]
         a = 0.5 * abs(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))
         p = float(np.sum(np.hypot(np.diff(np.r_[x, x[0]]),
                                   np.diff(np.r_[y, y[0]]))))
-        if p > 0 and (best is None or 2.0 * a / p < best[0]):
-            best = (2.0 * a / p,
-                    (p - np.sqrt(max(p * p - 16.0 * a, 0.0))) / 4.0)
-    return float(best[1])
+        if p > 0:
+            ws.append((p - np.sqrt(max(p * p - 16.0 * a, 0.0))) / 4.0)
+    if not ws:
+        raise BridgeError("no routed polygons")
+    # the narrowest as drawn: picking by 2A/P instead took a square
+    # pad (2A/P = side / 2) over a narrower trace
+    return float(min(ws))
 
 
 @dataclass
@@ -221,7 +227,7 @@ def board_to_mom(geometry, routed_layer=None, cells_per_w=8,
                  if cl.net not in ("", "GND")]
     net = next((cl.net for cl in cls if cl.net not in ("", "GND")),
                cls[0].net)
-    w_min = _est_min_width_mm(sig_polys or all_polys)
+    w_min = _drawn_width_mm(sig_polys or all_polys)
     dx = dx_mm if dx_mm is not None else w_min / cells_per_w
     nx = max(2, int(round(a_mm / dx)))
     ny = max(2, int(round(b_mm / dx)))
@@ -697,11 +703,11 @@ def _raster_levels(fr, plan, cells_per_w, dx_mm, pour_mode, dense_cap,
     sig_polys_all = [p for n in plan.lv_names for cl in fr.by_name[n]
                      if cl.net not in _GND_NETS
                      for p in cl.polygons]
-    w_min = _est_min_width_mm(sig_polys_all)
-    dx = dx_mm if dx_mm is not None else w_min / cells_per_w
+    w_min = _est_min_width_mm(sig_polys_all)    # raises when empty
+    w_drawn = _drawn_width_mm(sig_polys_all)
+    dx = dx_mm if dx_mm is not None else w_drawn / cells_per_w
     merge_pours = (pour_mode == "mask") or plan.mode == "pour_metal"
     a_mm, b_mm = fr.a_mm, fr.b_mm
-    w_drawn = _drawn_width_mm(sig_polys_all)
     px = py = dx                    # pitch along x / along y
     rec = None
     if aspect is not None and float(aspect) > 1.0:
@@ -709,13 +715,6 @@ def _raster_levels(fr, plan, cells_per_w, dx_mm, pour_mode, dense_cap,
         applied = frac >= ROUTE_ALIGNED_MIN
         rec = {"requested": float(aspect), "axis": axis,
                "aligned_frac": round(frac, 4), "applied": bool(applied)}
-        if applied and dx_mm is None:
-            # across pitch from the width AS DRAWN, so the trace is a
-            # whole number of cells: w_min (2A/P) reads w / (1 + w/L)
-            # and would leave a short trace 4.08 cells wide - drawn 4
-            # or 5 depending on where it sits. The square grid keeps
-            # w_min (its results are pinned by the goldens).
-            px = py = dx = w_drawn / cells_per_w
         if applied and axis == "x":
             px = dx * float(aspect)
         elif applied:
@@ -733,7 +732,7 @@ def _raster_levels(fr, plan, cells_per_w, dx_mm, pour_mode, dense_cap,
     if dense_cap is not None and ndof_est > dense_cap:
         # auto-coarsen once (recorded); floors at 4 cells/w
         scale = max(np.sqrt(ndof_est / dense_cap), 1.0)
-        dx2 = min(dx * scale, w_min / 4.0)
+        dx2 = min(dx * scale, w_drawn / 4.0)
         if dx2 <= dx * 1.01:
             raise BridgeError(f"~{ndof_est} DOFs at dx="
                               f"{a_mm / nx:.4f} mm even at 4 "

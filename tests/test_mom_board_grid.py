@@ -47,9 +47,9 @@ def test_raster_widths():
 def test_square_grid_is_the_default_and_says_how_fine_it_is():
     m = model(cells_per_w=4)
     assert "aspect" not in m.meta and "dy_mm" not in m.meta
-    # the square grid's pitch comes from 2A/P = w / (1 + w/L), a hair
-    # under w/4 on a 12 mm trace: the report says 4.04, not 4
-    assert m.meta["cells_across_w"] == pytest.approx(4.04, abs=0.02)
+    # the pitch comes from the width as drawn (2A/P = w / (1 + w/L)
+    # before 2026-12-23, which said 4.04 here)
+    assert m.meta["cells_across_w"] == pytest.approx(4.0, abs=0.01)
     assert m.meta["w_min_mm"] == pytest.approx(W_MM, abs=1e-6)
     assert raster_cells(m) == 4
     # aspect=1 is the same grid, not a different code path's result
@@ -77,14 +77,15 @@ def test_aspect_stretches_cells_along_the_route_only():
     assert len(an.meta["iports"]) == len(sq.meta["iports"]) == 4
 
 
-def test_short_trace_is_a_whole_number_of_cells_on_the_aspect_grid():
-    """A 6 mm trace: 2A/P says 0.108 mm, so the square grid makes the
-    0.11 mm trace 4.07 cells wide (4 or 5 as drawn). The aspect grid
-    takes its pitch from the width as drawn."""
+def test_short_trace_is_a_whole_number_of_cells():
+    """A 6 mm trace: 2A/P says 0.108 mm, which made the 0.11 mm trace
+    4.07 cells wide (4 or 5 as drawn). Both grids take their pitch from
+    the width as drawn."""
     def short(**kw):
         return board_to_mom_ml(pair_geom(6.0), dense_cap=None, **kw)
-    assert short(cells_per_w=4).meta["cells_across_w"] \
-        == pytest.approx(4.07, abs=0.02)
+    m = short(cells_per_w=4)
+    assert m.meta["cells_across_w"] == pytest.approx(4.0, abs=0.01)
+    assert raster_cells(m) == 4
     assert short(cells_per_w=4, aspect=4).meta["cells_across_w"] \
         == pytest.approx(4.0, abs=0.02)
 
