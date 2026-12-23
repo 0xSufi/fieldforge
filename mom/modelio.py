@@ -26,7 +26,9 @@ from pathlib import Path
 import numpy as np
 
 FORMAT = "fieldforge-mom-model"
-MODEL_VERSION = 1
+# 2 (2026-12-23): the grid pitch comes from the drawn width - same
+# bridge_kw, a different model, so a version 1 file must miss
+MODEL_VERSION = 2
 
 
 class ModelCacheError(ValueError):
