@@ -100,24 +100,40 @@ class _MatGrid:
         k = int(np.argmin(np.abs(np.asarray(self.lz) - z_sheet)))
         return min(k, nz - 2)
 
-    def supersample_hits(self, path, ii, jj):
-        """Mark a cell when ANY of a 4x4 subsample grid falls inside
-        the path. Winding- and library-quirk-independent, and cheap on
-        thin-polygon bounding boxes."""
+    def supersample_hits(self, path, ii, jj, coarse_x=None, coarse_y=None):
+        """Mark a cell when ANY of its subsamples falls inside the path:
+        4 x 4 by default; with coarse_x / coarse_y (cells x cells bool),
+        four along each coarse direction only, at the cell's centre in a
+        fine one, nothing where neither is coarse. A cell long only along
+        a trace is no reason to widen it: on a 1/3-2/3 mesh the cell
+        outside the edge holds a third of a cell of trace and took it
+        whole (p44's diagonal board, 2026-12-23). Winding- and
+        library-quirk-independent, and cheap on thin-polygon bounding
+        boxes."""
         nx, ny, _nz = self.mat.shape
         exl = np.asarray(self.lx)[np.clip(ii, 0, nx - 1)]
         exh = np.asarray(self.lx)[np.clip(np.array(ii) + 1, 0, nx - 1)]
         eyl = np.asarray(self.ly)[np.clip(jj, 0, ny - 1)]
         eyh = np.asarray(self.ly)[np.clip(np.array(jj) + 1, 0, ny - 1)]
+        shape = (len(ii), len(jj))
+        if coarse_x is None:
+            coarse_x = coarse_y = np.ones(shape, bool)
         fr = (np.arange(4) + 0.5) / 4.0
-        sx = exl[:, None] + (exh - exl)[:, None] * fr[None, :]
-        sy = eyl[:, None] + (eyh - eyl)[:, None] * fr[None, :]
-        shape4 = (len(ii), len(jj), 4, 4)
-        SX = np.broadcast_to(sx[:, None, :, None], shape4)
-        SY = np.broadcast_to(sy[None, :, None, :], shape4)
-        sub_pts = np.column_stack([SX.ravel(), SY.ravel()])
-        return path.contains_points(sub_pts).reshape(
-            len(ii), len(jj), 16).any(axis=2)
+        mid = np.full(4, 0.5)
+        hit = np.zeros(shape, bool)
+        for cx_, cy_ in ((True, True), (True, False), (False, True)):
+            sel = (coarse_x == cx_) & (coarse_y == cy_)
+            if not sel.any():
+                continue
+            fx, fy = (fr if cx_ else mid), (fr if cy_ else mid)
+            sx = exl[:, None] + (exh - exl)[:, None] * fx[None, :]
+            sy = eyl[:, None] + (eyh - eyl)[:, None] * fy[None, :]
+            shape4 = shape + (4, 4)
+            SX = np.broadcast_to(sx[:, None, :, None], shape4)
+            SY = np.broadcast_to(sy[None, :, None, :], shape4)
+            pts = np.column_stack([SX[sel].ravel(), SY[sel].ravel()])
+            hit[sel] = path.contains_points(pts).reshape(-1, 16).any(axis=1)
+        return hit
 
     def stamp_pec(self, ii, jj, k, where, nid=None):
         """Paint PEC (and, with nid, net ownership) on plane k."""
@@ -253,8 +269,9 @@ def _stamp_polygon(g, poly, k, nid, cutout_mm=None):
     # ladder quantifies. Only in cells that are coarse THEMSELVES: one
     # large cell anywhere in a trace's bounding box used to fatten all of
     # it, 150 um drawn 215 um wide on a well-meshed diagonal.
-    coarse = np.maximum(np.diff(lx)[np.clip(ii, 0, nx - 2)][:, None],
-                        np.diff(ly)[np.clip(jj, 0, ny - 2)][None, :])
+    dx = np.diff(lx)[np.clip(ii, 0, nx - 2)][:, None]
+    dy = np.diff(ly)[np.clip(jj, 0, ny - 2)][None, :]
+    coarse = np.maximum(dx, dy)
     # ONLY thin features inflate: a pour is already many cells
     # wide, and inflating its outline invades the clearance
     # corridor around the very traces it surrounds (welds the
@@ -265,9 +282,13 @@ def _stamp_polygon(g, poly, k, nid, cutout_mm=None):
     per = float(np.sum(np.hypot(np.diff(np.append(x0, x0[0])),
                                 np.diff(np.append(y0, y0[0])))))
     mean_w = 2.0 * area / max(per, 1e-9)
-    coarse = coarse > COARSE_CELL_W * mean_w
+    lim = COARSE_CELL_W * mean_w
+    coarse = coarse > lim
     if coarse.any():
-        inside |= coarse & g.supersample_hits(path, ii, jj)
+        shape = (len(ii), len(jj))
+        inside |= coarse & g.supersample_hits(
+            path, ii, jj, np.broadcast_to(dx > lim, shape),
+            np.broadcast_to(dy > lim, shape))
     for h in poly.holes:
         hp = MplPath(np.array([(v[0] / _NM, v[1] / _NM) for v in h]))
         inside &= ~hp.contains_points(pts_flat).reshape(gx.shape)
@@ -1099,7 +1120,7 @@ class FfdtdBoardSolver:
             hooks = (self._make_sibc(ctx, mat, eps, conductor_sigma,
                                      edge_gamma)
                      if conductor_sigma is not None else None)
-            debyes = (self._make_debye(ctx, eps, kap)
+            debyes = (self._make_debye(ctx, mat, mflat, eps, kap)
                       if dispersion else [])
             lib.ff_ports_step_hook.restype = ctypes.c_int
             lib.ff_ports_step_hook.argtypes = [
@@ -1133,46 +1154,46 @@ class FfdtdBoardSolver:
         lib.ff_yee3d_destroy(ctx)
         return out
 
-    def _make_debye(self, ctx, eps, kap):
-        """DebyeGPU per lossy dielectric layer: static eps -> eps_inf,
-        static kappa -> 0 (the ADE supplies the dispersive loss);
-        NOTE: mutates the DEVICE material tables via set_materials."""
+    def _make_debye(self, ctx, mat, mflat, eps, kap):
+        """DebyeGPU per lossy dielectric: its material's static eps ->
+        eps_inf and kappa -> 0 on the device (the poles supply the rest,
+        loss included), over every z where that material is: its own
+        layer and the resin of the copper layers next to it.
+
+        Until 2026-12-23 the eps_inf table was built and never pushed, so
+        the poles came on top of the static eps and loss; and the resin
+        of copper layers was left out of the slab. Nothing called the
+        path. Still static: the free component of a copper sheet cell
+        (sheet_eps), its own material."""
         from types import SimpleNamespace
         from .debye import fit_debye
         from .ffdtd_debye import DebyeGPU
-        t = self.t
-        NM = 1e6
-        lz = np.asarray(self.lz)
-        cz = 0.5 * (lz[:-1] + lz[1:])
-        eps2 = list(eps)
-        kap2 = list(kap)
-        out = []
-        idx = 1
+        from .model import LayerRole
         sim = SimpleNamespace(lib=self.lib, ctx=ctx)
+        eps2, kap2, out = list(eps), list(kap), []
+        idx = 1        # _paint_dielectrics numbers the dielectrics 1..
         for layer in self.geometry.stackup.layers:
-            from .model import LayerRole
             if layer.role not in (LayerRole.DIELECTRIC_CORE,
-                                  LayerRole.DIELECTRIC_PREPREG)                     or layer.thickness_nm <= 0:
+                                  LayerRole.DIELECTRIC_PREPREG) \
+                    or layer.thickness_nm <= 0:
                 continue
             if (layer.loss_tangent or 0.0) > 0.0:
-                fit = fit_debye(2e8, 1.5 * self.fmax_hz,
-                                layer.epsilon_r or 4.3,
-                                layer.loss_tangent)
-                zt, zb = (v / NM for v in
-                          self.geometry.stackup.z_span_nm(layer.name))
-                ks = np.where((cz >= min(zt, zb))
-                              & (cz < max(zt, zb)))[0]
+                ks = np.where((mat == idx).any(axis=(0, 1)))[0]
                 if len(ks):
-                    out.append(DebyeGPU(sim, t, fit, int(ks[0]),
+                    fit = fit_debye(2e8, 1.5 * self.fmax_hz,
+                                    layer.epsilon_r or 4.3,
+                                    layer.loss_tangent)
+                    out.append(DebyeGPU(sim, self.t, fit, int(ks[0]),
                                         int(ks[-1] + 1), idx))
                     eps2[idx] = fit.eps_inf
                     kap2[idx] = 0.0
             idx += 1
         if out:
-            e_arr, e_p = _fp(np.asarray(eps2))
-            k_arr, k_p = _fp(np.asarray(kap2))
-            # re-push material tables with eps_inf statics
-            assert self.lib.ff_yee3d_set_materials is not None
+            _e, e_p = _fp(np.asarray(eps2))
+            _k, k_p = _fp(np.asarray(kap2))
+            assert self.lib.ff_yee3d_set_materials(
+                ctx, mflat.ctypes.data_as(ctypes.c_char_p), e_p, k_p,
+                len(eps2)) == 0
         return out
 
     def _make_sibc(self, ctx, mat, eps, sigma, edge_gamma,

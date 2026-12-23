@@ -458,3 +458,45 @@ def test_ffdtd_line_probes_read_the_line_the_ports_read(tmp_path):
     assert at["line_z0_ohm"] == pytest.approx(np.mean(ports), rel=0.02)
     assert at["line_z0_ohm"] == pytest.approx(47.79, rel=0.03)   # Cohn
     assert "pair_zdiff_ohm" not in at
+
+
+@pytest.mark.gpu
+def test_ffdtd_dielectric_loss_with_and_without_dispersion():
+    """A 20 mm stripline in tan(delta) 0.02 loses pi f sqrt(er) tand / c
+    per metre whichever way the loss is modeled: a conductivity (exact
+    at one frequency) or Debye poles. Until 2026-12-23 the Debye path
+    put its poles on top of the static eps and loss, and nothing ran it.
+    """
+    from dataclasses import replace
+
+    from pyff.board_sim import build_board_simspec, ports_from_geometry
+    from pyff.ffdtd_solver import FfdtdBoardSolver, s_matrix
+    from pyff.run_board_ffdtd import gpu_ports_from_spec, open_grid
+    ok, reason = available_backends()["ffdtd"]
+    if not ok:
+        pytest.skip(reason)
+    g0 = stripline_board(20.0)
+    g = replace(g0, stackup=replace(g0.stackup, layers=tuple(
+        replace(lay, loss_tangent=0.02) if lay.epsilon_r else lay
+        for lay in g0.stackup.layers)))
+    bp = ports_from_geometry(g0, nets=["SIG"])
+    spec = build_board_simspec(g0, bp, excite_port=1, fmax_hz=6e9,
+                               name="loss", refine_nets=["SIG"],
+                               pin_edges=False)
+    grid, gp = open_grid(spec), gpu_ports_from_spec(spec)
+    sv0 = FfdtdBoardSolver(g0, *grid, gp, fmax_hz=6e9)
+    ref = [sv0.solve(p.number, 1_000_000, end_db=-60) for p in bp]
+    n = max(r["steps"] for r in ref)
+    f, s0 = s_matrix(ref)
+    band = (f > 2e9) & (f < 5e9)
+    want = np.pi * f[band] * np.sqrt(4.5) * 0.02 / 299_792_458 * 0.020
+    sv = FfdtdBoardSolver(g, *grid, gp, fmax_hz=6e9)   # conductivity at 3 GHz
+    for disp in (False, True):
+        f, s = s_matrix([sv.solve(p.number, n, dispersion=disp)
+                         for p in bp])
+        got = np.log(np.abs(s0[band, 1, 0]) / np.abs(s[band, 1, 0]))
+        assert np.mean(got) == pytest.approx(np.mean(want), rel=0.25), \
+            (disp, np.mean(got), np.mean(want))
+        # wave speed: the poles keep eps near 4.5 in the band
+        dphi = np.angle(s[band, 1, 0] / s0[band, 1, 0])
+        assert np.max(np.abs(dphi)) < 0.1, (disp, np.max(np.abs(dphi)))

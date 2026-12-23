@@ -261,6 +261,42 @@ def test_a_diagonal_is_drawn_about_as_wide_as_it_is():
     assert area / 4.0 == pytest.approx(W, rel=0.12)
 
 
+def test_a_straight_run_ends_on_its_inner_line_in_long_cells():
+    """GPU FDTD mesh (pin_edges=False), the route as one outline: the
+    straight run before the jog is copper to the inner line of each
+    edge's 1/3-2/3 pair, both sides,
+    also where its cells are long along it. The cell outside an edge
+    holds a third of a cell of trace; a cell coarse only along the trace
+    used to take it whole wherever the polygon's box went on past the
+    edge - here on the side toward the jog (p44, 2026-12-23)."""
+    from pyff.ffdtd_driver import grid_tables_from_lines
+    from pyff.ffdtd_solver import rasterize_materials
+    g, ports = _diag_board()
+    h, k = W / 2, W / 2 * np.tan(np.pi / 8)
+    one = _poly([(0, -h), (4 + k, -h), (10 + k, 6 - h), (14, 6 - h),
+                 (14, 6 + h), (10 - k, 6 + h), (4 - k, h), (0, h)])
+    sig, gnd = g.copper
+    g = replace(g, copper=(replace(sig, polygons=(one,)), gnd))
+    spec = build_board_simspec(g, ports, excite_port=1, fmax_hz=6e9,
+                               name="d", refine_nets=["SIG"],
+                               pin_edges=False)
+    x, y, z = (np.asarray(a) for a in (spec.grid_x, spec.grid_y,
+                                       spec.grid_z))
+    mat, eps, _ = rasterize_materials(
+        g, grid_tables_from_lines(x, y, z), x, y, z)
+    k = int(np.argmin(np.abs(
+        z - g.stackup.copper_sheet_z_nm("F.Cu") / NM)))
+    pec = (np.asarray(eps)[np.asarray(mat)] < 0)[:-1, :-1, k]
+    cx = (x[1:] + x[:-1]) / 2
+    rows = np.where((cx > 0.5) & (cx < 3.5))[0]
+    assert (np.diff(x)[rows] > 0.6 * W).any()      # some long cells
+    inner = W / 2 - W / 6 / 3
+    for i in rows:
+        js = np.where(pec[i] & (np.abs((y[1:] + y[:-1]) / 2) < 1.0))[0]
+        assert y[js[0]] == pytest.approx(-inner, abs=1e-6), x[i]
+        assert y[js[-1] + 1] == pytest.approx(inner, abs=1e-6), x[i]
+
+
 class TestCurrentLoopSpansTheConductor:
     """The GPU port's current loop: all of the copper under the port."""
 
