@@ -1144,3 +1144,35 @@ Re-run, gates pass (numbers in the reports):
 - Not run: p20 (solves on the NVLink rig over ssh), p13 (dual GPU),
   p12 kernel benchmarks and p15 render demos (own meshes, not the board
   path).
+
+## Conductor loss on sheet copper (2026-12-23)
+
+The SIBC masks were every metal cell. Since copper became sheet material
+that took in the row and column past each sheet edge - cells that pin
+the one edge they share with the copper (`_sheets`) - so the pin held
+both edges there and the damping ran a cell past the copper: strips a
+cell wider on two sides. The masks are now `copper_cells` (PEC, or sheet
+material of kind 0); the exact pre-sheet masks again on p22 and p31.
+
+- p22 is back to its banked numbers to the digit: alpha / Wheeler 0.996
+  and 0.991. The entry above was wrong about it: the lossy cavity was
+  fine (ratio 0.972), it was the control that read Q = inf, a cell of
+  copper wider, and `round(inf)` that failed.
+- p31, p32 (sealed MoM twins): the floor is cleared of any metal, and the
+  port's feed cell - the column's first resistor segment since sheets -
+  goes into the canonical push. Built the old way (column one cell up, a
+  PEC plug under it) the new engine gives the banked p31 S21 to 0.01 dB.
+  But the old column's V left out the gap's first cell at the measuring
+  plane, a fifth of the 1 mm there. With all of it, p31 reads 0.3 to
+  0.7 dB further from MoM and exact TEM: +1.36 dB at 3.5 GHz, so the
+  1 dB coupling-band gate fails there (`fdtd_all_pass: false`), within
+  it from 4 GHz. Below 3.5 GHz it is the known feed artifact, as before.
+  The rest of `p31_shielded.json` is the banked run: re-run on ws3 it
+  matched to BLAS rounding, except that the bridge check had no
+  extraction artifact there.
+- p32: within 2.07 dB of exact TEM in the referee's window (2.59
+  before), 2.89 of MoM (2.55); 2x steps move it 0.004 dB, half the cell
+  0.52 (0.71). `--2t` and `--hr` rerun those two.
+- Port planes on p31 do not help: the strips end open, so the planes sit
+  in a standing wave (|S11| ~ -0.05 dB), and the fitted line reads
+  eps_eff 2.52 in a 2.2 dielectric.

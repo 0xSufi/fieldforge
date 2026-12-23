@@ -130,8 +130,10 @@ def run(sv, sigma=5.8e7 * 1e6):
     mat_a = np.asarray(mat, np.uint8)
     eps_a = np.asarray(eps)
     kap_a = np.asarray(kap)
-    port_ids = [i for i in range(len(eps_a))
-                if kap_a[i] > 0 and eps_a[i] == 1.0]
+    # every material with a resistor in it: the column, and the feed
+    # sheet cell at its base (copper as sheet material: Ez there is the
+    # column's first segment, _sheets)
+    port_ids = [i for i in range(len(eps_a)) if kap_a[i] > 0]
     m3 = np.ones_like(mat_a)            # id 1 = ER dielectric
     eps_push = [ER, ER]
     kap_push = [0.0, 0.0]
@@ -139,19 +141,19 @@ def run(sv, sigma=5.8e7 * 1e6):
         m3[mat_a == pid] = 2 + q
         eps_push.append(1.0)
         kap_push.append(float(kap_a[pid]))
-    # the resistor column starts one cell ABOVE the floor (the board
-    # path fills that cell with the painted B.Cu sheet, which the
-    # canonical push removed): plug each column's base cell with PEC
-    # or the termination floats on a series C (symptom: S11 = 0 dB
-    # at every frequency, S21 ~20 dB low)
+    # a column must reach the floor or the termination floats on a
+    # series C (symptom: S11 = 0 dB at every frequency, S21 ~20 dB
+    # low): plug what is under it with PEC. Before copper was sheet
+    # material the column started one cell above the B.Cu sheet, and
+    # its measured V left that cell out; now it starts on the sheet -
+    # its base cell is the feed.
     pec_id = len(eps_push)
     eps_push.append(-1.0)
     kap_push.append(0.0)
-    for pid in port_ids:
-        cols = np.argwhere(mat_a == pid)
-        kmin = int(cols[:, 2].min())
-        for i, j in {(int(i), int(j)) for i, j, _ in cols}:
-            m3[i, j, 0:max(kmin, 1)] = pec_id
+    cols = np.argwhere(np.isin(mat_a, port_ids))
+    for i, j in {(int(i), int(j)) for i, j, _ in cols}:
+        kmin = int(cols[(cols[:, 0] == i) & (cols[:, 1] == j), 2].min())
+        m3[i, j, 0:kmin] = pec_id
     eps_push = np.array(eps_push, np.float32)
     kap_push = np.array(kap_push, np.float32)
     mflat = np.ascontiguousarray(m3.transpose(2, 1, 0)).ravel()
@@ -166,10 +168,10 @@ def run(sv, sigma=5.8e7 * 1e6):
     # follows SC (at SC = 0.0625 it lands at k=1, NOT 0 - a
     # hard-wired [:, :, 0] leaves a spurious near-PEC plane one cell
     # above the floor that shorts the box: S21 reads 30+ dB low).
-    pecv = int(np.where(eps_a < 0)[0][0])
     mat_sibc = mat_a.copy()
     kbc = int(round(0.035 / SC))
-    mat_sibc[:, :, kbc][mat_sibc[:, :, kbc] == pecv] = 0
+    floor = mat_sibc[:, :, kbc]
+    floor[eps_a[floor] < 0] = 0
     hooks = sv._make_sibc(ctx, mat_sibc, eps, sigma, 3.35)
     out = {}
     for excite in (1,):
@@ -199,6 +201,14 @@ def run(sv, sigma=5.8e7 * 1e6):
 
 
 def main():
+    """--2t: twice the steps; --hr: half the cell, twice the steps (the
+    same time). Each writes its own report, _2t / _hr."""
+    global SC, NSTEPS
+    suffix = ""
+    if "--2t" in sys.argv:
+        NSTEPS, suffix = 2 * NSTEPS, "_2t"
+    elif "--hr" in sys.argv:
+        SC, NSTEPS, suffix = SC / 2, 2 * NSTEPS, "_hr"
     sv = build()
     if "--dry" in sys.argv:
         mat, eps, kap, port_cells = sv._prepare()
@@ -219,7 +229,7 @@ def main():
            "s11_db": list(np.round(
                20 * np.log10(np.abs(s11[band]) + 1e-30), 3))}
     R.mkdir(exist_ok=True)
-    (R / "p32_fdtd_broadside.json").write_text(json.dumps(rep))
+    (R / f"p32_fdtd_broadside{suffix}.json").write_text(json.dumps(rep))
     print(json.dumps({k: rep[k] for k in ("f_ghz", "s21_db")},
                      indent=1))
     print("FDTD_OK")

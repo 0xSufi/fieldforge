@@ -123,8 +123,10 @@ def run(sv, sigma=5.8e7 * 1e6):
     mat_a = np.asarray(mat, np.uint8)
     eps_a = np.asarray(eps)
     kap_a = np.asarray(kap)
-    port_ids = [i for i in range(len(eps_a))
-                if kap_a[i] > 0 and eps_a[i] == 1.0]
+    # every material with a resistor in it: the column, and the feed
+    # sheet cell at its base (copper as sheet material: Ez there is the
+    # column's first segment, _sheets)
+    port_ids = [i for i in range(len(eps_a)) if kap_a[i] > 0]
     m3 = np.ones_like(mat_a)            # id 1 = ER dielectric
     eps_push = [ER, ER]
     kap_push = [0.0, 0.0]
@@ -132,18 +134,21 @@ def run(sv, sigma=5.8e7 * 1e6):
         m3[mat_a == pid] = 2 + q
         eps_push.append(1.0)
         kap_push.append(float(kap_a[pid]))
-    # the resistor column starts one cell ABOVE the floor (the board
-    # path fills that cell with the painted B.Cu sheet, which the
-    # canonical push removed): plug each column's base cell with PEC
-    # or the termination floats on a series C (symptom: S11 = 0 dB
-    # at every frequency, S21 ~20 dB low)
+    # a column must reach the floor or the termination floats on a
+    # series C (symptom: S11 = 0 dB at every frequency, S21 ~20 dB
+    # low). Before copper was sheet material the column started one
+    # cell above the floor, under the B.Cu paint, and that cell was
+    # plugged with PEC here; now it starts on the floor - its base cell
+    # is the feed - and nothing needs a plug.
     pec_id = len(eps_push)
     eps_push.append(-1.0)
     kap_push.append(0.0)
+    ids = set(range(2, 2 + len(port_ids)))
     for pid in port_ids:
         cols = np.argwhere(mat_a == pid)
         for i, j in {(int(i), int(j)) for i, j, _ in cols}:
-            m3[i, j, 0] = pec_id
+            if int(m3[i, j, 0]) not in ids:
+                m3[i, j, 0] = pec_id
     eps_push = np.array(eps_push, np.float32)
     kap_push = np.array(kap_push, np.float32)
     mflat = np.ascontiguousarray(m3.transpose(2, 1, 0)).ravel()
@@ -155,9 +160,9 @@ def run(sv, sigma=5.8e7 * 1e6):
     # the sealed-box floor is already PEC (domain boundary), so the
     # B.Cu sheet at k=0 is redundant - and SibcGPU requires k >= 1.
     # SIBC masks carry the strips only.
-    pecv = int(np.where(eps_a < 0)[0][0])
     mat_sibc = mat_a.copy()
-    mat_sibc[:, :, 0][mat_sibc[:, :, 0] == pecv] = 0
+    floor = mat_sibc[:, :, 0]
+    floor[eps_a[floor] < 0] = 0
     hooks = sv._make_sibc(ctx, mat_sibc, eps, sigma, 3.35)
     out = {}
     for excite in (1,):

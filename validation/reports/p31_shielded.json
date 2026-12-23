@@ -103,49 +103,49 @@
         {
           "f_ghz": 1.6,
           "mom_db": -23.5,
-          "fdtd_db": -19.54,
+          "fdtd_db": -19.51,
           "exact_tem_db": -23.02
         },
         {
           "f_ghz": 2.0,
           "mom_db": -21.0,
-          "fdtd_db": -17.3,
+          "fdtd_db": -17.04,
           "exact_tem_db": -20.53
         },
         {
           "f_ghz": 2.5,
           "mom_db": -18.34,
-          "fdtd_db": -15.33,
+          "fdtd_db": -14.81,
           "exact_tem_db": -17.98
         },
         {
           "f_ghz": 3.0,
           "mom_db": -16.18,
-          "fdtd_db": -14.27,
+          "fdtd_db": -13.6,
           "exact_tem_db": -16.08
         },
         {
           "f_ghz": 3.5,
           "mom_db": -14.62,
-          "fdtd_db": -13.94,
+          "fdtd_db": -13.26,
           "exact_tem_db": -14.87
         },
         {
           "f_ghz": 4.0,
           "mom_db": -13.74,
-          "fdtd_db": -14.02,
+          "fdtd_db": -13.46,
           "exact_tem_db": -14.3
         },
         {
           "f_ghz": 4.5,
           "mom_db": -13.54,
-          "fdtd_db": -14.19,
+          "fdtd_db": -13.85,
           "exact_tem_db": -14.21
         },
         {
           "f_ghz": 4.9,
           "mom_db": -13.76,
-          "fdtd_db": -14.26,
+          "fdtd_db": -14.09,
           "exact_tem_db": -14.33
         }
       ],
@@ -186,6 +186,6 @@
     }
   },
   "cpu_all_pass": true,
-  "fdtd_all_pass": true,
+  "fdtd_all_pass": false,
   "bridge_all_pass": true
 }

@@ -94,18 +94,20 @@ the two port reflections interference-null at some frequencies.
 - **Coupled-line S21**: sealed-box coupled-stripline section, FDTD
   twin run on ws3 (`gen_p31_fdtd_coupled.py`: canonical fields +
   SIBC strips + GpuPort columns; `sealed=True` skips CPML). In the
-  coupling band (≥3.5 GHz) MoM–FDTD ≤ 0.7 dB (gate 1 dB). Below
+  coupling band (≥3.5 GHz) MoM–FDTD ≤ 0.7 dB (gate 1 dB) - on a port
+  whose V left out the gap's first cell; with it (2026-12-23) +1.36 dB
+  at 3.5 GHz, ≤ 0.33 dB from 4 GHz (`docs/quality-plan.md`). Below
   3 GHz the FDTD reads up to +3.5 dB hot; the exact-TEM arbitration
   model (Cohn even/odd section, open arms deleted, feed lines
   cascaded) sides with MoM — **MoM ≤ 0.5 dB from exact TEM at low f
   and ≤ 1 dB everywhere** — convicting the FDTD low-band excess as a
   port-construction artifact. Floor control (non-overlapping
   strips): −53..−78 dB.
-- FDTD-driver trap for the record: the port resistor column starts
-  one cell above the floor; the canonical-fields push removes the
-  painted B.Cu cell it landed on. Plug the column base with PEC or
-  the termination floats on a series C (symptom: S11 = 0 dB flat,
-  S21 ~20 dB low).
+- FDTD-driver trap for the record: the column must reach the floor or
+  the termination floats on a series C (symptom: S11 = 0 dB flat, S21
+  ~20 dB low). Before copper was sheet material it started one cell
+  above the floor and the base was plugged with PEC; now its base cell
+  is the feed, which the canonical push keeps as a resistor.
 
 ## Next (M3.3)
 
@@ -178,7 +180,8 @@ at real-board sizes they cost more memory than Z itself.
   **MoM within 0.44 dB** in its clean window ≤3.1 GHz — gate met by
   arbitration. The FDTD twin reads +2.4 dB hot at 1.6 GHz while
   time-converged (0.006 dB at 2× steps) AND grid-converged (≤0.71 dB
-  at 2× resolution): the p31 port-construction artifact
+  at 2× resolution) - on the sheet-copper engine (2026-12-23) +2.1 dB,
+  0.004 dB, ≤0.52 dB: the p31 port-construction artifact
   re-convicted, not discretization. Above ~3.5 GHz the referee
   itself omits box-mode tunneling (evanescent decay length ≥18 mm ≈
   the box) — MoM/FDTD straddle it ±1.9 dB there, reported unjudged.
