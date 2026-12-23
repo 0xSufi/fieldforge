@@ -526,9 +526,10 @@ Two separate errors:
   the pitch from the drawn width (as `--aspect` does) fixes it, but moves
   every default-grid result slightly and needs a golden re-bank.
   **Decision for you**; the report now flags it when it bites (> 5 % off a
-  whole number).
+  whole number). *Done 2026-12-23: see "The default MoM grid".*
 - `--aspect` is not applied automatically. Making it the default for
   axis-aligned nets would change banked results; same decision.
+  *Decided 2026-12-23: it stays opt-in, see "The default MoM grid".*
 - The Zdiff recipe is an image impedance from one line length. It carries
   the port discontinuity (about +0.8 % here). A second, longer extract of
   the same pair would allow L-2L on the real board.
@@ -576,9 +577,10 @@ Open decisions, all recorded above with their evidence:
 
 1. bridge3090's stackup is seven equal dielectrics, under which the NVHS
    pairs are 132 Ω, not 85 Ω (phase 4).
-2. Whether the default MoM grid should take its pitch from the drawn width
-   and use `--aspect` on axis-aligned nets - better numbers, but every
-   banked default-grid result moves (phase 4).
+2. ~~Whether the default MoM grid should take its pitch from the drawn
+   width and use `--aspect` on axis-aligned nets~~ - decided 2026-12-23:
+   drawn-width pitch yes, automatic `--aspect` no ("The default MoM
+   grid").
 3. In-band non-passivity of the GPU FDTD path, 3 to 6 % (phase 2).
 4. openEMS auto-ports on `coupon_se` are uncalibrated (phase 2).
 5. Pad ports on an upper level with no metal below are dropped in sandwich
@@ -1176,3 +1178,51 @@ material of kind 0); the exact pre-sheet masks again on p22 and p31.
 - Port planes on p31 do not help: the strips end open, so the planes sit
   in a standing wave (|S11| ~ -0.05 dB), and the fitted line reads
   eps_eff 2.52 in a 2.2 dielectric.
+
+## The default MoM grid (2026-12-23)
+
+Open decision 2, in two halves.
+
+**The pitch comes from the drawn width** (`298bbf3`). Both bridges took
+it from 2·Area/Perimeter, which reads w/(1 + w/L), so a short trace came
+out a fraction of a cell wide; and the narrowest-polygon pick compared
+2A/P, so a square pad could win over a narrower trace. Now the pitch is
+w_drawn / cells-per-w with w_drawn the narrowest rectangle short side,
+and every trace is a whole number of cells. Goldens re-banked; the model
+cache goes to version 2 (`217cab9`), since the bridge options - the
+cache key - did not change.
+
+- p41 (square grid against Cohn): 4.85 -> 4.52 % at 2 cells across,
+  2.48 -> 2.15 % at 4, the same as `--aspect 4` (2.14 %).
+- p39: the pair is drawn exactly 10 / 6 / 10 cells. Odd-mode Z0 +1.6 %
+  (was -0.8 % on the slightly mis-drawn pair), even +0.6 % (+0.9 %).
+
+**`--aspect` stays opt-in.** An automatic 4x on axis-aligned nets (with
+square cells kept for boards with vias, an explicit `--dx-mm`, bent
+routes, and long cells capped at a twentieth of the band's shortest
+wavelength) was built and measured, then left out. It is better for line
+impedance at a quarter of the unknowns, and worse for the full S-matrix:
+a port sits at its cell's centre, so with cells four times longer the
+reference planes move by up to half a long cell, which is phase. Against
+a square 16-cells-across reference at 2 GHz, max |S - S_ref|:
+
+| fixture, cells across | square | auto 4x |
+|---|---|---|
+| thru (`gen_p38` thru_geom), 4 | 0.104 | 0.211 |
+| thru, 8 | 0.048 | 0.128 |
+| pair (`gen_p39` coupled_geom), 4 | 0.062 | 0.187 |
+| pair, 8 | 0.036 | 0.123 |
+
+At equal unknowns against a 24-across reference it still loses: thru
+0.073 square at 8 across (712 unknowns) vs 0.091 auto at 16 (728); pair
+0.056 (1484) vs 0.060 (1518). p41 did not see this because L-2L removes
+the ports. So: `--aspect` for impedance and Zdiff work on narrow
+axis-aligned lines, square for S-parameters.
+
+**Pad ports on long cells** (found on the way, fixed). A pad site near a
+trace end whose cell centre lies past the end was dropped. On the golden
+pair at `--aspect 2` or more all four sites went, and the auto end ports
+then landed on one of the two traces: a single-line 2-port, without a
+word, and `--diff` failed with "cannot pair: 0 ports". `_port_cell` now
+moves such a site to the nearest cell of its own net within one cell.
+Square-grid results do not move (strict goldens unchanged).
